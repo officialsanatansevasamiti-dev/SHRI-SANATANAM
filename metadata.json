@@ -1,0 +1,6 @@
+{
+  "name": "Shri Sanatanam",
+  "description": "Shri Sanatanam & Sanatan Seva Samiti native Android onboarding experience.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shri Sanatanam</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_toggle_language">Toggle language</string>
+    <string name="cd_sanatanam_logo">Shri Sanatanam Logo</string>
+    <string name="cd_maiya_image">Rajarajeshwari Maa Kali</string>
+    <string name="cd_guru_image">Pujya Sadgurudev Swami Sachidanand Ji Maharaj</string>
+    <string name="cd_samiti_image">Sanatan Seva Samiti</string>
+</resources>
