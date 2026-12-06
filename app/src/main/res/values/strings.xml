@@ -7,4 +7,12 @@
     <string name="cd_maiya_image">Rajarajeshwari Maa Kali</string>
     <string name="cd_guru_image">Pujya Sadgurudev Swami Sachidanand Ji Maharaj</string>
     <string name="cd_samiti_image">Sanatan Seva Samiti</string>
+    <string name="cd_menu">Open navigation drawer</string>
+    <string name="cd_search">Search portal</string>
+    <string name="cd_edit_profile">Edit profile</string>
+    <string name="cd_cover_photo">Cover photo</string>
+    <string name="cd_profile_photo">Profile photo</string>
+    <string name="cd_verified_badge">Verified member</string>
+    <string name="cd_referral_qr">Referral QR code</string>
+    <string name="cd_close">Close</string>
 </resources>

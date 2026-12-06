@@ -1,0 +1,68 @@
+package com.example.data
+
+object PortalUrls {
+    const val BASE_URL = "https://shrisanatanam.com"
+    const val LOGIN_AJAX = "$BASE_URL/login.php?ajax=login"
+    const val FORGET_USERNAME_AJAX = "$BASE_URL/login.php?ajax=forget_username"
+    const val FORGET_PASSWORD_AJAX = "$BASE_URL/login.php?ajax=forget_password"
+    const val REGISTER = "$BASE_URL/register"
+    const val APP_DOWNLOAD = "$BASE_URL/app"
+
+    const val DASHBOARD = "$BASE_URL/portal/dashboard.php"
+    const val EDIT_PROFILE = "$BASE_URL/portal/edit.php"
+    const val LEADERBOARD = "$BASE_URL/leaderboard/dashboard.php"
+    const val INR_WALLET = "$BASE_URL/portal/inr-wallet.php"
+    const val PTS_WALLET = "$BASE_URL/portal/pts-wallet"
+    const val GRANTHALAY = "$BASE_URL/granthalay"
+    const val SANGAM = "$BASE_URL/sangam/"
+    const val DRISHYAM = "$BASE_URL/drishyam/"
+    const val DAAN_HISTORY = "$BASE_URL/portal/daan-history.php"
+    const val LOGOUT = "$BASE_URL/logout/"
+
+    const val FALLBACK_LOGO = "$BASE_URL/shri-sanatanam-logo.png"
+    const val SAMITI_LOGO = "$BASE_URL/sanatansevasamiti/sanatansevasamiti.png"
+}
+
+data class ApiActionResult(
+    val ok: Boolean,
+    val message: String,
+    val seedProfile: DashboardProfile? = null
+)
+
+data class DashboardProfile(
+    val naamHindi: String = "सनातन सदस्य",
+    val nameEnglish: String = "Sanatan Member",
+    val username: String = "sanatan_member",
+    val profilePhoto1x1: String = PortalUrls.FALLBACK_LOGO,
+    val coverPhoto16x9: String = PortalUrls.FALLBACK_LOGO,
+    val profileFrame: String = "",
+    val membershipLabel: String = "सनातन सदस्य",
+    val sadasyata: String = "साधारण सदस्य",
+    val pad: String = "सदस्य",
+    val bio: String = "",
+    val tahsil: String = "",
+    val district: String = "",
+    val state: String = "",
+    val country: String = "India",
+    val isVerified: Boolean = false,
+    val badgeIcon: String = "",
+    val orgName: String = "Sanatan Seva Samiti",
+    val orgTagline: String = "धर्म • संस्कृति • संस्कार • समाजसेवा",
+    val orgLogo: String = PortalUrls.SAMITI_LOGO,
+    val orgLink: String = PortalUrls.SANGAM,
+    val inrWallet: String = "0.00",
+    val ptsWallet: String = "0",
+    val referralCodeUpper: String = "SANATAN",
+    val referralLink: String = PortalUrls.REGISTER,
+    val isServerSynced: Boolean = false
+) {
+    val displayName: String
+        get() = naamHindi.ifBlank { nameEnglish }.ifBlank { username }
+
+    val formattedLocation: String
+        get() = listOf(tahsil, district, state, country)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString(", ")
+}

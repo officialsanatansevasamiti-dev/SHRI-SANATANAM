@@ -1,8 +1,6 @@
 package com.example
 
-import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,11 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.example.data.DashboardProfile
+import com.example.ui.dashboard.DashboardScreen
+import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
-import com.example.ui.onboarding.OnboardingAssets
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.welcome.WelcomeScreen
@@ -35,55 +36,75 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             ShriSanatanamTheme {
-                ShriSanatanamEntryFlow(
-                    onProceedToLogin = { _ ->
-                        runCatching {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse(OnboardingAssets.LOGIN_REDIRECT_URL)
-                            )
-                            startActivity(intent)
-                        }
-                    }
-                )
+                ShriSanatanamAppFlow()
             }
         }
     }
 }
 
-private enum class EntryStage {
+private enum class AppStage {
     SPLASH,
-    WELCOME
+    WELCOME,
+    LOGIN,
+    DASHBOARD
 }
 
 @Composable
-fun ShriSanatanamEntryFlow(
-    onProceedToLogin: (AppLanguage) -> Unit,
+fun ShriSanatanamAppFlow(
     modifier: Modifier = Modifier
 ) {
-    var stage by rememberSaveable { mutableStateOf(EntryStage.SPLASH) }
+    var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
+    var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
+    var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
 
     AnimatedContent(
         targetState = stage,
         transitionSpec = {
-            fadeIn(animationSpec = tween(durationMillis = 550)) togetherWith
-                fadeOut(animationSpec = tween(durationMillis = 450))
+            fadeIn(animationSpec = tween(durationMillis = 450)) togetherWith
+                fadeOut(animationSpec = tween(durationMillis = 380))
         },
-        label = "splash_to_welcome_fade",
+        label = "app_stage_transition",
         modifier = modifier.fillMaxSize()
     ) { currentStage ->
         when (currentStage) {
-            EntryStage.SPLASH -> {
+            AppStage.SPLASH -> {
                 SplashScreen(
                     onSplashFinished = {
-                        stage = EntryStage.WELCOME
+                        stage = AppStage.WELCOME
                     }
                 )
             }
 
-            EntryStage.WELCOME -> {
+            AppStage.WELCOME -> {
                 WelcomeScreen(
-                    onProceedToLogin = onProceedToLogin
+                    onProceedToLogin = { selectedLang ->
+                        activeLanguage = selectedLang
+                        stage = AppStage.LOGIN
+                    }
+                )
+            }
+
+            AppStage.LOGIN -> {
+                LoginScreen(
+                    initialLanguage = activeLanguage,
+                    onBackClick = {
+                        stage = AppStage.WELCOME
+                    },
+                    onLoginSuccess = { lang, profile ->
+                        activeLanguage = lang
+                        seedProfile = profile
+                        stage = AppStage.DASHBOARD
+                    }
+                )
+            }
+
+            AppStage.DASHBOARD -> {
+                DashboardScreen(
+                    seedProfile = seedProfile,
+                    onLoggedOut = {
+                        seedProfile = null
+                        stage = AppStage.LOGIN
+                    }
                 )
             }
         }
