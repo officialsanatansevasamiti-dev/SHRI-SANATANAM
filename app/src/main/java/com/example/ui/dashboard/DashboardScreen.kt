@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +75,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
+import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.util.QrAndCardHelper
@@ -133,8 +135,10 @@ fun DashboardScreen(
                     }
                 },
                 onShareProfileClick = {
-                    scope.launch { drawerState.close() }
-                    QrAndCardHelper.shareReferralText(context, profile)
+                    scope.launch {
+                        drawerState.close()
+                        QrAndCardHelper.shareReferralWithPromoImage(context, profile)
+                    }
                 },
                 onIdCardClick = {
                     scope.launch { drawerState.close() }
@@ -178,6 +182,8 @@ fun DashboardScreen(
                             .data(profile.coverPhoto16x9)
                             .crossfade(true)
                             .build(),
+                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
                         contentDescription = stringResource(R.string.cd_cover_photo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -321,6 +327,7 @@ fun DashboardScreen(
                                     RemoteCircleImage(
                                         url = profile.profilePhoto1x1,
                                         contentDescription = stringResource(R.string.cd_profile_photo),
+                                        fallbackRes = R.drawable.shri_sanatanam_logo,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(CircleShape)
@@ -333,6 +340,7 @@ fun DashboardScreen(
                                             .data(profile.profileFrame)
                                             .crossfade(true)
                                             .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
                                         contentDescription = null,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize()
@@ -352,7 +360,7 @@ fun DashboardScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = profile.membershipLabel.ifBlank { "सनातन सदस्य" },
+                                    text = profile.effectiveMembershipLabel,
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontWeight = FontWeight.Bold,
@@ -391,7 +399,11 @@ fun DashboardScreen(
 
                                 if (profile.badgeIcon.isNotBlank()) {
                                     AsyncImage(
-                                        model = profile.badgeIcon,
+                                        model = ImageRequest.Builder(context)
+                                            .data(profile.badgeIcon)
+                                            .crossfade(true)
+                                            .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
                                         contentDescription = stringResource(R.string.cd_verified_badge),
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -406,13 +418,20 @@ fun DashboardScreen(
                             }
 
                             Text(
-                                text = "@${profile.username}",
+                                text = buildString {
+                                    append("@${profile.username}")
+                                    if (profile.identity.isNotBlank() && !profile.identity.equals(profile.username, ignoreCase = true)) {
+                                        append(" • ${profile.identity}")
+                                    }
+                                },
                                 style = TextStyle(
                                     fontFamily = PoppinsFontFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 13.sp,
                                     color = DashDarkBhagwa
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -424,8 +443,8 @@ fun DashboardScreen(
                             .offset(y = (-14).dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MetaTagChip(label = "सदस्यता: ${profile.sadasyata}")
-                        MetaTagChip(label = "पद: ${profile.pad}")
+                        MetaTagChip(label = "सदस्यता: ${profile.effectiveSadasyata}")
+                        MetaTagChip(label = "पद: ${profile.effectivePadTitle}")
                     }
 
                     if (profile.bio.isNotBlank()) {
@@ -562,8 +581,9 @@ fun DashboardScreen(
                                     .background(Color.White)
                             ) {
                                 RemoteCircleImage(
-                                    url = profile.orgLogo,
+                                    url = profile.orgPhoto,
                                     contentDescription = profile.orgName,
+                                    fallbackRes = R.drawable.shri_sanatanam_logo,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(CircleShape)
@@ -666,7 +686,9 @@ fun DashboardScreen(
                             }
                         },
                         onShareReferralText = {
-                            QrAndCardHelper.shareReferralText(context, profile)
+                            scope.launch {
+                                QrAndCardHelper.shareReferralWithPromoImage(context, profile)
+                            }
                         }
                     )
 

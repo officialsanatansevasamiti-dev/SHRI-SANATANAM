@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
@@ -58,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,10 +90,12 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
+import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.util.QrAndCardHelper
+import kotlinx.coroutines.delay
 
 // Exact Dashboard Light Bhagwa-Sindoori-Cream Palette
 val DashBgCream = Color(0xFFFFF9F4)
@@ -240,6 +245,22 @@ fun ReferralSection(
     onShareReferralText: () -> Unit
 ) {
     val context = LocalContext.current
+    var copiedCode by remember { mutableStateOf(false) }
+    var copiedLink by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedCode) {
+        if (copiedCode) {
+            delay(2000)
+            copiedCode = false
+        }
+    }
+    LaunchedEffect(copiedLink) {
+        if (copiedLink) {
+            delay(2000)
+            copiedLink = false
+        }
+    }
+
     val qrBitmap: Bitmap = remember(profile.referralLink) {
         val logo = BitmapFactory.decodeResource(context.resources, R.drawable.shri_sanatanam_logo)
         QrAndCardHelper.generateQrBitmap(
@@ -305,10 +326,13 @@ fun ReferralSection(
                         )
                     }
                     Button(
-                        onClick = onCopyCode,
+                        onClick = {
+                            copiedCode = true
+                            onCopyCode()
+                        },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = DashBhagwa,
+                            containerColor = if (copiedCode) Color(0xFF2E7D32) else DashBhagwa,
                             contentColor = Color.White
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -317,13 +341,13 @@ fun ReferralSection(
                             .testTag("copy_code_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
+                            imageVector = if (copiedCode) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Copy Code",
+                            text = if (copiedCode) "Copied!" else "Copy Code",
                             style = TextStyle(
                                 fontFamily = PoppinsFontFamily,
                                 fontWeight = FontWeight.SemiBold,
@@ -367,28 +391,31 @@ fun ReferralSection(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
-                        onClick = onCopyLink,
+                        onClick = {
+                            copiedLink = true
+                            onCopyLink()
+                        },
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, DashDarkBhagwa),
+                        border = BorderStroke(1.dp, if (copiedLink) Color(0xFF2E7D32) else DashDarkBhagwa),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 44.dp)
                             .testTag("copy_link_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
+                            imageVector = if (copiedLink) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                             contentDescription = null,
-                            tint = DashDarkBhagwa,
+                            tint = if (copiedLink) Color(0xFF2E7D32) else DashDarkBhagwa,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Copy Link",
+                            text = if (copiedLink) "Copied!" else "Copy Link",
                             style = TextStyle(
                                 fontFamily = PoppinsFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
-                                color = DashDarkBhagwa
+                                color = if (copiedLink) Color(0xFF2E7D32) else DashDarkBhagwa
                             )
                         )
                     }
@@ -434,6 +461,7 @@ fun ReferralSection(
                             RemoteCircleImage(
                                 url = profile.profilePhoto1x1,
                                 contentDescription = stringResource(R.string.cd_profile_photo),
+                                fallbackRes = R.drawable.shri_sanatanam_logo,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
@@ -453,12 +481,19 @@ fun ReferralSection(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "@${profile.username}",
+                                text = buildString {
+                                    append("@${profile.username}")
+                                    if (profile.identity.isNotBlank() && !profile.identity.equals(profile.username, ignoreCase = true)) {
+                                        append(" • ${profile.identity}")
+                                    }
+                                },
                                 style = TextStyle(
                                     fontFamily = PoppinsFontFamily,
                                     fontSize = 12.sp,
                                     color = Color.White.copy(alpha = 0.9f)
-                                )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Box(
@@ -514,7 +549,18 @@ fun ReferralSection(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "रेफ़रल से जुड़ने के लिए यह रंगीन QR स्कैन करें",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = DashInkMuted
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "श्री सनातनम् — संस्कार • संस्कृति • सेवा",
                         style = TextStyle(
@@ -714,6 +760,7 @@ fun ShriSanatanamDrawerSheet(
                             RemoteCircleImage(
                                 url = profile.profilePhoto1x1,
                                 contentDescription = stringResource(R.string.cd_profile_photo),
+                                fallbackRes = R.drawable.shri_sanatanam_logo,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
@@ -738,6 +785,17 @@ fun ShriSanatanamDrawerSheet(
                                     fontFamily = PoppinsFontFamily,
                                     fontSize = 12.sp,
                                     color = Color.White.copy(alpha = 0.9f)
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = profile.effectiveMembershipLabel,
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFFFF3C4)
                                 ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -871,11 +929,14 @@ fun FullScreenImageDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
+            val dialogContext = LocalContext.current
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
+                model = ImageRequest.Builder(dialogContext)
                     .data(imageUrl)
                     .crossfade(true)
                     .build(),
+                imageLoader = SanatanamNetworkClient.imageLoader(dialogContext),
+                error = painterResource(id = R.drawable.shri_sanatanam_logo),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -982,6 +1043,7 @@ fun MemberIdCardDialog(
                     RemoteCircleImage(
                         url = profile.profilePhoto1x1,
                         contentDescription = stringResource(R.string.cd_profile_photo),
+                        fallbackRes = R.drawable.shri_sanatanam_logo,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -999,7 +1061,7 @@ fun MemberIdCardDialog(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "@${profile.username} • ${profile.membershipLabel}",
+                    text = "@${profile.username} • ${profile.effectiveMembershipLabel}",
                     style = TextStyle(
                         fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.Medium,

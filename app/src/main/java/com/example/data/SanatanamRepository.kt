@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import coil.ImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -15,66 +16,100 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class PersistentCookieJar(prefs: SharedPreferences) : CookieJar {
-    private val storeKey = "session_cookies_json"
-    private val preferences = prefs
+private const val USER_AGENT_HEADER =
+    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 ShriSanatanamApp/1.0"
+
+class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJar {
+    private val storeKey = "session_cookies_json_v2"
+    private val memoryCookies = mutableListOf<Cookie>()
+    private var loaded = false
 
     @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        val current = loadAllCookies().toMutableList()
+        ensureLoaded()
+        val now = System.currentTimeMillis()
         for (newCookie in cookies) {
-            current.removeAll { it.name == newCookie.name && it.domain == newCookie.domain && it.path == newCookie.path }
-            if (newCookie.expiresAt > System.currentTimeMillis() || !newCookie.persistent) {
-                current.add(newCookie)
+            memoryCookies.removeAll {
+                it.name == newCookie.name &&
+                    it.domain.equals(newCookie.domain, ignoreCase = true) &&
+                    it.path == newCookie.path
+            }
+            if (!newCookie.persistent || newCookie.expiresAt > now) {
+                memoryCookies.add(newCookie)
             }
         }
-        persist(current)
+        persistLocked()
     }
 
     @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        ensureLoaded()
         val now = System.currentTimeMillis()
-        val valid = loadAllCookies().filter { it.expiresAt >= now }
-        return valid.filter { it.matches(url) }
+        val valid = memoryCookies.filter { !it.persistent || it.expiresAt >= now }
+        if (valid.size != memoryCookies.size) {
+            memoryCookies.clear()
+            memoryCookies.addAll(valid)
+            persistLocked()
+        }
+        return valid.filter { cookie ->
+            cookie.matches(url) ||
+                (url.host.endsWith("shrisanatanam.com", ignoreCase = true) &&
+                    cookie.domain.endsWith("shrisanatanam.com", ignoreCase = true) &&
+                    url.encodedPath.startsWith(cookie.path))
+        }
     }
 
     @Synchronized
     fun clear() {
-        preferences.edit().remove(storeKey).apply()
+        memoryCookies.clear()
+        loaded = true
+        preferences.edit().remove(storeKey).remove("session_cookies_json").apply()
     }
 
-    private fun loadAllCookies(): List<Cookie> {
-        val raw = preferences.getString(storeKey, null) ?: return emptyList()
-        return runCatching {
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        val raw = preferences.getString(storeKey, null) ?: return
+        val now = System.currentTimeMillis()
+        runCatching {
             val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val builder = Cookie.Builder()
-                        .name(obj.getString("name"))
-                        .value(obj.getString("value"))
-                        .domain(obj.getString("domain"))
-                        .path(obj.optString("path", "/"))
-                    if (obj.optBoolean("secure", false)) builder.secure()
-                    if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
-                    if (obj.optBoolean("hostOnly", false)) {
-                        builder.hostOnlyDomain(obj.getString("domain"))
-                    }
-                    add(builder.build())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val persistent = obj.optBoolean("persistent", false)
+                val expiresAt = obj.optLong("expiresAt", Long.MAX_VALUE)
+                if (persistent && expiresAt < now) continue
+
+                val domain = obj.getString("domain")
+                val builder = Cookie.Builder()
+                    .name(obj.getString("name"))
+                    .value(obj.getString("value"))
+                    .path(obj.optString("path", "/"))
+                if (persistent) {
+                    builder.expiresAt(expiresAt)
                 }
+                if (obj.optBoolean("secure", false)) builder.secure()
+                if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
+                if (obj.optBoolean("hostOnly", false)) {
+                    builder.hostOnlyDomain(domain)
+                } else {
+                    builder.domain(domain)
+                }
+                memoryCookies.add(builder.build())
             }
-        }.getOrDefault(emptyList())
+        }
     }
 
-    private fun persist(cookies: List<Cookie>) {
+    private fun persistLocked() {
         val arr = JSONArray()
-        cookies.forEach { c ->
+        memoryCookies.forEach { c ->
             arr.put(
                 JSONObject().apply {
                     put("name", c.name)
                     put("value", c.value)
                     put("domain", c.domain)
                     put("path", c.path)
+                    put("expiresAt", c.expiresAt)
+                    put("persistent", c.persistent)
                     put("secure", c.secure)
                     put("httpOnly", c.httpOnly)
                     put("hostOnly", c.hostOnly)
@@ -85,24 +120,74 @@ class PersistentCookieJar(prefs: SharedPreferences) : CookieJar {
     }
 }
 
-class SanatanamRepository(context: Context) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("shri_sanatanam_prefs", Context.MODE_PRIVATE)
+object SanatanamNetworkClient {
+    @Volatile
+    private var prefsInstance: SharedPreferences? = null
 
-    private val cookieJar = PersistentCookieJar(prefs)
+    @Volatile
+    private var cookieJarInstance: PersistentCookieJar? = null
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(cookieJar)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    @Volatile
+    private var okHttpInstance: OkHttpClient? = null
+
+    @Volatile
+    private var imageLoaderInstance: ImageLoader? = null
+
+    @Volatile
+    var cachedProfile: DashboardProfile? = null
+
+    fun prefs(context: Context): SharedPreferences {
+        return prefsInstance ?: synchronized(this) {
+            prefsInstance ?: context.applicationContext
+                .getSharedPreferences("shri_sanatanam_prefs", Context.MODE_PRIVATE)
+                .also { prefsInstance = it }
+        }
+    }
+
+    fun cookieJar(context: Context): PersistentCookieJar {
+        return cookieJarInstance ?: synchronized(this) {
+            cookieJarInstance ?: PersistentCookieJar(prefs(context)).also { cookieJarInstance = it }
+        }
+    }
+
+    fun okHttpClient(context: Context): OkHttpClient {
+        return okHttpInstance ?: synchronized(this) {
+            okHttpInstance ?: OkHttpClient.Builder()
+                .cookieJar(cookieJar(context))
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("User-Agent", USER_AGENT_HEADER)
+                        .build()
+                    chain.proceed(req)
+                }
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+                .also { okHttpInstance = it }
+        }
+    }
+
+    fun imageLoader(context: Context): ImageLoader {
+        val appCtx = context.applicationContext
+        return imageLoaderInstance ?: synchronized(this) {
+            imageLoaderInstance ?: ImageLoader.Builder(appCtx)
+                .okHttpClient { okHttpClient(appCtx) }
+                .crossfade(true)
+                .build()
+                .also { imageLoaderInstance = it }
+        }
+    }
+}
+
+class SanatanamRepository(private val context: Context) {
+    private val prefs: SharedPreferences = SanatanamNetworkClient.prefs(context)
+    private val cookieJar: PersistentCookieJar = SanatanamNetworkClient.cookieJar(context)
+    private val client: OkHttpClient = SanatanamNetworkClient.okHttpClient(context)
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-
-    private var cachedSeedProfile: DashboardProfile? = null
 
     fun getRememberedIdentifier(): String = prefs.getString("remembered_identifier", "") ?: ""
 
@@ -166,7 +251,7 @@ class SanatanamRepository(context: Context) {
                             ?: parsed.optJSONObject("data")
                             ?: parsed
                         parseProfileFromJson(userObj, cleanId).also {
-                            cachedSeedProfile = it
+                            SanatanamNetworkClient.cachedProfile = it
                         }
                     } else null
 
@@ -251,7 +336,7 @@ class SanatanamRepository(context: Context) {
 
     suspend fun fetchDashboard(fallbackIdentifier: String = getLastIdentifier()): Result<DashboardProfile> =
         withContext(Dispatchers.IO) {
-            val baseSeed = cachedSeedProfile ?: defaultSeedProfile(fallbackIdentifier)
+            val baseSeed = SanatanamNetworkClient.cachedProfile ?: defaultSeedProfile(fallbackIdentifier)
 
             val request = Request.Builder()
                 .url(PortalUrls.DASHBOARD)
@@ -261,6 +346,11 @@ class SanatanamRepository(context: Context) {
 
             runCatching {
                 client.newCall(request).execute().use { response ->
+                    val finalPath = response.request.url.encodedPath
+                    if (finalPath.contains("login.php", ignoreCase = true)) {
+                        return@use baseSeed
+                    }
+
                     val rawBody = response.body?.string().orEmpty().trim()
                     val json = parseJsonSafe(rawBody)
                     val parsed = when {
@@ -271,12 +361,12 @@ class SanatanamRepository(context: Context) {
                                 ?: json
                             parseProfileFromJson(obj, fallbackIdentifier, baseSeed).copy(isServerSynced = true)
                         }
-                        rawBody.isNotBlank() -> {
+                        rawBody.isNotBlank() && !isLoginHtmlPage(rawBody) -> {
                             parseProfileFromHtml(rawBody, baseSeed).copy(isServerSynced = true)
                         }
                         else -> baseSeed
                     }
-                    cachedSeedProfile = parsed
+                    SanatanamNetworkClient.cachedProfile = parsed
                     parsed
                 }
             }.recoverCatching {
@@ -290,7 +380,13 @@ class SanatanamRepository(context: Context) {
             client.newCall(request).execute().close()
         }
         cookieJar.clear()
-        cachedSeedProfile = null
+        SanatanamNetworkClient.cachedProfile = null
+    }
+
+    private fun isLoginHtmlPage(html: String): Boolean {
+        return html.contains("ajax=login", ignoreCase = true) &&
+            !html.contains("avatarImageEl", ignoreCase = true) &&
+            !html.contains("ref-card-photo", ignoreCase = true)
     }
 
     private fun parseJsonSafe(raw: String): JSONObject? {
@@ -301,74 +397,180 @@ class SanatanamRepository(context: Context) {
         return runCatching { JSONObject(raw.substring(startIdx, endIdx + 1)) }.getOrNull()
     }
 
-    private fun defaultSeedProfile(identifier: String): DashboardProfile {
-        val handle = identifier.substringBefore("@")
-            .trim()
-            .replace(Regex("[^A-Za-z0-9_.]"), "")
+    internal fun defaultSeedProfile(identifier: String): DashboardProfile {
+        val clean = identifier.trim()
+        val isIdentityLike = clean.uppercase().startsWith("SNMP-") || clean.uppercase().startsWith("SSS")
+        val handle = clean.substringBefore("@")
+            .replace(Regex("[^A-Za-z0-9_.-]"), "")
             .ifBlank { "sanatan_member" }
-        val upperCode = handle.uppercase()
+        val seedIdentity = if (isIdentityLike) clean.uppercase() else ""
+        val refCode = seedIdentity.ifBlank { "SNMP-000000" }
         return DashboardProfile(
+            identity = seedIdentity,
+            email = if (clean.contains("@")) clean else "",
             naamHindi = "सनातन सदस्य",
             nameEnglish = handle.replaceFirstChar { it.uppercase() },
             username = handle,
-            referralCodeUpper = upperCode,
-            referralLink = "${PortalUrls.REGISTER}?ref=$upperCode"
+            referralCodeUpper = refCode,
+            referralLink = PortalUrls.buildReferralLink(refCode)
         )
     }
 
-    private fun parseProfileFromJson(
+    internal fun parseProfileFromJson(
         obj: JSONObject,
         fallbackIdentifier: String,
         base: DashboardProfile = defaultSeedProfile(fallbackIdentifier)
     ): DashboardProfile {
+        val identity = firstNonEmpty(
+            obj.optString("identity"),
+            obj.optString("sss_id"),
+            obj.optString("member_id"),
+            obj.optString("user_identity"),
+            base.identity
+        ).trim().uppercase()
+
+        val email = firstNonEmpty(
+            obj.optString("email"),
+            obj.optString("user_email"),
+            base.email
+        )
+
         val username = firstNonEmpty(
             obj.optString("username"),
             obj.optString("user_name"),
             base.username
         ).removePrefix("@")
 
-        val refCode = firstNonEmpty(
+        val isSamitiUser = parseFlexibleBoolean(obj, "samiti_user") ||
+            parseFlexibleBoolean(obj, "isSamitiUser") ||
+            parseFlexibleBoolean(obj, "is_samiti_user") ||
+            base.isSamitiUser
+
+        val membershipStatus = firstNonEmpty(
+            obj.optString("membership_status"),
+            obj.optString("membershipStatus"),
+            base.membershipStatus
+        )
+
+        val currentPlanCode = firstNonEmpty(
+            obj.optString("current_plan_code"),
+            obj.optString("currentPlanCode"),
+            obj.optString("plan_code"),
+            base.currentPlanCode
+        )
+
+        val explicitMembership = firstNonEmpty(
+            obj.optString("membershipLabel"),
+            obj.optString("membership_label"),
+            obj.optString("membership_type"),
+            obj.optString("plan_title"),
+            obj.optString("sadasyata")
+        )
+
+        val resolvedMembershipLabel = firstNonEmpty(
+            explicitMembership,
+            if (isSamitiUser || membershipStatus.equals("active", ignoreCase = true)) "सनातन सदस्य" else "",
+            base.membershipLabel,
+            "सनातन सदस्य"
+        )
+
+        val resolvedSadasyata = firstNonEmpty(
+            obj.optString("sadasyata"),
+            obj.optString("membership_type"),
+            obj.optString("plan_title"),
+            obj.optString("membershipLabel"),
+            obj.optString("membership_label"),
+            obj.optString("membership"),
+            resolvedMembershipLabel
+        )
+
+        val resolvedPadTitle = firstNonEmpty(
+            obj.optString("padTitle"),
+            obj.optString("pad_title"),
+            obj.optString("pad"),
+            obj.optString("designation"),
+            base.padTitle,
+            base.pad
+        )
+
+        val explicitRefCode = firstNonEmpty(
             obj.optString("referralCodeUpper"),
             obj.optString("referral_code"),
             obj.optString("ref_code"),
-            username.uppercase(),
-            base.referralCodeUpper
-        ).uppercase()
-
-        val refLink = firstNonEmpty(
-            obj.optString("referralLink"),
-            obj.optString("referral_link"),
-            "${PortalUrls.REGISTER}?ref=$refCode"
+            obj.optString("refCode")
         )
 
+        val refCode = firstNonEmpty(
+            explicitRefCode,
+            identity,
+            base.referralCodeUpper.takeIf { it.isNotBlank() && it != "SNMP-000000" }.orEmpty(),
+            "SNMP-000000"
+        ).uppercase()
+
+        val rawRefLink = firstNonEmpty(
+            obj.optString("referralLink"),
+            obj.optString("referral_link")
+        )
+        val refLink = if (rawRefLink.contains("sanatanam_user.php", ignoreCase = true)) {
+            resolveUrl(rawRefLink, PortalUrls.buildReferralLink(refCode))
+        } else {
+            PortalUrls.buildReferralLink(refCode)
+        }
+
+        val rawProfilePhoto = firstNonEmpty(
+            obj.optString("profile_photo_1_1"),
+            obj.optString("profilePhoto1x1"),
+            obj.optString("profile_photo"),
+            obj.optString("profilePhoto"),
+            obj.optString("avatar"),
+            obj.optString("photo")
+        )
+        val rawCoverPhoto = firstNonEmpty(
+            obj.optString("cover_photo_16_9"),
+            obj.optString("coverPhoto16x9"),
+            obj.optString("cover_photo"),
+            obj.optString("coverPhoto"),
+            obj.optString("cover")
+        )
+        val rawOrgPhoto = firstNonEmpty(
+            obj.optString("orgPhoto"),
+            obj.optString("org_photo"),
+            obj.optString("orgLogo"),
+            obj.optString("org_logo")
+        )
+
+        val badgeIconUrl = resolveUrl(obj.optString("badge_icon"), base.badgeIcon)
+
         return base.copy(
+            identity = identity,
+            email = email,
             naamHindi = firstNonEmpty(obj.optString("naam_hindi"), obj.optString("name_hindi"), base.naamHindi),
             nameEnglish = firstNonEmpty(obj.optString("name_english"), obj.optString("full_name"), obj.optString("name"), base.nameEnglish),
             username = username,
-            profilePhoto1x1 = resolveUrl(
-                firstNonEmpty(obj.optString("profile_photo_1_1"), obj.optString("profile_photo"), obj.optString("avatar")),
-                PortalUrls.FALLBACK_LOGO
-            ),
-            coverPhoto16x9 = resolveUrl(
-                firstNonEmpty(obj.optString("cover_photo_16_9"), obj.optString("cover_photo"), obj.optString("cover")),
-                PortalUrls.FALLBACK_LOGO
-            ),
-            profileFrame = resolveUrl(obj.optString("profile_frame"), ""),
-            membershipLabel = firstNonEmpty(obj.optString("membershipLabel"), obj.optString("membership_label"), obj.optString("sadasyata"), base.membershipLabel),
-            sadasyata = firstNonEmpty(obj.optString("sadasyata"), obj.optString("membership"), base.sadasyata),
-            pad = firstNonEmpty(obj.optString("pad"), obj.optString("designation"), base.pad),
+            profilePhoto1x1 = resolveUrl(rawProfilePhoto, base.profilePhoto1x1.ifBlank { PortalUrls.FALLBACK_LOGO }),
+            coverPhoto16x9 = resolveUrl(rawCoverPhoto, base.coverPhoto16x9.ifBlank { PortalUrls.FALLBACK_LOGO }),
+            profileFrame = resolveUrl(obj.optString("profile_frame"), base.profileFrame),
+            isSamitiUser = isSamitiUser,
+            membershipStatus = membershipStatus,
+            currentPlanCode = currentPlanCode,
+            membershipLabel = resolvedMembershipLabel,
+            sadasyata = resolvedSadasyata,
+            padTitle = resolvedPadTitle,
+            pad = resolvedPadTitle,
             bio = firstNonEmpty(obj.optString("bio"), obj.optString("about"), base.bio),
             tahsil = firstNonEmpty(obj.optString("tahsil"), obj.optString("tehsil"), base.tahsil),
             district = firstNonEmpty(obj.optString("district"), base.district),
             state = firstNonEmpty(obj.optString("state"), base.state),
             country = firstNonEmpty(obj.optString("country"), base.country),
-            isVerified = obj.optBoolean("verified", obj.optInt("is_verified", 0) == 1) ||
-                obj.optString("badge_icon").isNotBlank(),
-            badgeIcon = resolveUrl(obj.optString("badge_icon"), ""),
+            isVerified = parseFlexibleBoolean(obj, "verified") ||
+                parseFlexibleBoolean(obj, "is_verified") ||
+                badgeIconUrl.isNotBlank() ||
+                base.isVerified,
+            badgeIcon = badgeIconUrl,
             orgName = firstNonEmpty(obj.optString("orgName"), obj.optString("org_name"), base.orgName),
             orgTagline = firstNonEmpty(obj.optString("orgTagline"), obj.optString("org_tagline"), base.orgTagline),
-            orgLogo = resolveUrl(firstNonEmpty(obj.optString("orgLogo"), obj.optString("org_logo")), PortalUrls.SAMITI_LOGO),
-            orgLink = resolveUrl(firstNonEmpty(obj.optString("orgLink"), obj.optString("org_link")), PortalUrls.SANGAM),
+            orgPhoto = resolveUrl(rawOrgPhoto, base.orgPhoto.ifBlank { PortalUrls.SAMITI_LOGO }),
+            orgLink = resolveUrl(firstNonEmpty(obj.optString("orgLink"), obj.optString("org_link")), base.orgLink),
             inrWallet = firstNonEmpty(obj.optString("inrWallet"), obj.optString("inr_wallet"), obj.optString("inr_balance"), base.inrWallet),
             ptsWallet = firstNonEmpty(obj.optString("ptsWallet"), obj.optString("pts_wallet"), obj.optString("pts_balance"), obj.optString("points"), base.ptsWallet),
             referralCodeUpper = refCode,
@@ -376,11 +578,11 @@ class SanatanamRepository(context: Context) {
         )
     }
 
-    private fun parseProfileFromHtml(html: String, base: DashboardProfile): DashboardProfile {
+    internal fun parseProfileFromHtml(html: String, base: DashboardProfile): DashboardProfile {
         fun extractJsVar(vararg keys: String): String {
             for (key in keys) {
-                val pattern = Regex("""(?:["']?$key["']?\s*[:=]\s*["'])([^"']+)["']""", RegexOption.IGNORE_CASE)
-                val match = pattern.find(html)
+                val strPattern = Regex("""(?:["']?$key["']?\s*[:=]\s*["'])([^"']+)["']""", RegexOption.IGNORE_CASE)
+                val match = strPattern.find(html)
                 if (match != null && match.groupValues[1].isNotBlank()) {
                     return decodeHtmlEntities(match.groupValues[1].trim())
                 }
@@ -388,15 +590,34 @@ class SanatanamRepository(context: Context) {
             return ""
         }
 
+        fun extractJsBool(vararg keys: String): Boolean {
+            for (key in keys) {
+                val boolPattern = Regex("""["']?$key["']?\s*[:=]\s*(true|1|["']1["']|["']true["'])""", RegexOption.IGNORE_CASE)
+                if (boolPattern.containsMatchIn(html)) return true
+            }
+            return false
+        }
+
+        val identity = firstNonEmpty(
+            extractJsVar("identity", "sss_id", "member_id", "user_identity"),
+            Regex("""\b(SNMP-[A-Z0-9_-]{3,24})\b""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1).orEmpty(),
+            base.identity
+        ).trim().uppercase()
+
+        val email = firstNonEmpty(
+            extractJsVar("email", "user_email"),
+            base.email
+        )
+
         val usernameMatch = Regex("""@([A-Za-z0-9_.-]{2,40})""").find(html)
         val extractedUsername = firstNonEmpty(
-            extractJsVar("username"),
+            extractJsVar("username", "user_name"),
             usernameMatch?.groupValues?.getOrNull(1).orEmpty(),
             base.username
         )
 
         val refCodeMatch = Regex("""REFERRAL\s*:\s*([A-Z0-9_-]{3,32})""", RegexOption.IGNORE_CASE).find(html)
-        val refLinkMatch = Regex("""https?://shrisanatanam\.com/register\?ref=[A-Za-z0-9_-]+""").find(html)
+        val refLinkMatch = Regex("""https?://shrisanatanam\.com/register/sanatanam_user\.php\?ref=[A-Za-z0-9_%-]+""").find(html)
         val orgLinkMatch = Regex("""https?://shrisanatanam\.com/sangam/profile/[A-Za-z0-9_/-]+""").find(html)
 
         val inrMatch = Regex("""₹\s*([0-9,]+(?:\.[0-9]{1,2})?)""").find(html)
@@ -406,70 +627,167 @@ class SanatanamRepository(context: Context) {
         val padMatch = Regex("""पद\s*:\s*([^<\n\r|]{2,60})""").find(html)
 
         val coverPhoto = firstNonEmpty(
-            extractJsVar("cover_photo_16_9", "coverPhoto", "cover_photo"),
+            extractJsVar("cover_photo_16_9", "coverPhoto16x9", "coverPhoto", "cover_photo"),
+            extractImgByIdOrClass(html, "coverImageEl", "cover-photo", "profile-cover"),
+            extractCssBgUrlByHint(html, "cover"),
             extractImgByHint(html, "cover"),
             base.coverPhoto16x9
         )
+
         val profilePhoto = firstNonEmpty(
-            extractJsVar("profile_photo_1_1", "profilePhoto", "profile_photo", "avatar"),
+            extractJsVar("profile_photo_1_1", "profilePhoto1x1", "profilePhoto", "profile_photo", "avatar", "avatarUrl"),
+            extractImgByIdOrClass(html, "avatarImageEl", "ref-card-photo", "profile-avatar", "user-avatar"),
             extractImgByHint(html, "profile"),
+            extractImgByHint(html, "avatar"),
             base.profilePhoto1x1
         )
+
         val profileFrame = firstNonEmpty(
             extractJsVar("profile_frame", "profileFrame"),
-            extractImgByHint(html, "frame")
+            extractImgByIdOrClass(html, "profileFrameEl", "profile-frame"),
+            extractImgByHint(html, "frame"),
+            base.profileFrame
+        )
+
+        val orgPhoto = firstNonEmpty(
+            extractJsVar("orgPhoto", "org_photo", "orgLogo", "org_logo"),
+            extractImgByIdOrClass(html, "orgPhotoEl", "org-photo", "samiti-logo"),
+            extractImgByHint(html, "sanatansevasamiti"),
+            base.orgPhoto
+        )
+
+        val isSamitiUser = extractJsBool("samiti_user", "isSamitiUser", "is_samiti_user") ||
+            base.isSamitiUser ||
+            html.contains("सनातन सदस्य")
+        val membershipStatus = firstNonEmpty(
+            extractJsVar("membership_status", "membershipStatus"),
+            base.membershipStatus
+        )
+        val currentPlanCode = firstNonEmpty(
+            extractJsVar("current_plan_code", "currentPlanCode", "plan_code"),
+            base.currentPlanCode
+        )
+
+        val membershipLabelRaw = firstNonEmpty(
+            extractJsVar("membershipLabel", "membership_label", "membership_type", "plan_title"),
+            decodeHtmlEntities(sadasyataMatch?.groupValues?.getOrNull(1).orEmpty()),
+            if (isSamitiUser || membershipStatus.equals("active", ignoreCase = true)) "सनातन सदस्य" else "",
+            base.membershipLabel
+        )
+        val sadasyataRaw = firstNonEmpty(
+            extractJsVar("sadasyata", "membership_type", "plan_title", "membershipLabel"),
+            decodeHtmlEntities(sadasyataMatch?.groupValues?.getOrNull(1).orEmpty()),
+            membershipLabelRaw,
+            base.sadasyata
+        )
+        val padTitleRaw = firstNonEmpty(
+            extractJsVar("padTitle", "pad_title", "pad", "designation"),
+            decodeHtmlEntities(padMatch?.groupValues?.getOrNull(1).orEmpty()),
+            base.padTitle,
+            base.pad
         )
 
         val refCode = firstNonEmpty(
-            extractJsVar("referralCodeUpper", "referral_code", "refCode"),
+            extractJsVar("referralCodeUpper", "referral_code", "ref_code", "refCode"),
             refCodeMatch?.groupValues?.getOrNull(1).orEmpty(),
-            extractedUsername.uppercase(),
-            base.referralCodeUpper
+            identity,
+            base.referralCodeUpper.takeIf { it.isNotBlank() && it != "SNMP-000000" }.orEmpty(),
+            "SNMP-000000"
         ).uppercase()
 
-        val refLink = firstNonEmpty(
-            extractJsVar("referralLink", "referral_link"),
-            refLinkMatch?.value.orEmpty(),
-            "${PortalUrls.REGISTER}?ref=$refCode"
-        )
+        val refLinkJs = extractJsVar("referralLink", "referral_link")
+        val refLink = when {
+            refLinkJs.contains("sanatanam_user.php", ignoreCase = true) -> resolveUrl(refLinkJs, PortalUrls.buildReferralLink(refCode))
+            refLinkMatch != null -> refLinkMatch.value
+            else -> PortalUrls.buildReferralLink(refCode)
+        }
 
         val naamHindi = firstNonEmpty(
-            extractJsVar("naam_hindi", "naamHindi"),
+            extractJsVar("naam_hindi", "naamHindi", "name_hindi"),
             extractHeadingName(html),
             base.naamHindi
         )
 
+        val badgeIconUrl = resolveUrl(extractJsVar("badge_icon", "badgeIcon"), base.badgeIcon)
+
         return base.copy(
+            identity = identity,
+            email = email,
             naamHindi = naamHindi,
             nameEnglish = firstNonEmpty(extractJsVar("name_english", "nameEnglish", "full_name"), base.nameEnglish),
             username = extractedUsername,
             profilePhoto1x1 = resolveUrl(profilePhoto, PortalUrls.FALLBACK_LOGO),
             coverPhoto16x9 = resolveUrl(coverPhoto, PortalUrls.FALLBACK_LOGO),
             profileFrame = resolveUrl(profileFrame, ""),
-            membershipLabel = firstNonEmpty(extractJsVar("membershipLabel", "membership_label"), base.membershipLabel),
-            sadasyata = decodeHtmlEntities(firstNonEmpty(extractJsVar("sadasyata"), sadasyataMatch?.groupValues?.getOrNull(1).orEmpty(), base.sadasyata)),
-            pad = decodeHtmlEntities(firstNonEmpty(extractJsVar("pad", "designation"), padMatch?.groupValues?.getOrNull(1).orEmpty(), base.pad)),
+            isSamitiUser = isSamitiUser,
+            membershipStatus = membershipStatus,
+            currentPlanCode = currentPlanCode,
+            membershipLabel = membershipLabelRaw.ifBlank { "सनातन सदस्य" },
+            sadasyata = sadasyataRaw.ifBlank { "सनातन सदस्य" },
+            padTitle = padTitleRaw.ifBlank { "सदस्य" },
+            pad = padTitleRaw.ifBlank { "सदस्य" },
             bio = decodeHtmlEntities(firstNonEmpty(extractJsVar("bio"), base.bio)),
             tahsil = decodeHtmlEntities(firstNonEmpty(extractJsVar("tahsil", "tehsil"), base.tahsil)),
             district = decodeHtmlEntities(firstNonEmpty(extractJsVar("district"), base.district)),
             state = decodeHtmlEntities(firstNonEmpty(extractJsVar("state"), base.state)),
             country = decodeHtmlEntities(firstNonEmpty(extractJsVar("country"), base.country)),
-            isVerified = html.contains("verified", ignoreCase = true) || extractJsVar("badge_icon").isNotBlank(),
-            badgeIcon = resolveUrl(extractJsVar("badge_icon"), ""),
+            isVerified = extractJsBool("verified", "is_verified") ||
+                html.contains("verified-badge", ignoreCase = true) ||
+                badgeIconUrl.isNotBlank() ||
+                base.isVerified,
+            badgeIcon = badgeIconUrl,
             orgName = decodeHtmlEntities(firstNonEmpty(extractJsVar("orgName", "org_name"), base.orgName)),
             orgTagline = decodeHtmlEntities(firstNonEmpty(extractJsVar("orgTagline", "org_tagline"), base.orgTagline)),
-            orgLogo = resolveUrl(extractJsVar("orgLogo", "org_logo"), PortalUrls.SAMITI_LOGO),
+            orgPhoto = resolveUrl(orgPhoto, PortalUrls.SAMITI_LOGO),
             orgLink = resolveUrl(firstNonEmpty(extractJsVar("orgLink", "org_link"), orgLinkMatch?.value.orEmpty()), PortalUrls.SANGAM),
-            inrWallet = firstNonEmpty(extractJsVar("inrWallet", "inr_balance"), inrMatch?.groupValues?.getOrNull(1).orEmpty(), base.inrWallet),
-            ptsWallet = firstNonEmpty(extractJsVar("ptsWallet", "pts_balance"), ptsMatch?.groupValues?.getOrNull(1).orEmpty(), base.ptsWallet),
+            inrWallet = firstNonEmpty(extractJsVar("inrWallet", "inr_wallet", "inr_balance"), inrMatch?.groupValues?.getOrNull(1).orEmpty(), base.inrWallet),
+            ptsWallet = firstNonEmpty(extractJsVar("ptsWallet", "pts_wallet", "pts_balance"), ptsMatch?.groupValues?.getOrNull(1).orEmpty(), base.ptsWallet),
             referralCodeUpper = refCode,
             referralLink = refLink
         )
     }
 
+    private fun parseFlexibleBoolean(obj: JSONObject, key: String): Boolean {
+        if (!obj.has(key)) return false
+        val value = obj.opt(key)
+        return when (value) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            is String -> value.equals("true", ignoreCase = true) ||
+                value == "1" ||
+                value.equals("yes", ignoreCase = true) ||
+                value.equals("active", ignoreCase = true)
+            else -> false
+        }
+    }
+
+    private fun extractImgByIdOrClass(html: String, vararg tokens: String): String {
+        val imgTags = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(html)
+        for (tag in imgTags) {
+            val rawTag = tag.value
+            val matchesToken = tokens.any { token -> rawTag.contains(token, ignoreCase = true) }
+            if (matchesToken) {
+                val srcMatch = Regex("""(?:src|data-src)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(rawTag)
+                val url = srcMatch?.groupValues?.getOrNull(1).orEmpty().trim()
+                if (url.isNotEmpty() && !url.startsWith("data:", ignoreCase = true)) {
+                    return decodeHtmlEntities(url)
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extractCssBgUrlByHint(html: String, hint: String): String {
+        val pattern = Regex(
+            """$hint[^>]*background(?:-image)?\s*:\s*[^;]*url\(["']?([^"')]+)["']?\)""",
+            RegexOption.IGNORE_CASE
+        )
+        return decodeHtmlEntities(pattern.find(html)?.groupValues?.getOrNull(1).orEmpty().trim())
+    }
+
     private fun extractImgByHint(html: String, hint: String): String {
-        val pattern = Regex("""<img[^>]+src=["']([^"']*$hint[^"']*)["']""", RegexOption.IGNORE_CASE)
-        return pattern.find(html)?.groupValues?.getOrNull(1).orEmpty()
+        val pattern = Regex("""<img[^>]+(?:src|data-src)=["']([^"']*$hint[^"']*)["']""", RegexOption.IGNORE_CASE)
+        return decodeHtmlEntities(pattern.find(html)?.groupValues?.getOrNull(1).orEmpty())
     }
 
     private fun extractHeadingName(html: String): String {
@@ -477,11 +795,12 @@ class SanatanamRepository(context: Context) {
         return decodeHtmlEntities(hPattern.find(html)?.groupValues?.getOrNull(1).orEmpty().trim())
     }
 
-    private fun resolveUrl(raw: String, fallback: String): String {
-        val clean = raw.trim()
-        if (clean.isEmpty() || clean == "null") return fallback
+    internal fun resolveUrl(raw: String, fallback: String): String {
+        val clean = raw.trim().replace("\\/", "/")
+        if (clean.isEmpty() || clean.equals("null", ignoreCase = true)) return fallback
         return when {
             clean.startsWith("http://") || clean.startsWith("https://") -> clean
+            clean.startsWith("//") -> "https:$clean"
             clean.startsWith("/") -> "${PortalUrls.BASE_URL}$clean"
             else -> "${PortalUrls.BASE_URL}/$clean"
         }
@@ -498,7 +817,7 @@ class SanatanamRepository(context: Context) {
     private fun firstNonEmpty(vararg values: String): String {
         for (v in values) {
             val trimmed = v.trim()
-            if (trimmed.isNotEmpty() && trimmed != "null") return trimmed
+            if (trimmed.isNotEmpty() && !trimmed.equals("null", ignoreCase = true)) return trimmed
         }
         return ""
     }
