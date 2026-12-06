@@ -48,13 +48,29 @@ data class InrWalletStrings(
     val errWithdrawExceedsBalance: (String) -> String,
     val errMobileOrUpiRequired: String,
     val errAgreeWithdrawRequired: String,
-    val submittingLabel: String
+    val submittingLabel: String,
+    val filterAll: String,
+    val filterCredit: String,
+    val filterDebit: String,
+    val filterPending: String,
+    val filterApproved: String,
+    val filterRejectedFailed: String,
+    val emptyFilteredTxHistory: String
 ) {
     fun statusText(status: WalletTxStatus): String = when (status) {
         WalletTxStatus.PENDING -> statusPending
         WalletTxStatus.APPROVED -> statusApproved
         WalletTxStatus.REJECTED -> statusRejected
         WalletTxStatus.FAILED -> statusFailed
+    }
+
+    fun filterLabel(filter: WalletTxFilter): String = when (filter) {
+        WalletTxFilter.ALL -> filterAll
+        WalletTxFilter.CREDIT -> filterCredit
+        WalletTxFilter.DEBIT -> filterDebit
+        WalletTxFilter.PENDING -> filterPending
+        WalletTxFilter.APPROVED -> filterApproved
+        WalletTxFilter.REJECTED_FAILED -> filterRejectedFailed
     }
 
     fun txLabel(kind: WalletTxKind, customLabel: String): String = when (kind) {
@@ -116,7 +132,14 @@ data class InrWalletStrings(
             },
             errMobileOrUpiRequired = "कृपया बैंकिंग मोबाइल नंबर या यूपीआई आईडी दर्ज करें।",
             errAgreeWithdrawRequired = "कृपया निकासी सहमति चेकबॉक्स चुनें।",
-            submittingLabel = "अनुरोध भेजा जा रहा है..."
+            submittingLabel = "अनुरोध भेजा जा रहा है...",
+            filterAll = "सभी",
+            filterCredit = "जमा (+)",
+            filterDebit = "निकासी (-)",
+            filterPending = "प्रतीक्षाधीन",
+            filterApproved = "स्वीकृत",
+            filterRejectedFailed = "अस्वीकृत / असफल",
+            emptyFilteredTxHistory = "इस फ़िल्टर में कोई लेन-देन नहीं है।"
         )
 
         val EN = InrWalletStrings(
@@ -167,7 +190,14 @@ data class InrWalletStrings(
             },
             errMobileOrUpiRequired = "Please enter your banking mobile number or UPI ID.",
             errAgreeWithdrawRequired = "Please check the withdrawal agreement box.",
-            submittingLabel = "Submitting request..."
+            submittingLabel = "Submitting request...",
+            filterAll = "All",
+            filterCredit = "Added (+)",
+            filterDebit = "Withdrawn (-)",
+            filterPending = "Pending",
+            filterApproved = "Approved",
+            filterRejectedFailed = "Rejected / Failed",
+            emptyFilteredTxHistory = "No transactions match this filter."
         )
     }
 }

@@ -2,10 +2,13 @@ package com.example
 
 import com.example.data.InrWalletRepository
 import com.example.data.PortalUrls
+import com.example.data.WalletTransaction
 import com.example.data.WalletTxKind
 import com.example.data.WalletTxStatus
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.wallet.InrWalletStrings
+import com.example.ui.wallet.InrWalletViewModel
+import com.example.ui.wallet.WalletTxFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +68,64 @@ class InrWalletTest {
     }
 
     @Test
+    fun `html wallet parsing captures complete history across table rows with and without receipt links`() {
+        val html = """
+            <div class="wallet-hero">Live Wallet ₹2,100.00</div>
+            <h3>Transaction History</h3>
+            <table>
+              <tr><th>Type</th><th>Amount</th><th>Status</th><th>Action</th></tr>
+              <tr>
+                <td>Amount Added by You</td>
+                <td>+₹1,000.00</td>
+                <td>01 Dec 2026</td>
+                <td>Approved</td>
+                <td><a href="/portal/tx/TXA1">View Receipt</a></td>
+              </tr>
+              <tr>
+                <td>Amount Withdrawn by You (UPI)</td>
+                <td>-₹300.00</td>
+                <td>02 Dec 2026</td>
+                <td>Pending</td>
+              </tr>
+              <tr>
+                <td>Amount Added by You</td>
+                <td>+₹150.00</td>
+                <td>03 Dec 2026</td>
+                <td>Rejected</td>
+              </tr>
+            </table>
+        """.trimIndent()
+
+        val parsed = InrWalletRepository.parseWalletResponseStatic(html, 0.0)
+        assertEquals("2100.00", parsed.balanceFormatted)
+        assertEquals(3, parsed.transactions.size)
+        assertEquals("1000.00", parsed.transactions[0].amountFormatted)
+        assertEquals(WalletTxStatus.APPROVED, parsed.transactions[0].status)
+        assertEquals("300.00", parsed.transactions[1].amountFormatted)
+        assertFalse(parsed.transactions[1].isCredit)
+        assertEquals(WalletTxStatus.PENDING, parsed.transactions[1].status)
+        assertEquals("150.00", parsed.transactions[2].amountFormatted)
+        assertEquals(WalletTxStatus.REJECTED, parsed.transactions[2].status)
+    }
+
+    @Test
+    fun `wallet transaction filters accurately separate credit debit and statuses`() {
+        val txs = listOf(
+            WalletTransaction(txId = "1", isCredit = true, amountFormatted = "100.00", kind = WalletTxKind.ADD_MONEY, status = WalletTxStatus.APPROVED),
+            WalletTransaction(txId = "2", isCredit = false, amountFormatted = "50.00", kind = WalletTxKind.WITHDRAW_UPI, status = WalletTxStatus.PENDING),
+            WalletTransaction(txId = "3", isCredit = true, amountFormatted = "75.00", kind = WalletTxKind.ADD_MONEY, status = WalletTxStatus.REJECTED),
+            WalletTransaction(txId = "4", isCredit = false, amountFormatted = "25.00", kind = WalletTxKind.WITHDRAW_UPI, status = WalletTxStatus.FAILED)
+        )
+
+        assertEquals(4, InrWalletViewModel.filterTransactions(txs, WalletTxFilter.ALL).size)
+        assertEquals(listOf("1", "3"), InrWalletViewModel.filterTransactions(txs, WalletTxFilter.CREDIT).map { it.txId })
+        assertEquals(listOf("2", "4"), InrWalletViewModel.filterTransactions(txs, WalletTxFilter.DEBIT).map { it.txId })
+        assertEquals(listOf("2"), InrWalletViewModel.filterTransactions(txs, WalletTxFilter.PENDING).map { it.txId })
+        assertEquals(listOf("1"), InrWalletViewModel.filterTransactions(txs, WalletTxFilter.APPROVED).map { it.txId })
+        assertEquals(listOf("3", "4"), InrWalletViewModel.filterTransactions(txs, WalletTxFilter.REJECTED_FAILED).map { it.txId })
+    }
+
+    @Test
     fun `bilingual wallet strings provide accurate HI and EN labels and status`() {
         val hi = InrWalletStrings.forLanguage(AppLanguage.HI)
         val en = InrWalletStrings.forLanguage(AppLanguage.EN)
@@ -81,5 +142,7 @@ class InrWalletTest {
         assertEquals("View Receipt", en.viewReceipt)
         assertEquals("अभी तक कोई लेन-देन दर्ज नहीं है।", hi.emptyTxHistory)
         assertEquals("No transactions recorded yet.", en.emptyTxHistory)
+        assertEquals("सभी", hi.filterAll)
+        assertEquals("All", en.filterAll)
     }
 }

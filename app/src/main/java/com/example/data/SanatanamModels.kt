@@ -81,6 +81,7 @@ data class DashboardProfile(
     val ptsWallet: String = "0",
     val referralCodeUpper: String = "SNMP-000000",
     val referralLink: String = "${PortalUrls.REGISTER_REFERRAL}SNMP-000000",
+    val preferredLanguage: String = "",
     val isServerSynced: Boolean = false
 ) {
     val orgLogo: String

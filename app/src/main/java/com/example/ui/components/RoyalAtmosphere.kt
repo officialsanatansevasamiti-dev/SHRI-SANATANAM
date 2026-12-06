@@ -540,7 +540,11 @@ fun RemoteCircleImage(
     SubcomposeAsyncImage(
         model = ImageRequest.Builder(context)
             .data(url)
-            .crossfade(true)
+            .memoryCacheKey(url)
+            .diskCacheKey(url)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+            .crossfade(false)
             .build(),
         imageLoader = SanatanamNetworkClient.imageLoader(context),
         contentDescription = contentDescription,

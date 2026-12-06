@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.DashboardProfile
@@ -181,7 +182,11 @@ fun DashboardScreen(
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(profile.coverPhoto16x9)
-                            .crossfade(true)
+                            .memoryCacheKey(profile.coverPhoto16x9)
+                            .diskCacheKey(profile.coverPhoto16x9)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .crossfade(false)
                             .build(),
                         imageLoader = SanatanamNetworkClient.imageLoader(context),
                         error = painterResource(id = R.drawable.shri_sanatanam_logo),
@@ -325,10 +330,19 @@ fun DashboardScreen(
                                         .clip(CircleShape)
                                         .background(Color.White)
                                 ) {
-                                    RemoteCircleImage(
-                                        url = profile.profilePhoto1x1,
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(profile.profilePhoto1x1.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                            .memoryCacheKey(profile.profilePhoto1x1)
+                                            .diskCacheKey(profile.profilePhoto1x1)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .crossfade(false)
+                                            .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
                                         contentDescription = stringResource(R.string.cd_profile_photo),
-                                        fallbackRes = R.drawable.shri_sanatanam_logo,
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(CircleShape)
@@ -581,10 +595,19 @@ fun DashboardScreen(
                                     .border(1.5.dp, DashGold, CircleShape)
                                     .background(Color.White)
                             ) {
-                                RemoteCircleImage(
-                                    url = profile.orgPhoto,
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(profile.orgPhoto.ifBlank { PortalUrls.SAMITI_LOGO })
+                                        .memoryCacheKey(profile.orgPhoto)
+                                        .diskCacheKey(profile.orgPhoto)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(false)
+                                        .build(),
+                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
                                     contentDescription = profile.orgName,
-                                    fallbackRes = R.drawable.shri_sanatanam_logo,
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(CircleShape)

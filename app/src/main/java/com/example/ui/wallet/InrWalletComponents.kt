@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.InrWalletData
 import com.example.data.PortalUrls
@@ -442,7 +445,11 @@ fun AddMoneyPanel(
                             SubcomposeAsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(PortalUrls.UPI_QR_IMAGE)
-                                    .crossfade(true)
+                                    .memoryCacheKey(PortalUrls.UPI_QR_IMAGE)
+                                    .diskCacheKey(PortalUrls.UPI_QR_IMAGE)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .crossfade(false)
                                     .build(),
                                 imageLoader = SanatanamNetworkClient.imageLoader(context),
                                 contentDescription = strings.upiQrTitle,
@@ -709,6 +716,78 @@ fun WithdrawMoneyPanel(
                         color = Color.White
                     )
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun WalletFilterChipsRow(
+    selectedFilter: WalletTxFilter,
+    transactions: List<WalletTransaction>,
+    strings: InrWalletStrings,
+    onFilterSelected: (WalletTxFilter) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("wallet_filter_chips_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        WalletTxFilter.entries.forEach { filter ->
+            val count = InrWalletViewModel.filterTransactions(transactions, filter).size
+            val isSelected = selectedFilter == filter
+            val bgColor = if (isSelected) WalletCardRedStart else Color.White
+            val textColor = if (isSelected) Color.White else WalletInkDark
+            val borderColor = if (isSelected) WalletCardRedStart else WalletGoldBorder
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = bgColor,
+                border = BorderStroke(1.dp, borderColor),
+                shadowElevation = if (isSelected) 3.dp else 0.dp,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onFilterSelected(filter) }
+                    .testTag("wallet_filter_${filter.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = strings.filterLabel(filter),
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 12.sp,
+                            color = textColor
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isSelected) Color.White.copy(alpha = 0.24f)
+                                else WalletBgCream
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = if (isSelected) Color.White else WalletInkMuted
+                            )
+                        )
+                    }
+                }
             }
         }
     }

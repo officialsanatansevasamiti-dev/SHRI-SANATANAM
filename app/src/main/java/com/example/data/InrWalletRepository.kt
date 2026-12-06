@@ -19,10 +19,16 @@ data class WalletSubmitResult(
 class InrWalletRepository(private val context: Context) {
     private val client: OkHttpClient = SanatanamNetworkClient.okHttpClient(context)
 
+    @Volatile
+    private var lastCsrfPair: Pair<String, String>? = null
+
+    fun getCachedWallet(): InrWalletData? = SanatanamNetworkClient.loadCachedWallet(context)
+
     suspend fun fetchWallet(fallbackBalance: String = "0.00"): Result<InrWalletData> =
         withContext(Dispatchers.IO) {
-            val fallbackNum = parseAmount(fallbackBalance)
-            val fallbackData = InrWalletData(
+            val cached = SanatanamNetworkClient.loadCachedWallet(context)
+            val fallbackNum = cached?.balanceAmount ?: parseAmount(fallbackBalance)
+            val fallbackData = cached ?: InrWalletData(
                 balanceAmount = fallbackNum,
                 balanceFormatted = formatMoney(fallbackNum),
                 isLive = true,
@@ -41,8 +47,9 @@ class InrWalletRepository(private val context: Context) {
                         return@use fallbackData
                     }
                     val rawBody = response.body?.string().orEmpty().trim()
+                    extractCsrfToken(rawBody)?.let { lastCsrfPair = it }
                     val parsed = parseWalletResponse(rawBody, fallbackNum)
-                    syncCachedBalance(parsed.balanceFormatted)
+                    SanatanamNetworkClient.saveCachedWallet(context, parsed)
                     parsed
                 }
             }.recoverCatching {
@@ -69,7 +76,7 @@ class InrWalletRepository(private val context: Context) {
         }
 
         val formattedAmt = formatMoney(amount)
-        val formBody = FormBody.Builder()
+        val formBuilder = FormBody.Builder()
             .add("action", "add_money")
             .add("add_money", "1")
             .add("submit_add", "1")
@@ -77,11 +84,11 @@ class InrWalletRepository(private val context: Context) {
             .add("banking_name", bankingName.trim())
             .add("transaction_id", transactionId.trim())
             .add("agree_add", "1")
-            .build()
+        lastCsrfPair?.let { (name, value) -> formBuilder.add(name, value) }
 
         val request = Request.Builder()
             .url(PortalUrls.INR_WALLET)
-            .post(formBody)
+            .post(formBuilder.build())
             .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
             .header("Referer", PortalUrls.INR_WALLET)
             .build()
@@ -173,7 +180,7 @@ class InrWalletRepository(private val context: Context) {
         }
 
         val formattedAmt = formatMoney(amount)
-        val formBody = FormBody.Builder()
+        val formBuilder = FormBody.Builder()
             .add("action", "withdraw")
             .add("withdraw_money", "1")
             .add("submit_withdraw", "1")
@@ -181,11 +188,11 @@ class InrWalletRepository(private val context: Context) {
             .add("wd_banking_name", bankingName.trim())
             .add("wd_mobile_or_upi", mobileOrUpi.trim())
             .add("agree_wd", "1")
-            .build()
+        lastCsrfPair?.let { (name, value) -> formBuilder.add(name, value) }
 
         val request = Request.Builder()
             .url(PortalUrls.INR_WALLET)
-            .post(formBody)
+            .post(formBuilder.build())
             .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
             .header("Referer", PortalUrls.INR_WALLET)
             .build()
@@ -271,9 +278,31 @@ class InrWalletRepository(private val context: Context) {
     }
 
     private fun syncCachedBalance(formattedBalance: String) {
-        SanatanamNetworkClient.cachedProfile = SanatanamNetworkClient.cachedProfile?.copy(
-            inrWallet = formattedBalance
+        val currentWallet = SanatanamNetworkClient.loadCachedWallet(context)
+        if (currentWallet != null) {
+            SanatanamNetworkClient.saveCachedWallet(
+                context,
+                currentWallet.copy(
+                    balanceAmount = parseAmount(formattedBalance),
+                    balanceFormatted = formattedBalance
+                )
+            )
+        } else {
+            SanatanamNetworkClient.cachedProfile = SanatanamNetworkClient.cachedProfile?.copy(
+                inrWallet = formattedBalance
+            )
+        }
+    }
+
+    private fun extractCsrfToken(html: String): Pair<String, String>? {
+        val regex = Regex(
+            """<input[^>]*type=["']hidden["'][^>]*name=["'](csrf_token|_token|csrf)["'][^>]*value=["']([^"']+)["']""",
+            RegexOption.IGNORE_CASE
         )
+        val match = regex.find(html) ?: return null
+        val name = match.groupValues.getOrNull(1).orEmpty()
+        val value = match.groupValues.getOrNull(2).orEmpty()
+        return if (name.isNotBlank() && value.isNotBlank()) name to value else null
     }
 
     private fun addSuccessMessage(amt: String, isHindi: Boolean): String {
@@ -446,76 +475,133 @@ class InrWalletRepository(private val context: Context) {
         }
 
         private fun extractTransactionsFromHtml(html: String): List<WalletTransaction> {
-            val results = mutableListOf<WalletTransaction>()
+            val orderedResults = mutableListOf<Pair<Int, WalletTransaction>>()
             val seenIds = mutableSetOf<String>()
+            val seenFingerprints = mutableSetOf<String>()
 
             // Scope after any transaction-history heading if present so hero card balance is never matched
             val historyStartMatch = Regex(
-                """(?:लेन-देन\s*विवरण|Transaction\s*History|tx-list|txList|wallet-history)""",
+                """(?:लेन-देन\s*विवरण|Transaction\s*History|tx-list|txList|wallet-history|<table\b)""",
                 RegexOption.IGNORE_CASE
             ).find(html)
             val searchBaseOffset = historyStartMatch?.range?.first ?: 0
             val scopedHtml = html.substring(searchBaseOffset)
 
-            val anchorMatches = Regex("""/portal/tx/([A-Za-z0-9_-]+)""").findAll(scopedHtml).toList()
-            for (i in anchorMatches.indices) {
-                val match = anchorMatches[i]
-                val txId = match.groupValues[1].trim()
-                if (txId.isBlank() || !seenIds.add(txId)) continue
-
-                val prevEnd = if (i == 0) 0 else anchorMatches[i - 1].range.last + 1
-                val nextStart = if (i + 1 < anchorMatches.size) anchorMatches[i + 1].range.first else scopedHtml.length
-                val winStart = (match.range.first - 520).coerceAtLeast(prevEnd)
-                val winEnd = (match.range.last + 220).coerceAtMost(nextStart)
-                val rawWindow = scopedHtml.substring(winStart, winEnd)
-
-                // If an explicit <tr> encloses this link inside the window, prefer its bounds
-                val trStart = rawWindow.lastIndexOf("<tr", ignoreCase = true).takeIf { it >= 0 } ?: 0
-                val block = rawWindow.substring(trStart)
+            fun addParsedBlock(offset: Int, block: String, explicitTxId: String = "") {
                 val plainText = stripTags(block)
+                if (!plainText.contains("₹")) return
+
+                val txIdFromBlock = explicitTxId.ifBlank {
+                    Regex("""(?:/portal/tx/|/tx/|[?&]tx(?:_id)?=)([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+                        .find(block)?.groupValues?.getOrNull(1).orEmpty()
+                }.trim()
 
                 val signedAmtMatch = Regex("""([+-])\s*₹\s*([0-9,]+(?:\.[0-9]{1,2})?)""").find(plainText)
                 val unsignedAmtMatch = Regex("""₹\s*([0-9,]+(?:\.[0-9]{1,2})?)""").find(plainText)
                 val amtStr = signedAmtMatch?.groupValues?.getOrNull(2)
                     ?: unsignedAmtMatch?.groupValues?.getOrNull(1)
-                    ?: "0"
+                    ?: return
                 val amtNum = parseAmount(amtStr)
+                if (amtNum <= 0.0) return
 
                 val isDebit = when (signedAmtMatch?.groupValues?.getOrNull(1)) {
                     "-" -> true
                     "+" -> false
                     else -> plainText.contains("निकाली", ignoreCase = true) ||
+                        plainText.contains("निकासी", ignoreCase = true) ||
                         plainText.contains("withdrawn", ignoreCase = true) ||
+                        plainText.contains("withdraw", ignoreCase = true) ||
                         plainText.contains("debit", ignoreCase = true)
                 }
 
                 val status = when {
-                    plainText.contains("स्वीकृत") || plainText.contains("Approved", ignoreCase = true) -> WalletTxStatus.APPROVED
-                    plainText.contains("अस्वीकृत") || plainText.contains("Rejected", ignoreCase = true) -> WalletTxStatus.REJECTED
+                    plainText.contains("स्वीकृत") || plainText.contains("Approved", ignoreCase = true) ||
+                        plainText.contains("Completed", ignoreCase = true) || plainText.contains("Success", ignoreCase = true) -> WalletTxStatus.APPROVED
+                    plainText.contains("अस्वीकृत") || plainText.contains("Rejected", ignoreCase = true) ||
+                        plainText.contains("Declined", ignoreCase = true) -> WalletTxStatus.REJECTED
                     plainText.contains("असफल") || plainText.contains("Failed", ignoreCase = true) -> WalletTxStatus.FAILED
                     else -> WalletTxStatus.PENDING
                 }
 
                 val dateMatch = Regex(
-                    """(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}(?:,?\s*\d{1,2}:\d{2}(?:\s*[AP]M)?)?|\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)""",
+                    """(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}(?:,?\s*\d{1,2}:\d{2}(?:\s*[AP]M)?)?|\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?|\d{2}/\d{2}/\d{4}(?:\s+\d{1,2}:\d{2})?)""",
                     RegexOption.IGNORE_CASE
                 ).find(plainText)
+                val timestamp = dateMatch?.value.orEmpty()
+
+                val formattedAmt = formatMoney(amtNum)
+                if (txIdFromBlock.isNotBlank()) {
+                    if (!seenIds.add(txIdFromBlock)) return
+                }
+                val fingerprint = "${txIdFromBlock}|$isDebit|$formattedAmt|$timestamp|${status.name}"
+                if (!seenFingerprints.add(fingerprint)) return
 
                 val kind = if (isDebit) WalletTxKind.WITHDRAW_UPI else WalletTxKind.ADD_MONEY
-                results.add(
-                    WalletTransaction(
-                        txId = txId,
+                orderedResults.add(
+                    offset to WalletTransaction(
+                        txId = txIdFromBlock,
                         isCredit = !isDebit,
-                        amountFormatted = formatMoney(amtNum),
+                        amountFormatted = formattedAmt,
                         kind = kind,
-                        timestamp = dateMatch?.value.orEmpty(),
+                        timestamp = timestamp,
                         status = status,
-                        receiptUrl = PortalUrls.txReceiptUrl(txId)
+                        receiptUrl = if (txIdFromBlock.isNotBlank()) PortalUrls.txReceiptUrl(txIdFromBlock) else PortalUrls.INR_WALLET
                     )
                 )
             }
 
-            return results
+            // 1) Parse bounded windows around /portal/tx/<id> or ?tx=<id> links
+            val anchorMatches = Regex(
+                """(?:/portal/tx/|[?&]tx(?:_id)?=)([A-Za-z0-9_-]+)""",
+                RegexOption.IGNORE_CASE
+            ).findAll(scopedHtml).toList()
+
+            for (i in anchorMatches.indices) {
+                val match = anchorMatches[i]
+                val txId = match.groupValues[1].trim()
+                if (txId.isBlank()) continue
+
+                val prevEnd = if (i == 0) 0 else anchorMatches[i - 1].range.last + 1
+                val nextStart = if (i + 1 < anchorMatches.size) anchorMatches[i + 1].range.first else scopedHtml.length
+                val winStart = (match.range.first - 520).coerceAtLeast(prevEnd)
+                val winEnd = (match.range.last + 220).coerceAtMost(nextStart)
+
+                val beforeRel = (match.range.first - winStart).coerceAtLeast(0)
+                val rawBefore = scopedHtml.substring(winStart, winStart + beforeRel)
+                val trOpenRel = rawBefore.lastIndexOf("<tr", ignoreCase = true).takeIf { it >= 0 } ?: 0
+
+                val afterStart = match.range.last + 1
+                val rawAfter = scopedHtml.substring(afterStart, winEnd)
+                val trCloseRel = rawAfter.indexOf("</tr>", ignoreCase = true)
+                val boundedEnd = if (trCloseRel >= 0) afterStart + trCloseRel + 5 else winEnd
+
+                addParsedBlock(
+                    offset = winStart + trOpenRel,
+                    block = scopedHtml.substring(winStart + trOpenRel, boundedEnd),
+                    explicitTxId = txId
+                )
+            }
+
+            // 2) Also parse any <tr> table rows that have ₹ & status even without a receipt link
+            val trRegex = Regex("""<tr\b[^>]*>([\s\S]*?)</tr>""", RegexOption.IGNORE_CASE)
+            for (trMatch in trRegex.findAll(scopedHtml)) {
+                val rowHtml = trMatch.value
+                if (rowHtml.contains("<th", ignoreCase = true)) continue
+                addParsedBlock(offset = trMatch.range.first, block = rowHtml)
+            }
+
+            // 3) Also parse explicit tx/history card items that may lack receipt anchors
+            val cardRegex = Regex(
+                """<(?:div|li)\b[^>]*class=["'][^"']*(?:tx-row|tx-item|transaction-item|history-item|wallet-tx)[^"']*["'][^>]*>([\s\S]*?)</(?:div|li)>""",
+                RegexOption.IGNORE_CASE
+            )
+            for (cardMatch in cardRegex.findAll(scopedHtml)) {
+                addParsedBlock(offset = cardMatch.range.first, block = cardMatch.value)
+            }
+
+            return orderedResults
+                .sortedBy { it.first }
+                .map { it.second }
         }
 
         private fun parseJsonSafe(raw: String): JSONObject? {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.InrWalletData
 import com.example.data.InrWalletRepository
 import com.example.data.PortalUrls
+import com.example.data.SanatanamNetworkClient
 import com.example.data.WalletTransaction
 import com.example.data.WalletTxKind
 import com.example.data.WalletTxStatus
@@ -22,10 +23,20 @@ enum class WalletActionPanel {
     WITHDRAW
 }
 
+enum class WalletTxFilter {
+    ALL,
+    CREDIT,
+    DEBIT,
+    PENDING,
+    APPROVED,
+    REJECTED_FAILED
+}
+
 data class InrWalletUiState(
-    val isLoading: Boolean = true,
+    val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val wallet: InrWalletData = InrWalletData(),
+    val selectedFilter: WalletTxFilter = WalletTxFilter.ALL,
     val activePanel: WalletActionPanel = WalletActionPanel.NONE,
     val addStep: Int = 1,
     val addAmount: String = "",
@@ -43,25 +54,41 @@ data class InrWalletUiState(
 class InrWalletViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = InrWalletRepository(application)
 
-    private val _uiState = MutableStateFlow(InrWalletUiState())
+    private val _uiState = MutableStateFlow(
+        run {
+            val cached = SanatanamNetworkClient.loadCachedWallet(application)
+            SanatanamNetworkClient.preloadImages(application, PortalUrls.UPI_QR_IMAGE)
+            InrWalletUiState(
+                isLoading = cached == null,
+                wallet = cached ?: InrWalletData()
+            )
+        }
+    )
     val uiState: StateFlow<InrWalletUiState> = _uiState.asStateFlow()
 
-    fun loadWallet(seedBalance: String = "0.00") {
+    fun loadWallet(seedBalance: String = "0.00", showLoading: Boolean = false) {
         viewModelScope.launch {
+            val cached = repository.getCachedWallet()
             val seedNum = InrWalletRepository.parseAmount(seedBalance)
-            _uiState.update { current ->
-                current.copy(
-                    isLoading = true,
-                    wallet = if (current.wallet.transactions.isEmpty() && current.wallet.balanceAmount == 0.0) {
-                        current.wallet.copy(
-                            balanceAmount = seedNum,
-                            balanceFormatted = InrWalletRepository.formatMoney(seedNum)
-                        )
-                    } else {
-                        current.wallet
-                    }
+            val currentWallet = _uiState.value.wallet
+            val initialWallet = when {
+                currentWallet.transactions.isNotEmpty() || currentWallet.balanceAmount > 0.0 -> currentWallet
+                cached != null -> cached
+                else -> InrWalletData(
+                    balanceAmount = seedNum,
+                    balanceFormatted = InrWalletRepository.formatMoney(seedNum)
                 )
             }
+            val shouldShowSpinner = showLoading ||
+                (cached == null && initialWallet.transactions.isEmpty() && initialWallet.balanceAmount == 0.0)
+
+            _uiState.update {
+                it.copy(
+                    isLoading = shouldShowSpinner,
+                    wallet = initialWallet
+                )
+            }
+
             val result = repository.fetchWallet(seedBalance)
             result.onSuccess { loaded ->
                 _uiState.update { it.copy(isLoading = false, wallet = loaded) }
@@ -69,6 +96,10 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isLoading = false) }
             }
         }
+    }
+
+    fun onFilterSelected(filter: WalletTxFilter) {
+        _uiState.update { it.copy(selectedFilter = filter) }
     }
 
     fun toggleAddMoneyPanel() {
@@ -346,5 +377,21 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         return sb.toString()
+    }
+
+    companion object {
+        fun filterTransactions(
+            list: List<WalletTransaction>,
+            filter: WalletTxFilter
+        ): List<WalletTransaction> = when (filter) {
+            WalletTxFilter.ALL -> list
+            WalletTxFilter.CREDIT -> list.filter { it.isCredit }
+            WalletTxFilter.DEBIT -> list.filter { !it.isCredit }
+            WalletTxFilter.PENDING -> list.filter { it.status == WalletTxStatus.PENDING }
+            WalletTxFilter.APPROVED -> list.filter { it.status == WalletTxStatus.APPROVED }
+            WalletTxFilter.REJECTED_FAILED -> list.filter {
+                it.status == WalletTxStatus.REJECTED || it.status == WalletTxStatus.FAILED
+            }
+        }
     }
 }

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +16,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
@@ -35,14 +32,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.R
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
@@ -60,7 +55,6 @@ import com.example.util.QrAndCardHelper
 fun InrWalletScreen(
     language: AppLanguage,
     seedBalance: String,
-    onLanguageChange: (AppLanguage) -> Unit,
     onBalanceUpdated: (String) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -74,104 +68,30 @@ fun InrWalletScreen(
     val strings = InrWalletStrings.forLanguage(language)
     val context = LocalContext.current
 
+    val filteredTransactions = remember(uiState.wallet.transactions, uiState.selectedFilter) {
+        InrWalletViewModel.filterTransactions(uiState.wallet.transactions, uiState.selectedFilter)
+    }
+
     LaunchedEffect(Unit) {
         walletViewModel.loadWallet(seedBalance)
+    }
+
+    LaunchedEffect(uiState.wallet.balanceFormatted, uiState.isLoading) {
+        if (!uiState.isLoading) {
+            onBalanceUpdated(uiState.wallet.balanceFormatted)
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(WalletBgCream)
+            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("inr_wallet_screen_root"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Royal Top App Bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(WalletCardRedStart, WalletCardMid, WalletCardOrangeEnd)
-                    )
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("wallet_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = Color.White
-                        )
-                    }
-                    Text(
-                        text = strings.screenTitle,
-                        style = TextStyle(
-                            fontFamily = TiroDevanagariFontFamily,
-                            fontSize = 21.sp,
-                            color = Color.White
-                        )
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    // Quick HI / EN pill switch
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.2f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                val next = if (language == AppLanguage.HI) AppLanguage.EN else AppLanguage.HI
-                                onLanguageChange(next)
-                            }
-                            .testTag("wallet_language_toggle")
-                    ) {
-                        Text(
-                            text = if (language == AppLanguage.HI) "HI • EN" else "EN • HI",
-                            style = TextStyle(
-                                fontFamily = PoppinsFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
-                                color = Color.White
-                            ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { walletViewModel.loadWallet(uiState.wallet.balanceFormatted) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("wallet_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
-        }
-
-        if (uiState.isLoading) {
+        if (uiState.isLoading && uiState.wallet.transactions.isEmpty() && uiState.wallet.balanceAmount == 0.0) {
             LinearProgressIndicator(
                 color = WalletCardRedStart,
                 trackColor = WalletGoldBorder,
@@ -185,7 +105,7 @@ fun InrWalletScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1) Live Wallet Card
@@ -238,18 +158,53 @@ fun InrWalletScreen(
                 )
             }
 
-            // 4) Transaction History
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = strings.txHistoryTitle,
-                style = TextStyle(
-                    fontFamily = TiroDevanagariFontFamily,
-                    fontSize = 19.sp,
-                    color = WalletInkDark
+            // 4) Transaction History Header + Instant Filter Chips
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.txHistoryTitle,
+                    style = TextStyle(
+                        fontFamily = TiroDevanagariFontFamily,
+                        fontSize = 19.sp,
+                        color = WalletInkDark
+                    )
                 )
+                IconButton(
+                    onClick = {
+                        walletViewModel.loadWallet(
+                            seedBalance = uiState.wallet.balanceFormatted,
+                            showLoading = true
+                        )
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("wallet_refresh_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh",
+                        tint = WalletCardRedStart
+                    )
+                }
+            }
+
+            WalletFilterChipsRow(
+                selectedFilter = uiState.selectedFilter,
+                transactions = uiState.wallet.transactions,
+                strings = strings,
+                onFilterSelected = walletViewModel::onFilterSelected
             )
 
-            if (uiState.wallet.transactions.isEmpty()) {
+            if (filteredTransactions.isEmpty()) {
+                val emptyText = if (uiState.wallet.transactions.isEmpty()) {
+                    strings.emptyTxHistory
+                } else {
+                    strings.emptyFilteredTxHistory
+                }
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color.White,
@@ -278,7 +233,7 @@ fun InrWalletScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = strings.emptyTxHistory,
+                            text = emptyText,
                             style = TextStyle(
                                 fontFamily = PoppinsFontFamily,
                                 fontWeight = FontWeight.Medium,
@@ -291,7 +246,7 @@ fun InrWalletScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    uiState.wallet.transactions.forEach { tx ->
+                    filteredTransactions.forEach { tx ->
                         WalletTransactionRow(
                             tx = tx,
                             strings = strings,

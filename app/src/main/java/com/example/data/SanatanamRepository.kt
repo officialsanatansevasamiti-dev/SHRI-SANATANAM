@@ -3,7 +3,13 @@ package com.example.data
 import android.content.Context
 import android.content.SharedPreferences
 import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -14,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 private const val USER_AGENT_HEADER =
@@ -136,6 +143,9 @@ object SanatanamNetworkClient {
     @Volatile
     var cachedProfile: DashboardProfile? = null
 
+    @Volatile
+    var cachedWallet: InrWalletData? = null
+
     fun prefs(context: Context): SharedPreferences {
         return prefsInstance ?: synchronized(this) {
             prefsInstance ?: context.applicationContext
@@ -175,10 +185,194 @@ object SanatanamNetworkClient {
         return imageLoaderInstance ?: synchronized(this) {
             imageLoaderInstance ?: ImageLoader.Builder(appCtx)
                 .okHttpClient { okHttpClient(appCtx) }
-                .crossfade(true)
+                .memoryCache {
+                    MemoryCache.Builder(appCtx)
+                        .maxSizePercent(0.30)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(File(appCtx.cacheDir, "sanatanam_img_cache"))
+                        .maxSizeBytes(64L * 1024 * 1024)
+                        .build()
+                }
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .respectCacheHeaders(false)
                 .build()
                 .also { imageLoaderInstance = it }
         }
+    }
+
+    fun preloadImages(context: Context, vararg urls: String) {
+        val appCtx = context.applicationContext
+        val loader = imageLoader(appCtx)
+        urls.asSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+            .forEach { url ->
+                loader.enqueue(
+                    ImageRequest.Builder(appCtx)
+                        .data(url)
+                        .memoryCacheKey(url)
+                        .diskCacheKey(url)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                )
+            }
+    }
+
+    fun saveCachedProfile(context: Context, profile: DashboardProfile) {
+        cachedProfile = profile
+        val json = JSONObject().apply {
+            put("identity", profile.identity)
+            put("email", profile.email)
+            put("naamHindi", profile.naamHindi)
+            put("nameEnglish", profile.nameEnglish)
+            put("username", profile.username)
+            put("profilePhoto1x1", profile.profilePhoto1x1)
+            put("coverPhoto16x9", profile.coverPhoto16x9)
+            put("profileFrame", profile.profileFrame)
+            put("isSamitiUser", profile.isSamitiUser)
+            put("membershipStatus", profile.membershipStatus)
+            put("currentPlanCode", profile.currentPlanCode)
+            put("membershipLabel", profile.membershipLabel)
+            put("sadasyata", profile.sadasyata)
+            put("padTitle", profile.padTitle)
+            put("pad", profile.pad)
+            put("bio", profile.bio)
+            put("tahsil", profile.tahsil)
+            put("district", profile.district)
+            put("state", profile.state)
+            put("country", profile.country)
+            put("isVerified", profile.isVerified)
+            put("badgeIcon", profile.badgeIcon)
+            put("orgName", profile.orgName)
+            put("orgTagline", profile.orgTagline)
+            put("orgPhoto", profile.orgPhoto)
+            put("orgLink", profile.orgLink)
+            put("inrWallet", profile.inrWallet)
+            put("ptsWallet", profile.ptsWallet)
+            put("referralCodeUpper", profile.referralCodeUpper)
+            put("referralLink", profile.referralLink)
+            put("preferredLanguage", profile.preferredLanguage)
+            put("isServerSynced", profile.isServerSynced)
+        }
+        prefs(context).edit().putString("cached_profile_json", json.toString()).apply()
+    }
+
+    fun loadCachedProfile(context: Context): DashboardProfile? {
+        cachedProfile?.let { return it }
+        val raw = prefs(context).getString("cached_profile_json", null) ?: return null
+        return runCatching {
+            val j = JSONObject(raw)
+            DashboardProfile(
+                identity = j.optString("identity"),
+                email = j.optString("email"),
+                naamHindi = j.optString("naamHindi", "सनातन सदस्य"),
+                nameEnglish = j.optString("nameEnglish", "Sanatan Member"),
+                username = j.optString("username", "sanatan_member"),
+                profilePhoto1x1 = j.optString("profilePhoto1x1", PortalUrls.FALLBACK_LOGO),
+                coverPhoto16x9 = j.optString("coverPhoto16x9", PortalUrls.FALLBACK_LOGO),
+                profileFrame = j.optString("profileFrame"),
+                isSamitiUser = j.optBoolean("isSamitiUser", false),
+                membershipStatus = j.optString("membershipStatus"),
+                currentPlanCode = j.optString("currentPlanCode"),
+                membershipLabel = j.optString("membershipLabel", "सनातन सदस्य"),
+                sadasyata = j.optString("sadasyata", "सनातन सदस्य"),
+                padTitle = j.optString("padTitle"),
+                pad = j.optString("pad", "सदस्य"),
+                bio = j.optString("bio"),
+                tahsil = j.optString("tahsil"),
+                district = j.optString("district"),
+                state = j.optString("state"),
+                country = j.optString("country", "India"),
+                isVerified = j.optBoolean("isVerified", false),
+                badgeIcon = j.optString("badgeIcon"),
+                orgName = j.optString("orgName", "Sanatan Seva Samiti"),
+                orgTagline = j.optString("orgTagline", "धर्म • संस्कृति • संस्कार • समाजसेवा"),
+                orgPhoto = j.optString("orgPhoto", PortalUrls.SAMITI_LOGO),
+                orgLink = j.optString("orgLink", PortalUrls.SANGAM),
+                inrWallet = j.optString("inrWallet", "0.00"),
+                ptsWallet = j.optString("ptsWallet", "0"),
+                referralCodeUpper = j.optString("referralCodeUpper", "SNMP-000000"),
+                referralLink = j.optString("referralLink", "${PortalUrls.REGISTER_REFERRAL}SNMP-000000"),
+                preferredLanguage = j.optString("preferredLanguage"),
+                isServerSynced = j.optBoolean("isServerSynced", false)
+            ).also { cachedProfile = it }
+        }.getOrNull()
+    }
+
+    fun saveCachedWallet(context: Context, wallet: InrWalletData) {
+        cachedWallet = wallet
+        cachedProfile = cachedProfile?.copy(inrWallet = wallet.balanceFormatted)
+        val txArray = JSONArray()
+        wallet.transactions.forEach { tx ->
+            txArray.put(
+                JSONObject().apply {
+                    put("txId", tx.txId)
+                    put("isCredit", tx.isCredit)
+                    put("amountFormatted", tx.amountFormatted)
+                    put("kind", tx.kind.name)
+                    put("customLabel", tx.customLabel)
+                    put("timestamp", tx.timestamp)
+                    put("status", tx.status.name)
+                    put("receiptUrl", tx.receiptUrl)
+                }
+            )
+        }
+        val root = JSONObject().apply {
+            put("balanceAmount", wallet.balanceAmount)
+            put("balanceFormatted", wallet.balanceFormatted)
+            put("isLive", wallet.isLive)
+            put("transactions", txArray)
+        }
+        prefs(context).edit().putString("cached_wallet_json", root.toString()).apply()
+    }
+
+    fun loadCachedWallet(context: Context): InrWalletData? {
+        cachedWallet?.let { return it }
+        val raw = prefs(context).getString("cached_wallet_json", null) ?: return null
+        return runCatching {
+            val root = JSONObject(raw)
+            val txArray = root.optJSONArray("transactions") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until txArray.length()) {
+                    val item = txArray.optJSONObject(i) ?: continue
+                    add(
+                        WalletTransaction(
+                            txId = item.optString("txId"),
+                            isCredit = item.optBoolean("isCredit", true),
+                            amountFormatted = item.optString("amountFormatted", "0.00"),
+                            kind = runCatching { WalletTxKind.valueOf(item.optString("kind")) }
+                                .getOrDefault(WalletTxKind.ADD_MONEY),
+                            customLabel = item.optString("customLabel"),
+                            timestamp = item.optString("timestamp"),
+                            status = runCatching { WalletTxStatus.valueOf(item.optString("status")) }
+                                .getOrDefault(WalletTxStatus.PENDING),
+                            receiptUrl = item.optString("receiptUrl", PortalUrls.INR_WALLET)
+                        )
+                    )
+                }
+            }
+            InrWalletData(
+                balanceAmount = root.optDouble("balanceAmount", 0.0),
+                balanceFormatted = root.optString("balanceFormatted", "0.00"),
+                isLive = root.optBoolean("isLive", true),
+                transactions = list
+            ).also { cachedWallet = it }
+        }.getOrNull()
+    }
+
+    fun clearSessionCache(context: Context) {
+        cachedProfile = null
+        cachedWallet = null
+        prefs(context).edit()
+            .remove("cached_profile_json")
+            .remove("cached_wallet_json")
+            .apply()
     }
 }
 
@@ -251,7 +445,14 @@ class SanatanamRepository(private val context: Context) {
                             ?: parsed.optJSONObject("data")
                             ?: parsed
                         parseProfileFromJson(userObj, cleanId).also {
-                            SanatanamNetworkClient.cachedProfile = it
+                            SanatanamNetworkClient.saveCachedProfile(context, it)
+                            SanatanamNetworkClient.preloadImages(
+                                context,
+                                it.profilePhoto1x1,
+                                it.coverPhoto16x9,
+                                it.orgPhoto,
+                                PortalUrls.UPI_QR_IMAGE
+                            )
                         }
                     } else null
 
@@ -334,40 +535,70 @@ class SanatanamRepository(private val context: Context) {
         }
     }
 
+    fun getCachedProfile(): DashboardProfile? = SanatanamNetworkClient.loadCachedProfile(context)
+
     suspend fun fetchDashboard(fallbackIdentifier: String = getLastIdentifier()): Result<DashboardProfile> =
         withContext(Dispatchers.IO) {
-            val baseSeed = SanatanamNetworkClient.cachedProfile ?: defaultSeedProfile(fallbackIdentifier)
-
-            val request = Request.Builder()
-                .url(PortalUrls.DASHBOARD)
-                .get()
-                .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
-                .build()
+            val baseSeed = SanatanamNetworkClient.loadCachedProfile(context) ?: defaultSeedProfile(fallbackIdentifier)
 
             runCatching {
-                client.newCall(request).execute().use { response ->
-                    val finalPath = response.request.url.encodedPath
-                    if (finalPath.contains("login.php", ignoreCase = true)) {
-                        return@use baseSeed
+                coroutineScope {
+                    val dashboardDeferred = async {
+                        val request = Request.Builder()
+                            .url(PortalUrls.DASHBOARD)
+                            .get()
+                            .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
+                            .build()
+                        runCatching {
+                            client.newCall(request).execute().use { response ->
+                                val finalPath = response.request.url.encodedPath
+                                if (finalPath.contains("login.php", ignoreCase = true)) {
+                                    return@use baseSeed
+                                }
+                                val rawBody = response.body?.string().orEmpty().trim()
+                                val json = parseJsonSafe(rawBody)
+                                when {
+                                    json != null -> {
+                                        val obj = json.optJSONObject("data")
+                                            ?: json.optJSONObject("user")
+                                            ?: json.optJSONObject("profile")
+                                            ?: json
+                                        parseProfileFromJson(obj, fallbackIdentifier, baseSeed).copy(isServerSynced = true)
+                                    }
+                                    rawBody.isNotBlank() && !isLoginHtmlPage(rawBody) -> {
+                                        parseProfileFromHtml(rawBody, baseSeed).copy(isServerSynced = true)
+                                    }
+                                    else -> baseSeed
+                                }
+                            }
+                        }.getOrDefault(baseSeed)
                     }
 
-                    val rawBody = response.body?.string().orEmpty().trim()
-                    val json = parseJsonSafe(rawBody)
-                    val parsed = when {
-                        json != null -> {
-                            val obj = json.optJSONObject("data")
-                                ?: json.optJSONObject("user")
-                                ?: json.optJSONObject("profile")
-                                ?: json
-                            parseProfileFromJson(obj, fallbackIdentifier, baseSeed).copy(isServerSynced = true)
-                        }
-                        rawBody.isNotBlank() && !isLoginHtmlPage(rawBody) -> {
-                            parseProfileFromHtml(rawBody, baseSeed).copy(isServerSynced = true)
-                        }
-                        else -> baseSeed
+                    val walletDeferred = async {
+                        InrWalletRepository(context).fetchWallet(baseSeed.inrWallet).getOrNull()
                     }
-                    SanatanamNetworkClient.cachedProfile = parsed
-                    parsed
+
+                    val dashProfile = dashboardDeferred.await()
+                    val liveWallet = walletDeferred.await()
+
+                    val merged = if (liveWallet != null) {
+                        SanatanamNetworkClient.saveCachedWallet(context, liveWallet)
+                        dashProfile.copy(inrWallet = liveWallet.balanceFormatted)
+                    } else {
+                        dashProfile
+                    }
+
+                    SanatanamNetworkClient.saveCachedProfile(context, merged)
+                    SanatanamNetworkClient.preloadImages(
+                        context,
+                        merged.profilePhoto1x1,
+                        merged.coverPhoto16x9,
+                        merged.orgPhoto,
+                        merged.profileFrame,
+                        merged.badgeIcon,
+                        PortalUrls.UPI_QR_IMAGE
+                    )
+                    merged
                 }
             }.recoverCatching {
                 baseSeed
@@ -380,7 +611,7 @@ class SanatanamRepository(private val context: Context) {
             client.newCall(request).execute().close()
         }
         cookieJar.clear()
-        SanatanamNetworkClient.cachedProfile = null
+        SanatanamNetworkClient.clearSessionCache(context)
     }
 
     private fun isLoginHtmlPage(html: String): Boolean {
@@ -541,6 +772,20 @@ class SanatanamRepository(private val context: Context) {
 
         val badgeIconUrl = resolveUrl(obj.optString("badge_icon"), base.badgeIcon)
 
+        val prefLangRaw = firstNonEmpty(
+            obj.optString("preferred_language"),
+            obj.optString("user_lang"),
+            obj.optString("app_lang"),
+            obj.optString("language"),
+            obj.optString("lang"),
+            base.preferredLanguage
+        ).lowercase()
+        val normalizedLang = when {
+            prefLangRaw.startsWith("hi") -> "hi"
+            prefLangRaw.startsWith("en") -> "en"
+            else -> base.preferredLanguage
+        }
+
         return base.copy(
             identity = identity,
             email = email,
@@ -574,7 +819,8 @@ class SanatanamRepository(private val context: Context) {
             inrWallet = firstNonEmpty(obj.optString("inrWallet"), obj.optString("inr_wallet"), obj.optString("inr_balance"), base.inrWallet),
             ptsWallet = firstNonEmpty(obj.optString("ptsWallet"), obj.optString("pts_wallet"), obj.optString("pts_balance"), obj.optString("points"), base.ptsWallet),
             referralCodeUpper = refCode,
-            referralLink = refLink
+            referralLink = refLink,
+            preferredLanguage = normalizedLang
         )
     }
 

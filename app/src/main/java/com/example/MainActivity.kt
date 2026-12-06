@@ -62,8 +62,8 @@ fun ShriSanatanamAppFlow(
     AnimatedContent(
         targetState = stage,
         transitionSpec = {
-            fadeIn(animationSpec = tween(durationMillis = 450)) togetherWith
-                fadeOut(animationSpec = tween(durationMillis = 380))
+            fadeIn(animationSpec = tween(durationMillis = 200)) togetherWith
+                fadeOut(animationSpec = tween(durationMillis = 160))
         },
         label = "app_stage_transition",
         modifier = modifier.fillMaxSize()
@@ -93,7 +93,11 @@ fun ShriSanatanamAppFlow(
                         stage = AppStage.WELCOME
                     },
                     onLoginSuccess = { lang, profile ->
-                        activeLanguage = lang
+                        activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
+                            "hi" -> AppLanguage.HI
+                            "en" -> AppLanguage.EN
+                            else -> lang
+                        }
                         seedProfile = profile
                         stage = AppStage.DASHBOARD
                     }
@@ -117,9 +121,6 @@ fun ShriSanatanamAppFlow(
                 InrWalletScreen(
                     language = activeLanguage,
                     seedBalance = seedProfile?.inrWallet ?: "0.00",
-                    onLanguageChange = { newLang ->
-                        activeLanguage = newLang
-                    },
                     onBalanceUpdated = { newBalance ->
                         seedProfile = seedProfile?.copy(inrWallet = newBalance)
                     },
