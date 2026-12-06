@@ -1,6 +1,6 @@
 package com.example.data
 
-import android.net.Uri
+import java.net.URLEncoder
 
 object PortalUrls {
     const val BASE_URL = "https://shrisanatanam.com"
@@ -17,6 +17,7 @@ object PortalUrls {
     const val LEADERBOARD = "$BASE_URL/leaderboard/dashboard.php"
     const val INR_WALLET = "$BASE_URL/portal/inr-wallet.php"
     const val PTS_WALLET = "$BASE_URL/portal/pts-wallet"
+    const val UPI_QR_IMAGE = "$BASE_URL/admin/assets/upi.png"
     const val GRANTHALAY = "$BASE_URL/library.php"
     const val SANGAM = "$BASE_URL/sangam/"
     const val DRISHYAM = "$BASE_URL/drishyam/"
@@ -28,7 +29,18 @@ object PortalUrls {
 
     fun buildReferralLink(code: String): String {
         val cleanCode = code.trim().uppercase().ifBlank { "SNMP-000000" }
-        return "$REGISTER_REFERRAL${Uri.encode(cleanCode)}"
+        val encoded = URLEncoder.encode(cleanCode, "UTF-8").replace("+", "%20")
+        return "$REGISTER_REFERRAL$encoded"
+    }
+
+    fun txReceiptUrl(txId: String): String {
+        val cleanId = txId.trim()
+        return if (cleanId.isNotEmpty()) {
+            val encoded = URLEncoder.encode(cleanId, "UTF-8").replace("+", "%20")
+            "$BASE_URL/portal/tx/$encoded"
+        } else {
+            INR_WALLET
+        }
     }
 }
 
@@ -105,3 +117,49 @@ data class DashboardProfile(
             .distinct()
             .joinToString(", ")
 }
+
+enum class WalletTxStatus {
+    PENDING,
+    APPROVED,
+    REJECTED,
+    FAILED;
+
+    companion object {
+        fun fromRaw(raw: String): WalletTxStatus {
+            val clean = raw.trim().lowercase()
+            return when {
+                clean.contains("approv") || clean.contains("success") || clean.contains("complete") ||
+                    clean.contains("credit") && !clean.contains("pend") || clean.contains("स्वीकृत") -> APPROVED
+                clean.contains("reject") || clean.contains("declin") || clean.contains("cancel") ||
+                    clean.contains("अस्वीकृत") -> REJECTED
+                clean.contains("fail") || clean.contains("error") || clean.contains("असफल") -> FAILED
+                else -> PENDING
+            }
+        }
+    }
+}
+
+enum class WalletTxKind {
+    ADD_MONEY,
+    WITHDRAW_UPI,
+    OTHER
+}
+
+data class WalletTransaction(
+    val txId: String,
+    val isCredit: Boolean,
+    val amountFormatted: String,
+    val kind: WalletTxKind,
+    val customLabel: String = "",
+    val timestamp: String = "",
+    val status: WalletTxStatus = WalletTxStatus.PENDING,
+    val receiptUrl: String = PortalUrls.txReceiptUrl(txId)
+)
+
+data class InrWalletData(
+    val balanceAmount: Double = 0.0,
+    val balanceFormatted: String = "0.00",
+    val isLive: Boolean = true,
+    val transactions: List<WalletTransaction> = emptyList()
+)
+

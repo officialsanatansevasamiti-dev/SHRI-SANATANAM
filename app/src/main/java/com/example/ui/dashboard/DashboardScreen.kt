@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 fun DashboardScreen(
     seedProfile: DashboardProfile?,
     onLoggedOut: () -> Unit,
+    onOpenInrWallet: () -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
 ) {
@@ -114,7 +115,7 @@ fun DashboardScreen(
                 },
                 onWalletClick = {
                     scope.launch { drawerState.close() }
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.INR_WALLET)
+                    onOpenInrWallet()
                 },
                 onGranthalayClick = {
                     scope.launch { drawerState.close() }
@@ -635,9 +636,7 @@ fun DashboardScreen(
                     // 3) Wallet Details Section
                     WalletSection(
                         profile = profile,
-                        onViewInrWallet = {
-                            QrAndCardHelper.openExternalUrl(context, PortalUrls.INR_WALLET)
-                        },
+                        onViewInrWallet = onOpenInrWallet,
                         onViewPtsWallet = {
                             QrAndCardHelper.openExternalUrl(context, PortalUrls.PTS_WALLET)
                         }

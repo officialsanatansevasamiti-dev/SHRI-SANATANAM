@@ -25,6 +25,7 @@ import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.ShriSanatanamTheme
+import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
 
 class MainActivity : ComponentActivity() {
@@ -46,7 +47,8 @@ private enum class AppStage {
     SPLASH,
     WELCOME,
     LOGIN,
-    DASHBOARD
+    DASHBOARD,
+    INR_WALLET
 }
 
 @Composable
@@ -101,9 +103,28 @@ fun ShriSanatanamAppFlow(
             AppStage.DASHBOARD -> {
                 DashboardScreen(
                     seedProfile = seedProfile,
+                    onOpenInrWallet = {
+                        stage = AppStage.INR_WALLET
+                    },
                     onLoggedOut = {
                         seedProfile = null
                         stage = AppStage.LOGIN
+                    }
+                )
+            }
+
+            AppStage.INR_WALLET -> {
+                InrWalletScreen(
+                    language = activeLanguage,
+                    seedBalance = seedProfile?.inrWallet ?: "0.00",
+                    onLanguageChange = { newLang ->
+                        activeLanguage = newLang
+                    },
+                    onBalanceUpdated = { newBalance ->
+                        seedProfile = seedProfile?.copy(inrWallet = newBalance)
+                    },
+                    onBackClick = {
+                        stage = AppStage.DASHBOARD
                     }
                 )
             }
