@@ -35,7 +35,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun seedAndRefresh(seedProfile: DashboardProfile?) {
         val cached = repository.getCachedProfile()
-        val bestLocal = when {
+        val cachedWalletBal = SanatanamNetworkClient.loadCachedWallet(getApplication())?.balanceFormatted
+        val rawBest = when {
             seedProfile != null && cached != null -> {
                 if (cached.isServerSynced && !seedProfile.isServerSynced) {
                     cached.copy(inrWallet = seedProfile.inrWallet.ifBlank { cached.inrWallet })
@@ -46,6 +47,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             seedProfile != null -> seedProfile
             else -> cached
         }
+        val bestLocal = rawBest?.copy(
+            inrWallet = cachedWalletBal?.ifBlank { rawBest.inrWallet } ?: rawBest.inrWallet
+        )
 
         if (bestLocal != null) {
             _uiState.update { it.copy(profile = bestLocal, isLoading = false) }
@@ -53,8 +57,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val now = System.currentTimeMillis()
         val showProgress = bestLocal == null || !bestLocal.isServerSynced
-        // Instant UI first; background refresh silently when returning within 20s or full sync otherwise
-        if (bestLocal == null || !bestLocal.isServerSynced || (now - lastFetchTimeMs) > 20_000L) {
+        if (bestLocal == null || !bestLocal.isServerSynced || (now - lastFetchTimeMs) > 8_000L) {
             refreshDashboard(showLoading = showProgress)
         }
     }

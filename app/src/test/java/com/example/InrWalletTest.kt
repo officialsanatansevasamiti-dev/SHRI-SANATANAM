@@ -145,4 +145,62 @@ class InrWalletTest {
         assertEquals("सभी", hi.filterAll)
         assertEquals("All", en.filterAll)
     }
+
+    @Test
+    fun `nested div tx cards with html rupee entity and pending status are fully parsed`() {
+        val html = """
+            <div class="live-wallet">Live Wallet &#8377;3,250.00</div>
+            <div class="bank-records-section">
+              <h4>sanatanam_bank_records</h4>
+              <div class="tx-item">
+                <div class="left">
+                  <div class="title">आपके द्वारा जोड़ी गई राशि</div>
+                  <div class="date">06 Dec 2026, 07:15 PM</div>
+                </div>
+                <div class="right">
+                  <div class="amt">+&#8377;750.00</div>
+                  <div class="status badge">प्रतीक्षाधीन</div>
+                  <a href="/portal/tx/UTR998877">रसीद देखें</a>
+                </div>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val parsed = InrWalletRepository.parseWalletResponseStatic(html, 0.0)
+        assertEquals("3250.00", parsed.balanceFormatted)
+        assertEquals(1, parsed.transactions.size)
+        val tx = parsed.transactions[0]
+        assertEquals("UTR998877", tx.txId)
+        assertTrue(tx.isCredit)
+        assertEquals("750.00", tx.amountFormatted)
+        assertEquals(WalletTxStatus.PENDING, tx.status)
+    }
+
+    @Test
+    fun `form and csrf extraction handles attribute order independence and error success checks`() {
+        val html = """
+            <form action="/portal/inr-wallet.php" method="post">
+              <input value="tok_abc_123" name="csrf_token" type="hidden" />
+              <input type="number" name="amount" />
+              <input type="text" name="banking_name" />
+              <input type="text" name="transaction_id" />
+              <input type="checkbox" name="agree_add" />
+              <button type="submit" name="submit_add" value="1">Submit</button>
+            </form>
+        """.trimIndent()
+
+        val csrf = InrWalletRepository.extractCsrfToken(html)
+        assertEquals("csrf_token" to "tok_abc_123", csrf)
+
+        val forms = InrWalletRepository.extractFormsFromHtml(html, PortalUrls.INR_WALLET)
+        assertEquals(1, forms.size)
+        assertEquals("https://shrisanatanam.com/portal/inr-wallet.php", forms[0].actionUrl)
+        assertEquals("tok_abc_123", forms[0].hiddenInputs["csrf_token"])
+
+        val errHtml = """<div class="alert alert-danger">Duplicate UTR already submitted.</div>"""
+        assertEquals("Duplicate UTR already submitted.", InrWalletRepository.extractHtmlError(errHtml))
+
+        val okHtml = """<div class="alert alert-success">Request submitted successfully.</div>"""
+        assertEquals("Request submitted successfully.", InrWalletRepository.extractHtmlSuccess(okHtml))
+    }
 }

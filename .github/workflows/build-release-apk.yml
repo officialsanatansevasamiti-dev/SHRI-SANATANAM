@@ -1,0 +1,100 @@
+name: Build Signed Release APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Build & Publish shrisanatanam.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare signing keystores
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/upload-keystore.jks
+            echo "KEYSTORE_PATH=/tmp/upload-keystore.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore /tmp/upload-keystore.jks \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass sanatanam2026 \
+              -keypass sanatanam2026 \
+              -dname "CN=Shri Sanatanam, OU=App, O=Shri Sanatanam, L=India, ST=UP, C=IN"
+            echo "KEYSTORE_PATH=/tmp/upload-keystore.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=sanatanam2026" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=sanatanam2026" >> "$GITHUB_ENV"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.InrWalletTest" --tests "com.example.ExampleUnitTest" --no-daemon
+
+      - name: Build signed Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Copy and verify shrisanatanam.apk
+        run: |
+          cp -f app/build/outputs/apk/release/app-release.apk shrisanatanam.apk
+          APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER_BIN" ]; then
+            "$APKSIGNER_BIN" verify --print-certs shrisanatanam.apk
+          fi
+          ls -lh shrisanatanam.apk
+
+      - name: Upload Release APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shrisanatanam-release-apk
+          path: shrisanatanam.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish shrisanatanam.apk to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1-release
+          name: Shri Sanatanam v1.1 Release APK
+          body: |
+            Signed native Kotlin Release APK (`com.shrisanatanam.app`, versionName `1.1`).
+            Download `shrisanatanam.apk` directly from the assets below.
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: shrisanatanam.apk

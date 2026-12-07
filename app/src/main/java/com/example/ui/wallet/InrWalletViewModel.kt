@@ -8,7 +8,6 @@ import com.example.data.InrWalletRepository
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.data.WalletTransaction
-import com.example.data.WalletTxKind
 import com.example.data.WalletTxStatus
 import com.example.ui.onboarding.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +99,7 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onFilterSelected(filter: WalletTxFilter) {
         _uiState.update { it.copy(selectedFilter = filter) }
+        loadWallet(_uiState.value.wallet.balanceFormatted, showLoading = false)
     }
 
     fun toggleAddMoneyPanel() {
@@ -197,42 +197,26 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
+            val previousTxs = _uiState.value.wallet.transactions
             _uiState.update { it.copy(isSubmitting = true, bannerMessage = null) }
             val result = repository.submitAddMoney(
                 amount = amt,
                 bankingName = state.addBankingName,
                 transactionId = state.addTransactionId,
                 agreed = state.agreeAdd,
-                isHindi = language == AppLanguage.HI
+                isHindi = language == AppLanguage.HI,
+                previousTransactions = previousTxs
             )
             if (result.ok) {
                 val refreshed = repository.fetchWallet(_uiState.value.wallet.balanceFormatted).getOrNull()
                     ?: result.updatedWallet
                     ?: _uiState.value.wallet
 
-                val formattedAmt = InrWalletRepository.formatMoney(amt)
-                val txIdClean = state.addTransactionId.trim()
-                val finalTransactions = if (refreshed.transactions.any { it.txId.equals(txIdClean, ignoreCase = true) }) {
-                    refreshed.transactions
-                } else {
-                    listOf(
-                        WalletTransaction(
-                            txId = txIdClean,
-                            isCredit = true,
-                            amountFormatted = formattedAmt,
-                            kind = WalletTxKind.ADD_MONEY,
-                            status = WalletTxStatus.PENDING,
-                            receiptUrl = PortalUrls.txReceiptUrl(txIdClean)
-                        )
-                    ) + refreshed.transactions
-                }
-
-                val updatedWallet = refreshed.copy(transactions = finalTransactions)
-                onBalanceUpdated(updatedWallet.balanceFormatted)
+                onBalanceUpdated(refreshed.balanceFormatted)
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        wallet = updatedWallet,
+                        wallet = refreshed,
                         activePanel = WalletActionPanel.NONE,
                         addStep = 1,
                         addAmount = "",
@@ -244,6 +228,10 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             } else {
+                result.updatedWallet?.let { refreshedOnErr ->
+                    onBalanceUpdated(refreshedOnErr.balanceFormatted)
+                    _uiState.update { it.copy(wallet = refreshedOnErr) }
+                }
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
@@ -303,43 +291,26 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
+            val previousTxs = _uiState.value.wallet.transactions
             _uiState.update { it.copy(isSubmitting = true, bannerMessage = null) }
             val result = repository.submitWithdrawMoney(
                 amount = amt,
                 bankingName = state.wdBankingName,
                 mobileOrUpi = state.wdMobileOrUpi,
                 agreed = state.agreeWd,
-                isHindi = language == AppLanguage.HI
+                isHindi = language == AppLanguage.HI,
+                previousTransactions = previousTxs
             )
             if (result.ok) {
                 val refreshed = repository.fetchWallet(_uiState.value.wallet.balanceFormatted).getOrNull()
                     ?: result.updatedWallet
                     ?: _uiState.value.wallet
 
-                val formattedAmt = InrWalletRepository.formatMoney(amt)
-                val updatedWallet = if (refreshed.transactions.size > _uiState.value.wallet.transactions.size) {
-                    refreshed
-                } else {
-                    val syntheticId = "WD-${System.currentTimeMillis()}"
-                    refreshed.copy(
-                        transactions = listOf(
-                            WalletTransaction(
-                                txId = syntheticId,
-                                isCredit = false,
-                                amountFormatted = formattedAmt,
-                                kind = WalletTxKind.WITHDRAW_UPI,
-                                status = WalletTxStatus.PENDING,
-                                receiptUrl = PortalUrls.INR_WALLET
-                            )
-                        ) + refreshed.transactions
-                    )
-                }
-
-                onBalanceUpdated(updatedWallet.balanceFormatted)
+                onBalanceUpdated(refreshed.balanceFormatted)
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        wallet = updatedWallet,
+                        wallet = refreshed,
                         activePanel = WalletActionPanel.NONE,
                         wdAmount = "",
                         wdBankingName = "",
@@ -350,6 +321,10 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             } else {
+                result.updatedWallet?.let { refreshedOnErr ->
+                    onBalanceUpdated(refreshedOnErr.balanceFormatted)
+                    _uiState.update { it.copy(wallet = refreshedOnErr) }
+                }
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
