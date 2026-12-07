@@ -6,9 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.GenderOption
 import com.example.data.PortalUrls
+import com.example.data.ReferralValidationResult
+import com.example.data.RegistrationDefaults
 import com.example.data.RegistrationReceiptData
 import com.example.data.RegistrationRepository
-import com.example.data.UsernameAvailability
 import com.example.data.WebpUploadAsset
 import com.example.ui.onboarding.AppLanguage
 import kotlinx.coroutines.Job
@@ -23,31 +24,26 @@ data class SanatanamRegistrationUiState(
     val currentStep: Int = 1,
     val totalSteps: Int = 6,
     val language: AppLanguage = AppLanguage.HI,
-    // Step 2: Referral
-    val referralCode: String = "",
+    // Step 2: Referral (SNMP-000001 default pre-loaded identically to sanatanam_user.php)
+    val referralCode: String = "SNMP-000001",
     val isCheckingReferral: Boolean = false,
-    val referralVerified: Boolean = false,
-    val referralSkipped: Boolean = false,
-    val referrerName: String = "",
-    val referralStatusMessage: String = "",
-    // Step 3: Personal Details (Mandatory Custom Username)
+    val referrer: ReferralValidationResult? = null,
+    val skippedReferral: Boolean = false,
+    // Step 3: Personal Details (Name, Gender, DOB)
     val fullName: String = "",
-    val username: String = "",
-    val usernameAvailability: UsernameAvailability = UsernameAvailability.IDLE,
     val selectedGender: GenderOption? = null,
     val dob: String = "",
-    val password: String = "",
-    // Step 4: Email + OTP & Optional Mobile
+    // Step 4: Email + 6-digit OTP
     val email: String = "",
-    val otpCode: String = "",
     val otpSent: Boolean = false,
+    val otpDigits: List<String> = List(6) { "" },
+    val otpResendSeconds: Int = 0,
     val emailVerified: Boolean = false,
     val isSendingOtp: Boolean = false,
     val isVerifyingOtp: Boolean = false,
     val otpBannerMessage: String? = null,
     val otpBannerError: Boolean = false,
-    val mobile: String = "",
-    // Step 5 & 6: Photos & Bio
+    // Step 5 & 6: Photos (WebP < 20KB) & Bio
     val profilePhoto: WebpUploadAsset? = null,
     val coverPhoto: WebpUploadAsset? = null,
     val bio: String = "",
@@ -61,14 +57,19 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
     private val _uiState = MutableStateFlow(SanatanamRegistrationUiState())
     val uiState: StateFlow<SanatanamRegistrationUiState> = _uiState.asStateFlow()
 
-    private var usernameCheckJob: Job? = null
+    private var referralJob: Job? = null
+    private var otpTimerJob: Job? = null
+
+    init {
+        lookupReferral("SNMP-000001", silent = true)
+    }
 
     fun setInitialLanguage(language: AppLanguage) {
         _uiState.update { it.copy(language = language) }
     }
 
-    fun selectLanguage(language: AppLanguage) {
-        _uiState.update { it.copy(language = language, errorBanner = null) }
+    fun selectLanguageAndAdvance(language: AppLanguage) {
+        _uiState.update { it.copy(language = language, currentStep = 2, errorBanner = null) }
     }
 
     fun toggleLanguage() {
@@ -77,39 +78,38 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
         }
     }
 
-    fun onReferralCodeChange(code: String) {
+    fun onReferralCodeChange(raw: String) {
+        val clean = raw.uppercase().trimStart()
         _uiState.update {
             it.copy(
-                referralCode = code.uppercase(),
-                referralVerified = false,
-                referralSkipped = false,
-                referrerName = "",
-                referralStatusMessage = "",
-                errorBanner = null
+                referralCode = clean,
+                skippedReferral = false,
+                errorBanner = null,
+                referrer = if (clean.length < 6) null else it.referrer
             )
+        }
+        if (clean.trim().length >= 6) {
+            referralJob?.cancel()
+            referralJob = viewModelScope.launch {
+                delay(320)
+                lookupReferral(clean.trim(), silent = true)
+            }
         }
     }
 
-    fun verifyReferral() {
-        val code = _uiState.value.referralCode.trim()
-        val isHi = _uiState.value.language == AppLanguage.HI
-        if (code.isBlank()) {
-            _uiState.update {
-                it.copy(errorBanner = if (isHi) "कृपया रेफरल कोड दर्ज करें या Skip करें।" else "Please enter a referral code or tap Skip.")
-            }
-            return
-        }
+    fun lookupReferral(codeOverride: String? = null, silent: Boolean = false) {
+        val code = (codeOverride ?: _uiState.value.referralCode).trim().uppercase().ifBlank { "SNMP-000001" }
+        _uiState.update { it.copy(referralCode = code, isCheckingReferral = true, errorBanner = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isCheckingReferral = true, errorBanner = null) }
             val res = repository.verifyReferral(PortalUrls.SANATANAM_REGISTER, code)
-            _uiState.update {
-                it.copy(
+            _uiState.update { st ->
+                st.copy(
                     isCheckingReferral = false,
-                    referralVerified = res.valid,
-                    referralSkipped = false,
-                    referrerName = res.referrerName,
-                    referralStatusMessage = res.message,
-                    errorBanner = if (res.valid) null else res.message
+                    referrer = if (res.valid) res else null,
+                    skippedReferral = false,
+                    errorBanner = if (!res.valid && !silent) {
+                        if (st.language == AppLanguage.HI) "कोड नहीं मिला (Code not found)" else "Code not found"
+                    } else null
                 )
             }
         }
@@ -118,9 +118,9 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
     fun skipReferralAndAdvance() {
         _uiState.update {
             it.copy(
-                referralSkipped = true,
-                referralVerified = false,
-                referralStatusMessage = "",
+                skippedReferral = true,
+                referrer = null,
+                referralCode = "SNMP-000001",
                 errorBanner = null,
                 currentStep = 3
             )
@@ -131,32 +131,6 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
         _uiState.update { it.copy(fullName = name, errorBanner = null) }
     }
 
-    fun onUsernameChange(raw: String) {
-        val filtered = raw.lowercase().replace(Regex("[^a-z0-9_]"), "")
-        _uiState.update { it.copy(username = filtered, errorBanner = null) }
-        usernameCheckJob?.cancel()
-        if (filtered.isEmpty()) {
-            _uiState.update { it.copy(usernameAvailability = UsernameAvailability.IDLE) }
-            return
-        }
-        if (filtered.length < 3) {
-            _uiState.update { it.copy(usernameAvailability = UsernameAvailability.TOO_SHORT) }
-            return
-        }
-        if (!RegistrationRepository.isValidUsernameFormat(filtered)) {
-            _uiState.update { it.copy(usernameAvailability = UsernameAvailability.INVALID_CHARS) }
-            return
-        }
-        _uiState.update { it.copy(usernameAvailability = UsernameAvailability.CHECKING) }
-        usernameCheckJob = viewModelScope.launch {
-            delay(420)
-            val (status, _) = repository.checkUsername(PortalUrls.SANATANAM_REGISTER, filtered)
-            if (_uiState.value.username == filtered) {
-                _uiState.update { it.copy(usernameAvailability = status) }
-            }
-        }
-    }
-
     fun onGenderSelect(gender: GenderOption) {
         _uiState.update { it.copy(selectedGender = gender, errorBanner = null) }
     }
@@ -165,25 +139,33 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
         _uiState.update { it.copy(dob = dob, errorBanner = null) }
     }
 
-    fun onPasswordChange(pw: String) {
-        _uiState.update { it.copy(password = pw, errorBanner = null) }
-    }
-
     fun onEmailChange(email: String) {
         _uiState.update {
             it.copy(
                 email = email,
                 otpSent = false,
                 emailVerified = false,
-                otpCode = "",
+                otpDigits = List(6) { "" },
                 otpBannerMessage = null,
                 errorBanner = null
             )
         }
     }
 
-    fun onOtpChange(otp: String) {
-        _uiState.update { it.copy(otpCode = otp.filter { ch -> ch.isDigit() }.take(8), errorBanner = null) }
+    fun onOtpDigitChange(index: Int, rawValue: String) {
+        val digitsOnly = rawValue.filter { it.isDigit() }
+        _uiState.update { st ->
+            val updated = st.otpDigits.toMutableList()
+            if (digitsOnly.length > 1) {
+                val clipped = digitsOnly.take(6)
+                for (i in 0 until 6) {
+                    updated[i] = clipped.getOrNull(i)?.toString().orEmpty()
+                }
+            } else {
+                updated[index] = digitsOnly.take(1)
+            }
+            st.copy(otpDigits = updated, errorBanner = null)
+        }
     }
 
     fun sendEmailOtp() {
@@ -191,7 +173,7 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
         val isHi = st.language == AppLanguage.HI
         if (!Patterns.EMAIL_ADDRESS.matcher(st.email.trim()).matches()) {
             _uiState.update {
-                it.copy(errorBanner = if (isHi) "कृपया मान्य ईमेल पता दर्ज करें।" else "Please enter a valid email address.")
+                it.copy(errorBanner = if (isHi) "कृपया सही ईमेल पता दर्ज करें।" else "Please enter a valid email address.")
             }
             return
         }
@@ -202,9 +184,26 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
                 it.copy(
                     isSendingOtp = false,
                     otpSent = res.ok || it.otpSent,
-                    otpBannerMessage = res.message,
+                    emailVerified = false,
+                    otpDigits = if (res.ok) List(6) { "" } else it.otpDigits,
+                    otpBannerMessage = if (res.ok) {
+                        if (isHi) "OTP भेज दिया गया" else "OTP sent"
+                    } else res.message,
                     otpBannerError = !res.ok
                 )
+            }
+            if (res.ok) {
+                startOtpCountdown(60)
+            }
+        }
+    }
+
+    private fun startOtpCountdown(seconds: Int) {
+        otpTimerJob?.cancel()
+        otpTimerJob = viewModelScope.launch {
+            for (sec in seconds downTo 0) {
+                _uiState.update { it.copy(otpResendSeconds = sec) }
+                if (sec > 0) delay(1000)
             }
         }
     }
@@ -212,29 +211,27 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
     fun verifyEmailOtp() {
         val st = _uiState.value
         val isHi = st.language == AppLanguage.HI
-        if (st.otpCode.trim().length < 4) {
+        val otp = st.otpDigits.joinToString("")
+        if (otp.length != 6) {
             _uiState.update {
-                it.copy(errorBanner = if (isHi) "कृपया ईमेल पर प्राप्त OTP दर्ज करें।" else "Please enter the OTP received on email.")
+                it.copy(errorBanner = if (isHi) "पूरा 6 अंक का OTP डालें।" else "Enter the complete 6-digit OTP.")
             }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isVerifyingOtp = true, errorBanner = null) }
-            val res = repository.verifyEmailOtp(PortalUrls.SANATANAM_REGISTER, st.email, st.otpCode)
+            val res = repository.verifyEmailOtp(PortalUrls.SANATANAM_REGISTER, st.email, otp)
             _uiState.update {
                 it.copy(
                     isVerifyingOtp = false,
                     emailVerified = res.ok,
-                    otpBannerMessage = res.message,
+                    otpBannerMessage = if (res.ok) {
+                        if (isHi) "ईमेल सफलतापूर्वक सत्यापित हो गया है!" else "Email verified successfully!"
+                    } else res.message,
                     otpBannerError = !res.ok
                 )
             }
         }
-    }
-
-    fun onMobileChange(mobile: String) {
-        val digits = mobile.filter { it.isDigit() || it == '+' }.take(15)
-        _uiState.update { it.copy(mobile = digits, errorBanner = null) }
     }
 
     fun onProfilePhotoCropped(asset: WebpUploadAsset) {
@@ -247,6 +244,12 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
 
     fun onBioChange(bio: String) {
         _uiState.update { it.copy(bio = bio.take(160), errorBanner = null) }
+    }
+
+    fun applyBioSuggestion(index: Int) {
+        val pair = RegistrationDefaults.sanatanamBioSuggestions.getOrNull(index) ?: return
+        val text = if (_uiState.value.language == AppLanguage.HI) pair.first else pair.second
+        _uiState.update { it.copy(bio = text.take(160), errorBanner = null) }
     }
 
     fun previousStep(): Boolean {
@@ -266,25 +269,32 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
         when (st.currentStep) {
             1 -> _uiState.update { it.copy(currentStep = 2, errorBanner = null) }
             2 -> {
-                if (st.referralCode.isNotBlank() && !st.referralVerified && !st.referralSkipped) {
-                    viewModelScope.launch {
-                        _uiState.update { it.copy(isCheckingReferral = true, errorBanner = null) }
-                        val res = repository.verifyReferral(PortalUrls.SANATANAM_REGISTER, st.referralCode)
-                        if (res.valid) {
-                            _uiState.update {
-                                it.copy(
-                                    isCheckingReferral = false,
-                                    referralVerified = true,
-                                    referrerName = res.referrerName,
-                                    referralStatusMessage = res.message,
-                                    currentStep = 3
-                                )
-                            }
-                        } else {
-                            _uiState.update {
-                                it.copy(isCheckingReferral = false, errorBanner = res.message)
+                if (st.referrer == null && !st.skippedReferral) {
+                    val code = st.referralCode.trim().uppercase()
+                    if (code.isNotEmpty()) {
+                        viewModelScope.launch {
+                            _uiState.update { it.copy(isCheckingReferral = true, errorBanner = null) }
+                            val res = repository.verifyReferral(PortalUrls.SANATANAM_REGISTER, code)
+                            if (res.valid) {
+                                _uiState.update {
+                                    it.copy(
+                                        isCheckingReferral = false,
+                                        referrer = res,
+                                        currentStep = 3
+                                    )
+                                }
+                            } else {
+                                _uiState.update {
+                                    it.copy(
+                                        isCheckingReferral = false,
+                                        referrer = null,
+                                        errorBanner = if (isHi) "कोड नहीं मिला (Code not found)" else "Code not found"
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        skipReferralAndAdvance()
                     }
                 } else {
                     _uiState.update { it.copy(currentStep = 3, errorBanner = null) }
@@ -299,15 +309,15 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
                 _uiState.update { it.copy(currentStep = 4, errorBanner = null) }
             }
             4 -> {
-                if (!Patterns.EMAIL_ADDRESS.matcher(st.email.trim()).matches()) {
-                    _uiState.update {
-                        it.copy(errorBanner = if (isHi) "कृपया मान्य ईमेल पता दर्ज करें।" else "Please enter a valid email address.")
-                    }
-                    return
-                }
                 if (!st.emailVerified) {
                     _uiState.update {
-                        it.copy(errorBanner = if (isHi) "कृपया ईमेल OTP सत्यापित करें।" else "Please verify your email OTP.")
+                        it.copy(
+                            errorBanner = if (isHi) {
+                                "कृपया पहले अपना ईमेल OTP से सत्यापित करें।"
+                            } else {
+                                "Please verify your email via OTP first."
+                            }
+                        )
                     }
                     return
                 }
@@ -316,7 +326,13 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
             5 -> {
                 if (st.profilePhoto == null) {
                     _uiState.update {
-                        it.copy(errorBanner = if (isHi) "कृपया प्रोफ़ाइल फ़ोटो अपलोड व क्रॉप करें।" else "Please upload & crop your profile photo.")
+                        it.copy(
+                            errorBanner = if (isHi) {
+                                "कृपया अपनी 1:1 प्रोफ़ाइल फ़ोटो अपलोड करें।"
+                            } else {
+                                "Please upload your 1:1 profile photo."
+                            }
+                        )
                     }
                     return
                 }
@@ -325,13 +341,25 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
             6 -> {
                 if (st.coverPhoto == null) {
                     _uiState.update {
-                        it.copy(errorBanner = if (isHi) "कृपया कवर फ़ोटो अपलोड व क्रॉप करें।" else "Please upload & crop your cover photo.")
+                        it.copy(
+                            errorBanner = if (isHi) {
+                                "कृपया 16:9 कवर फ़ोटो अपलोड करें।"
+                            } else {
+                                "Please upload a 16:9 cover photo."
+                            }
+                        )
                     }
                     return
                 }
                 if (st.bio.trim().length < 5) {
                     _uiState.update {
-                        it.copy(errorBanner = if (isHi) "कृपया कम से कम 5 अक्षरों का परिचय (Bio) लिखें।" else "Please enter your bio (min 5 characters).")
+                        it.copy(
+                            errorBanner = if (isHi) {
+                                "कृपया अपना बायो लिखें या सुझाव चुनें।"
+                            } else {
+                                "Please write or pick a bio."
+                            }
+                        )
                     }
                     return
                 }
@@ -342,48 +370,37 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
 
     private fun validatePersonalStep(st: SanatanamRegistrationUiState, isHi: Boolean): String? {
         if (st.fullName.trim().length < 2) {
-            return if (isHi) "कृपया पूरा नाम दर्ज करें।" else "Please enter your full name."
-        }
-        // Custom Username is STRICTLY MANDATORY on Shri Sanatanam registration
-        if (st.username.trim().isEmpty()) {
-            return if (isHi) "कृपया अपना कस्टम यूज़रनेम (Username) अवश्य जोड़ें।" else "Custom username is mandatory."
-        }
-        if (!RegistrationRepository.isValidUsernameFormat(st.username)) {
-            return if (isHi) "मान्य यूज़रनेम लिखें (कम से कम 3 अक्षर: a-z, 0-9, _)।" else "Enter a valid username (min 3 chars: a-z, 0-9, _)."
-        }
-        if (st.usernameAvailability == UsernameAvailability.TAKEN) {
-            return if (isHi) "यह यूज़रनेम पहले से उपयोग में है। कृपया नया यूज़रनेम चुनें।" else "Username already taken. Please choose another."
+            return if (isHi) "कृपया अपना पूरा नाम दर्ज करें।" else "Please enter your full name."
         }
         if (st.selectedGender == null) {
-            return if (isHi) "कृपया लिंग (Gender) चुनें।" else "Please select your gender."
+            return if (isHi) "कृपया अपना लिंग चुनें।" else "Please select your gender."
         }
         if (st.dob.isBlank()) {
-            return if (isHi) "कृपया जन्म तिथि चुनें।" else "Please select your date of birth."
-        }
-        if (st.password.length < 6) {
-            return if (isHi) "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।" else "Password must be at least 6 characters."
+            return if (isHi) "कृपया अपनी जन्म तिथि चुनें।" else "Please select your date of birth."
         }
         return null
     }
 
     private fun submitFinalRegistration(onRegistrationSuccess: (RegistrationReceiptData) -> Unit) {
         val st = _uiState.value
+        val effectiveReferral = if (st.skippedReferral || st.referralCode.isBlank()) {
+            "SNMP-000001"
+        } else {
+            st.referralCode.trim().uppercase()
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorBanner = null) }
             val result = repository.submitSanatanamRegistration(
                 languageCode = if (st.language == AppLanguage.HI) "hi" else "en",
-                referralCode = if (st.referralSkipped) "" else st.referralCode,
+                referralCode = effectiveReferral,
                 fullName = st.fullName,
-                username = st.username,
                 gender = st.selectedGender?.apiValue ?: "male",
                 dob = st.dob,
-                password = st.password,
                 email = st.email,
-                mobile = st.mobile,
                 profilePhoto = st.profilePhoto,
                 coverPhoto = st.coverPhoto,
                 bio = st.bio,
-                referrerName = st.referrerName
+                referrerName = st.referrer?.referrerName?.takeIf { it.isNotBlank() } ?: effectiveReferral
             )
             _uiState.update { it.copy(isSubmitting = false) }
             if (result.ok && result.receipt != null) {
@@ -392,5 +409,11 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
                 _uiState.update { it.copy(errorBanner = result.message) }
             }
         }
+    }
+
+    override fun onCleared() {
+        otpTimerJob?.cancel()
+        referralJob?.cancel()
+        super.onCleared()
     }
 }

@@ -77,14 +77,23 @@ object RegistrationImageHelper {
         scale: Float,
         offsetFractionX: Float,
         offsetFractionY: Float,
+        rotationDegrees: Float = 0f,
+        sourceUriString: String = "",
         outputWidth: Int,
         outputHeight: Int,
         filePrefix: String,
         maxBytes: Int = 20 * 1024
     ): WebpUploadAsset? = withContext(Dispatchers.IO) {
         runCatching {
-            val srcW = sourceBitmap.width.toFloat()
-            val srcH = sourceBitmap.height.toFloat()
+            val rotatedBitmap = if (rotationDegrees % 360f != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDegrees) }
+                Bitmap.createBitmap(sourceBitmap, 0, 0, sourceBitmap.width, sourceBitmap.height, matrix, true)
+            } else {
+                sourceBitmap
+            }
+
+            val srcW = rotatedBitmap.width.toFloat()
+            val srcH = rotatedBitmap.height.toFloat()
             val srcAspect = srcW / srcH
 
             val baseCropW: Float
@@ -106,11 +115,13 @@ object RegistrationImageHelper {
 
             val left = (centerX - cropW / 2f).coerceIn(0f, (srcW - cropW).coerceAtLeast(0f)).roundToInt()
             val top = (centerY - cropH / 2f).coerceIn(0f, (srcH - cropH).coerceAtLeast(0f)).roundToInt()
-            val widthInt = cropW.roundToInt().coerceIn(1, sourceBitmap.width - left)
-            val heightInt = cropH.roundToInt().coerceIn(1, sourceBitmap.height - top)
+            val widthInt = cropW.roundToInt().coerceIn(1, rotatedBitmap.width - left)
+            val heightInt = cropH.roundToInt().coerceIn(1, rotatedBitmap.height - top)
 
-            val cropped = Bitmap.createBitmap(sourceBitmap, left, top, widthInt, heightInt)
-            var working = Bitmap.createScaledBitmap(cropped, outputWidth, outputHeight, true)
+            val cropped = Bitmap.createBitmap(rotatedBitmap, left, top, widthInt, heightInt)
+            if (rotatedBitmap !== sourceBitmap) rotatedBitmap.recycle()
+
+            val working = Bitmap.createScaledBitmap(cropped, outputWidth, outputHeight, true)
             if (cropped !== working) cropped.recycle()
 
             val webpBytes = compressToTargetWebpBytes(working, maxBytes)
@@ -123,9 +134,18 @@ object RegistrationImageHelper {
             WebpUploadAsset(
                 filePath = outFile.absolutePath,
                 sizeBytes = webpBytes.size,
-                label = outFile.name
+                label = outFile.name,
+                sourceUri = sourceUriString
             )
         }.getOrNull()
+    }
+
+    fun encodeWebpFileToDataUrl(filePath: String): String {
+        val file = File(filePath)
+        if (!file.exists()) return ""
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return ""
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        return "data:image/webp;base64,$b64"
     }
 
     @Suppress("DEPRECATION")

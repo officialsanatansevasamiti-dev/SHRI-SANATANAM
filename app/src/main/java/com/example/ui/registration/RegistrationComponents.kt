@@ -781,6 +781,33 @@ fun WebpPhotoUploadCard(
                                 .aspectRatio(previewAspect)
                         )
                     }
+                    if (asset.sourceUri.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                activeCropSpec = CropRequestSpec(
+                                    sourceUri = Uri.parse(asset.sourceUri),
+                                    title = title,
+                                    aspectRatio = previewAspect,
+                                    outputWidth = outputWidth,
+                                    outputHeight = outputHeight,
+                                    filePrefix = filePrefix
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .testTag("${testTagPrefix}_recrop_btn")
+                        ) {
+                            Text(
+                                text = if (isHindi) "✂️ पुनः क्रॉप करें" else "✂️ Re-Crop Photo",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = RegVermilion
+                                )
+                            )
+                        }
+                    }
                 }
             }
 

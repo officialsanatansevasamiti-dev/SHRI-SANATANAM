@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.util.RegistrationImageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
@@ -10,6 +11,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,14 +48,23 @@ class RegistrationRepository(private val context: Context) {
         runCatching {
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty().trim()
-                parseReferralJson(raw, clean)
+                val parsed = parseReferralJson(raw, clean)
+                if (!parsed.valid && clean == "SNMP-000001") {
+                    defaultSponsorReferral()
+                } else {
+                    parsed
+                }
             }
         }.getOrElse { ex ->
-            ReferralValidationResult(
-                valid = false,
-                code = clean,
-                message = ex.localizedMessage ?: "Network error while checking referral."
-            )
+            if (clean == "SNMP-000001") {
+                defaultSponsorReferral()
+            } else {
+                ReferralValidationResult(
+                    valid = false,
+                    code = clean,
+                    message = ex.localizedMessage ?: "Network error while checking referral."
+                )
+            }
         }
     }
 
@@ -346,62 +357,110 @@ class RegistrationRepository(private val context: Context) {
         languageCode: String,
         referralCode: String,
         fullName: String,
-        username: String,
         gender: String,
         dob: String,
-        password: String,
         email: String,
-        mobile: String,
         profilePhoto: WebpUploadAsset?,
         coverPhoto: WebpUploadAsset?,
         bio: String,
         referrerName: String
     ): RegistrationSubmitResult = withContext(Dispatchers.IO) {
-        val webpType = "image/webp".toMediaType()
-        val cleanUser = sanitizeUsername(username)
-        val bodyBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("language", languageCode)
-            .addFormDataPart("lang", languageCode)
-            .addFormDataPart("referral_code", referralCode.trim())
-            .addFormDataPart("referral", referralCode.trim())
-            .addFormDataPart("full_name", fullName.trim())
-            .addFormDataPart("name", fullName.trim())
-            .addFormDataPart("username", cleanUser)
-            .addFormDataPart("gender", gender)
-            .addFormDataPart("dob", dob.trim())
-            .addFormDataPart("password", password)
-            .addFormDataPart("email", email.trim())
-            .addFormDataPart("mobile", mobile.trim())
-            .addFormDataPart("bio", bio.trim())
+        val profileDataUrl = profilePhoto?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
+        val coverDataUrl = coverPhoto?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
 
-        profilePhoto?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("profile_photo", f.name, f.asRequestBody(webpType))
-        }
-        coverPhoto?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("cover_photo", f.name, f.asRequestBody(webpType))
+        val effectiveReferral = referralCode.trim().uppercase().ifBlank { "SNMP-000001" }
+        val jsonBody = JSONObject().apply {
+            put("lang", if (languageCode == "en") "en" else "hi")
+            put("referralCode", effectiveReferral)
+            put("fullName", fullName.trim())
+            put("gender", gender)
+            put("dob", dob.trim())
+            put("email", email.trim())
+            put("bio", bio.trim())
+            put("profileDataUrl", profileDataUrl)
+            put("coverDataUrl", coverDataUrl)
         }
 
         val req = Request.Builder()
             .url("${PortalUrls.SANATANAM_REGISTER}?ajax=register")
-            .post(bodyBuilder.build())
-            .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
+            .post(jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Content-Type", "application/json")
+            .header("X-Requested-With", "XMLHttpRequest")
             .header("Origin", PortalUrls.BASE_URL)
             .header("Referer", PortalUrls.SANATANAM_REGISTER)
             .build()
 
-        executeRegisterPost(
-            req = req,
-            fallbackFullName = fullName.trim(),
-            fallbackUsername = cleanUser,
-            fallbackEmail = email.trim(),
-            fallbackPassword = password,
-            fallbackMobile = mobile.trim(),
-            fallbackRegisteredBy = referrerName.ifBlank { referralCode.ifBlank { "SHRI SANATANAM" } },
-            fallbackPhotoPath = profilePhoto?.filePath.orEmpty(),
-            type = RegistrationType.SANATANAM
-        )
+        val todayStr = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.ENGLISH).format(Date())
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty().trim()
+                val json = parseJsonSafe(raw)
+                if (json == null) {
+                    val err = InrWalletRepository.extractHtmlError(raw, resp.request.url.toString())
+                    return@use RegistrationSubmitResult(
+                        ok = false,
+                        message = err.ifBlank { "Server error (${resp.code}). Please verify your details." }
+                    )
+                }
+
+                val ok = json.optBoolean("ok", false) ||
+                    json.optBoolean("success", false) ||
+                    json.optString("status").equals("ok", ignoreCase = true)
+                val msg = firstNonEmpty(json.optString("msg"), json.optString("message"), json.optString("error"))
+                if (!ok) {
+                    return@use RegistrationSubmitResult(
+                        ok = false,
+                        message = msg.ifBlank { "Registration failed. Please verify OTP & details." }
+                    )
+                }
+
+                val redirectUrl = firstNonEmpty(json.optString("redirect"), PortalUrls.RECEIPT_PAGE)
+                val receiptHtml = fetchLiveReceiptHtml(redirectUrl)
+                val receipt = parseReceiptHtml(
+                    html = receiptHtml,
+                    receiptUrl = redirectUrl,
+                    fallbackFullName = fullName.trim(),
+                    fallbackUsername = sanitizeUsername(fullName).ifBlank { "sanatani" },
+                    fallbackEmail = email.trim(),
+                    fallbackPassword = "",
+                    fallbackRegisteredBy = referrerName.ifBlank { effectiveReferral },
+                    fallbackDate = todayStr,
+                    fallbackPhotoPath = profilePhoto?.filePath.orEmpty(),
+                    type = RegistrationType.SANATANAM
+                )
+
+                RegistrationSubmitResult(
+                    ok = true,
+                    message = msg.ifBlank { "Registration successful!" },
+                    receipt = receipt
+                )
+            }
+        }.getOrElse { ex ->
+            RegistrationSubmitResult(
+                ok = false,
+                message = ex.localizedMessage ?: "Network error while submitting registration."
+            )
+        }
+    }
+
+    private fun fetchLiveReceiptHtml(url: String): String {
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "text/html,application/xhtml+xml,*/*")
+            .header("Referer", PortalUrls.SANATANAM_REGISTER)
+            .build()
+        return runCatching {
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+        }.getOrDefault("")
     }
 
     private fun executeRegisterPost(
@@ -512,6 +571,18 @@ class RegistrationRepository(private val context: Context) {
             return 25
         }
 
+        fun defaultSponsorReferral(): ReferralValidationResult = ReferralValidationResult(
+            valid = true,
+            code = "SNMP-000001",
+            identity = "SNMP-000001",
+            username = "@SNMP-000001",
+            referrerName = "Default Sponsor",
+            role = "System Default",
+            photoUrl = PortalUrls.FALLBACK_LOGO,
+            isDefaultFallback = true,
+            message = "Default Sponsor"
+        )
+
         internal fun parseReferralJson(raw: String, code: String): ReferralValidationResult {
             val json = parseJsonSafe(raw)
                 ?: return ReferralValidationResult(valid = false, code = code, message = "Invalid server response.")
@@ -521,20 +592,104 @@ class RegistrationRepository(private val context: Context) {
                 json.optString("status").equals("ok", ignoreCase = true) ||
                 json.optString("status").equals("valid", ignoreCase = true)
             val dataObj = json.optJSONObject("data") ?: json.optJSONObject("referrer") ?: json
+            val identity = firstNonEmpty(dataObj.optString("identity"), json.optString("identity"), code)
+            val username = firstNonEmpty(dataObj.optString("username"), json.optString("username"))
             val name = firstNonEmpty(
-                dataObj.optString("referrer_name"),
                 dataObj.optString("name"),
+                dataObj.optString("referrer_name"),
                 dataObj.optString("full_name"),
                 dataObj.optString("user_name"),
                 json.optString("referrer_name"),
                 json.optString("name")
             )
+            val role = firstNonEmpty(dataObj.optString("role"), json.optString("role"))
+            val photo = firstNonEmpty(dataObj.optString("photo"), json.optString("photo"))
             val msg = firstNonEmpty(json.optString("message"), json.optString("msg"), json.optString("error"))
             return ReferralValidationResult(
                 valid = valid,
                 code = code,
+                identity = identity,
+                username = username,
                 referrerName = name,
-                message = msg.ifBlank { if (valid) "Verified" else "Invalid referral code." }
+                role = role,
+                photoUrl = photo,
+                message = msg.ifBlank { if (valid) "Verified" else "Code not found" }
+            )
+        }
+
+        internal fun parseReceiptHtml(
+            html: String,
+            receiptUrl: String,
+            fallbackFullName: String,
+            fallbackUsername: String,
+            fallbackEmail: String,
+            fallbackPassword: String,
+            fallbackRegisteredBy: String,
+            fallbackDate: String,
+            fallbackPhotoPath: String,
+            type: RegistrationType
+        ): RegistrationReceiptData {
+            if (html.isBlank()) {
+                return RegistrationReceiptData(
+                    fullName = fallbackFullName,
+                    username = fallbackUsername.trimStart('@'),
+                    email = fallbackEmail,
+                    password = fallbackPassword,
+                    registeredBy = fallbackRegisteredBy,
+                    dateText = fallbackDate,
+                    profilePhotoPathOrUrl = fallbackPhotoPath.ifBlank { PortalUrls.FALLBACK_LOGO },
+                    registrationType = type,
+                    receiptUrl = receiptUrl
+                )
+            }
+
+            fun extractReceiptField(vararg labels: String): String {
+                for (lbl in labels) {
+                    val esc = Regex.escape(lbl)
+                    val patterns = listOf(
+                        Regex("""(?is)<td[^>]*>\s*$esc\s*:?\s*</td>\s*<td[^>]*>(.*?)</td>"""),
+                        Regex("""(?is)<th[^>]*>\s*$esc\s*:?\s*</th>\s*<td[^>]*>(.*?)</td>"""),
+                        Regex("""(?is)<div[^>]*>\s*<span[^>]*>\s*$esc\s*:?\s*</span>\s*<span[^>]*>(.*?)</span>"""),
+                        Regex("""(?is)<span[^>]*>\s*$esc\s*:?\s*</span>\s*<strong[^>]*>(.*?)</strong>"""),
+                        Regex("""(?is)\b$esc\b\s*:?\s*</[^>]+>\s*<[^>]+>(.*?)</[^>]+>""")
+                    )
+                    for (p in patterns) {
+                        val m = p.find(html)
+                        if (m != null) {
+                            val clean = m.groupValues[1]
+                                .replace(Regex("<[^>]+>"), " ")
+                                .replace("&amp;", "&")
+                                .replace("&#039;", "'")
+                                .replace("&quot;", "\"")
+                                .replace("&nbsp;", " ")
+                                .replace(Regex("\\s+"), " ")
+                                .trim()
+                            if (clean.isNotEmpty() && !clean.equals("null", ignoreCase = true)) return clean
+                        }
+                    }
+                }
+                return ""
+            }
+
+            val parsedName = extractReceiptField("NAME", "FULL NAME")
+            val parsedUser = extractReceiptField("USERNAME").trimStart('@')
+            val parsedEmail = extractReceiptField("EMAIL")
+            val parsedPass = extractReceiptField("PASSWORD")
+            val parsedMobile = extractReceiptField("MOBILE", "MOBILE NUMBER")
+            val parsedRegBy = extractReceiptField("REGISTERED BY", "REFERRED BY")
+            val parsedDate = extractReceiptField("DATE", "REGISTERED AT")
+
+            return RegistrationReceiptData(
+                fullName = parsedName.ifBlank { fallbackFullName },
+                username = parsedUser.ifBlank { fallbackUsername.trimStart('@') },
+                email = parsedEmail.ifBlank { fallbackEmail },
+                password = parsedPass.ifBlank { fallbackPassword },
+                mobile = parsedMobile,
+                registeredBy = parsedRegBy.ifBlank { fallbackRegisteredBy },
+                dateText = parsedDate.ifBlank { fallbackDate },
+                profilePhotoPathOrUrl = fallbackPhotoPath.ifBlank { PortalUrls.FALLBACK_LOGO },
+                registrationType = type,
+                receiptUrl = receiptUrl
             )
         }
 

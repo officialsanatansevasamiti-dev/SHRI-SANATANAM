@@ -24,7 +24,12 @@ enum class GenderOption(val apiValue: String, val labelHi: String, val labelEn: 
 data class ReferralValidationResult(
     val valid: Boolean,
     val code: String,
+    val identity: String = code,
+    val username: String = "",
     val referrerName: String = "",
+    val role: String = "",
+    val photoUrl: String = "",
+    val isDefaultFallback: Boolean = false,
     val message: String = ""
 )
 
@@ -58,7 +63,8 @@ data class MembershipPlan(
 data class WebpUploadAsset(
     val filePath: String,
     val sizeBytes: Int,
-    val label: String = ""
+    val label: String = "",
+    val sourceUri: String = ""
 ) {
     val sizeKbText: String
         get() = String.format(java.util.Locale.US, "%.1f KB", sizeBytes / 1024.0)
@@ -85,19 +91,24 @@ data class RegistrationSubmitResult(
 )
 
 object RegistrationDefaults {
-    val bioTemplatesHi = listOf(
-        "सनातन धर्म, संस्कृति और समाजसेवा के प्रति समर्पित। धर्मो रक्षति रक्षितः।",
-        "गौ सेवा, राष्ट्र सेवा एवं सनातन संस्कारों के प्रचार-प्रसार में सक्रिय योगदान।",
-        "श्रीमद्भगवद्गीता एवं सनातन मूल्यों का अनुसरण करने वाला एक समर्पित सेवक।",
-        "एकजुट सनातन समाज और सांस्कृतिक जागृति के निर्माण का संकल्प।"
+    val sanatanamBioSuggestions: List<Pair<String, String>> = listOf(
+        "🚩 धर्म, संस्कृति और संस्कार के शाश्वत पथ का पथिक। जय श्री सनातनम्!" to
+            "🚩 Walking the eternal path of Dharma, Culture & Sanskar. Jai Shri Sanatanam!",
+        "🙏 सनातन धर्म की सेवा, गौ-रक्षा एवं मानव कल्याण के लिए समर्पित।" to
+            "🙏 Dedicated to the service of Sanatan Dharma and universal well-being.",
+        "✨ सत्य, प्रेम, करुणा और आध्यात्मिक जागृति की पावन यात्रा पर।" to
+            "✨ On a sacred journey of truth, devotion, and spiritual awakening.",
+        "🕉️ वसुधैव कुटुम्बकम् — संपूर्ण विश्व एक परिवार है।" to
+            "🕉️ Vasudhaiva Kutumbakam — The whole world is one family.",
+        "🪔 पूज्य गुरुदेव के आशीर्वाद से सनातन संस्कृति के प्रचार-प्रसार में संलग्न।" to
+            "🪔 Spreading the timeless wisdom of Sanatan culture with Guru's grace.",
+        "🌸 धर्मो रक्षति रक्षितः — जो धर्म की रक्षा करता है, धर्म उसकी रक्षा करता है।" to
+            "🌸 Dharmo Rakshati Rakshitah — Dharma protects those who protect it."
     )
 
-    val bioTemplatesEn = listOf(
-        "Dedicated to Sanatan Dharma, timeless culture, and selfless social service.",
-        "Committed to Gau Seva, Rashtra Seva, and spreading eternal Sanatan values.",
-        "Walking the path of Dharma, Sanskar, and community service.",
-        "Contributing toward a united, awakened, and compassionate Sanatan family."
-    )
+    val bioTemplatesHi = sanatanamBioSuggestions.map { it.first }
+
+    val bioTemplatesEn = sanatanamBioSuggestions.map { it.second }
 
     fun plansForAge(ageYears: Int): List<MembershipPlan> {
         val isStudent = ageYears in 5..24

@@ -27,6 +27,16 @@ class RegistrationTest {
     }
 
     @Test
+    fun defaultReferralSponsorMatchesPhpTemplate() {
+        val defaultRef = RegistrationRepository.defaultSponsorReferral()
+        assertTrue(defaultRef.valid)
+        assertEquals("SNMP-000001", defaultRef.code)
+        assertEquals("SNMP-000001", defaultRef.identity)
+        assertEquals("@SNMP-000001", defaultRef.username)
+        assertEquals("Default Sponsor", defaultRef.referrerName)
+    }
+
+    @Test
     fun usernameSanitizationAndValidationRulesWork() {
         assertEquals("sanatan_bhakt01", RegistrationRepository.sanitizeUsername("  Sanatan_Bhakt-01! "))
         assertTrue(RegistrationRepository.isValidUsernameFormat("arjun_verma"))
@@ -50,28 +60,63 @@ class RegistrationTest {
     }
 
     @Test
-    fun registrationDefaultsAndReceiptModelContainExpectedData() {
+    fun receiptHtmlParserExtractsServerGeneratedUsernameAndPassword() {
+        val sampleHtml = """
+            <table>
+              <tr><td>NAME</td><td>Arjun Verma</td></tr>
+              <tr><td>USERNAME</td><td>@arjun-verma2</td></tr>
+              <tr><td>EMAIL</td><td>arjun@example.com</td></tr>
+              <tr><td>PASSWORD</td><td>Sanatan@4821</td></tr>
+              <tr><td>REGISTERED BY</td><td>SNMP-000001</td></tr>
+              <tr><td>DATE</td><td>06-12-2026 21:30</td></tr>
+            </table>
+        """.trimIndent()
+        val parsed = RegistrationRepository.parseReceiptHtml(
+            html = sampleHtml,
+            receiptUrl = PortalUrls.RECEIPT_PAGE,
+            fallbackFullName = "Arjun",
+            fallbackUsername = "arjun",
+            fallbackEmail = "fallback@example.com",
+            fallbackPassword = "",
+            fallbackRegisteredBy = "SNMP-000001",
+            fallbackDate = "06-12-2026",
+            fallbackPhotoPath = "",
+            type = RegistrationType.SANATANAM
+        )
+        assertEquals("Arjun Verma", parsed.fullName)
+        assertEquals("arjun-verma2", parsed.username)
+        assertEquals("arjun@example.com", parsed.email)
+        assertEquals("Sanatan@4821", parsed.password)
+        assertEquals("SNMP-000001", parsed.registeredBy)
+        assertEquals("06-12-2026 21:30", parsed.dateText)
+    }
+
+    @Test
+    fun registrationDefaultsAndSixBioSuggestionsPresent() {
         assertEquals("male", GenderOption.MALE.apiValue)
         assertEquals("female", GenderOption.FEMALE.apiValue)
         assertEquals("other", GenderOption.OTHER.apiValue)
+        assertEquals(6, RegistrationDefaults.sanatanamBioSuggestions.size)
         assertTrue(RegistrationDefaults.fallbackSangathans.isNotEmpty())
-        assertTrue(RegistrationDefaults.bioTemplatesHi.size >= 4)
-        assertTrue(RegistrationDefaults.bioTemplatesEn.size >= 4)
 
-        val asset = WebpUploadAsset(filePath = "/tmp/avatar.webp", sizeBytes = 18432, label = "profile")
+        val asset = WebpUploadAsset(
+            filePath = "/tmp/avatar.webp",
+            sizeBytes = 18432,
+            label = "profile",
+            sourceUri = "content://media/1"
+        )
         assertEquals("18.0 KB", asset.sizeKbText)
 
         val receipt = RegistrationReceiptData(
             fullName = "Arjun Verma",
-            username = "arjun_custom_99",
+            username = "arjun-verma",
             email = "arjun@example.com",
-            password = "Secret@123",
-            mobile = "9876543210",
-            registeredBy = "SHRI SANATANAM",
-            dateText = "06 Dec 2026",
+            password = "Sanatan@1234",
+            registeredBy = "SNMP-000001",
+            dateText = "06-12-2026 21:30",
             registrationType = RegistrationType.SANATANAM
         )
-        assertEquals("arjun_custom_99", receipt.username)
-        assertEquals(RegistrationType.SANATANAM, receipt.registrationType)
+        assertEquals("arjun-verma", receipt.username)
+        assertEquals("Sanatan@1234", receipt.password)
     }
 }

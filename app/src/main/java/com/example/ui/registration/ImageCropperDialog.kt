@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,6 +97,7 @@ fun ImageCropperDialog(
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var rotationDegrees by remember { mutableFloatStateOf(0f) }
     var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     LaunchedEffect(spec.sourceUri) {
@@ -200,6 +203,7 @@ fun ImageCropperDialog(
                                         scaleY = scale
                                         translationX = offsetX
                                         translationY = offsetY
+                                        rotationZ = rotationDegrees
                                     }
                             )
 
@@ -251,6 +255,71 @@ fun ImageCropperDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { rotationDegrees = (rotationDegrees + 90f) % 360f },
+                            enabled = !isCompressing,
+                            border = BorderStroke(1.dp, Color(0xFFEBD39D)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("crop_rotate_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RotateRight,
+                                contentDescription = null,
+                                tint = Color(0xFFFFB703),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isHindi) "90° घुमाएं" else "Rotate 90°",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = Color(0xFFFDF4D7)
+                                )
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scale = 1f
+                                offsetX = 0f
+                                offsetY = 0f
+                                rotationDegrees = 0f
+                            },
+                            enabled = !isCompressing,
+                            border = BorderStroke(1.dp, Color(0xFFEBD39D)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(0.8f)
+                                .defaultMinSize(minHeight = 46.dp)
+                                .testTag("crop_reset_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = Color(0xFFFFB703),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isHindi) "रीसेट" else "Reset",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = Color(0xFFFDF4D7)
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
@@ -287,6 +356,8 @@ fun ImageCropperDialog(
                                         scale = scale,
                                         offsetFractionX = offsetX / vw,
                                         offsetFractionY = offsetY / vh,
+                                        rotationDegrees = rotationDegrees,
+                                        sourceUriString = spec.sourceUri.toString(),
                                         outputWidth = spec.outputWidth,
                                         outputHeight = spec.outputHeight,
                                         filePrefix = spec.filePrefix,

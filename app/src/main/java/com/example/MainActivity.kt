@@ -165,7 +165,19 @@ fun ShriSanatanamAppFlow(
                     RegistrationReceiptScreen(
                         receipt = receipt,
                         onGoToPortal = {
-                            stage = AppStage.LOGIN
+                            if (receipt.registrationType == com.example.data.RegistrationType.SANATANAM) {
+                                seedProfile = DashboardProfile(
+                                    naamHindi = receipt.fullName,
+                                    nameEnglish = receipt.fullName,
+                                    username = receipt.username,
+                                    email = receipt.email,
+                                    profilePhoto1x1 = receipt.profilePhotoPathOrUrl,
+                                    preferredLanguage = if (activeLanguage == AppLanguage.HI) "hi" else "en"
+                                )
+                                stage = AppStage.DASHBOARD
+                            } else {
+                                stage = AppStage.LOGIN
+                            }
                         }
                     )
                 } else {
