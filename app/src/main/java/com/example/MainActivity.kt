@@ -20,9 +20,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.data.DashboardProfile
+import com.example.data.RegistrationReceiptData
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
+import com.example.ui.registration.RegistrationPortalScreen
+import com.example.ui.registration.RegistrationReceiptScreen
+import com.example.ui.registration.SamitiRegistrationScreen
+import com.example.ui.registration.SanatanamRegistrationScreen
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.wallet.InrWalletScreen
@@ -47,6 +52,10 @@ private enum class AppStage {
     SPLASH,
     WELCOME,
     LOGIN,
+    REGISTER_HUB,
+    REGISTER_SAMITI,
+    REGISTER_SANATANAM,
+    REGISTER_RECEIPT,
     DASHBOARD,
     INR_WALLET
 }
@@ -58,6 +67,7 @@ fun ShriSanatanamAppFlow(
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
+    var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
 
     AnimatedContent(
         targetState = stage,
@@ -100,8 +110,67 @@ fun ShriSanatanamAppFlow(
                         }
                         seedProfile = profile
                         stage = AppStage.DASHBOARD
+                    },
+                    onRegisterClick = {
+                        stage = AppStage.REGISTER_HUB
                     }
                 )
+            }
+
+            AppStage.REGISTER_HUB -> {
+                RegistrationPortalScreen(
+                    initialLanguage = activeLanguage,
+                    onLanguageChange = { activeLanguage = it },
+                    onOpenSamitiRegistration = {
+                        stage = AppStage.REGISTER_SAMITI
+                    },
+                    onOpenSanatanamRegistration = {
+                        stage = AppStage.REGISTER_SANATANAM
+                    },
+                    onBackClick = {
+                        stage = AppStage.LOGIN
+                    }
+                )
+            }
+
+            AppStage.REGISTER_SAMITI -> {
+                SamitiRegistrationScreen(
+                    initialLanguage = activeLanguage,
+                    onBackToHub = {
+                        stage = AppStage.REGISTER_HUB
+                    },
+                    onRegistrationSuccess = { receipt ->
+                        activeReceipt = receipt
+                        stage = AppStage.REGISTER_RECEIPT
+                    }
+                )
+            }
+
+            AppStage.REGISTER_SANATANAM -> {
+                SanatanamRegistrationScreen(
+                    initialLanguage = activeLanguage,
+                    onBackToHub = {
+                        stage = AppStage.REGISTER_HUB
+                    },
+                    onRegistrationSuccess = { receipt ->
+                        activeReceipt = receipt
+                        stage = AppStage.REGISTER_RECEIPT
+                    }
+                )
+            }
+
+            AppStage.REGISTER_RECEIPT -> {
+                val receipt = activeReceipt
+                if (receipt != null) {
+                    RegistrationReceiptScreen(
+                        receipt = receipt,
+                        onGoToPortal = {
+                            stage = AppStage.LOGIN
+                        }
+                    )
+                } else {
+                    stage = AppStage.LOGIN
+                }
             }
 
             AppStage.DASHBOARD -> {

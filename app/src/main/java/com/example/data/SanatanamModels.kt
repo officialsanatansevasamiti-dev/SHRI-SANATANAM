@@ -7,8 +7,16 @@ object PortalUrls {
     const val LOGIN_AJAX = "$BASE_URL/login.php?ajax=login"
     const val FORGET_USERNAME_AJAX = "$BASE_URL/login.php?ajax=forget_username"
     const val FORGET_PASSWORD_AJAX = "$BASE_URL/login.php?ajax=forget_password"
-    const val REGISTER = "$BASE_URL/register/sanatanam_user.php"
+    const val REGISTER_HUB = "$BASE_URL/register/"
+    const val SAMITI_REGISTER = "$BASE_URL/register/samiti_user.php"
+    const val SANATANAM_REGISTER = "$BASE_URL/register/sanatanam_user.php"
+    const val REGISTER = SANATANAM_REGISTER
     const val REGISTER_REFERRAL = "$REGISTER?ref="
+    const val SAMITI_PROFILE = "$BASE_URL/sangam/profile/sanatan_seva_samiti"
+    const val SANATANAM_PROFILE = "$BASE_URL/sangam/profile/shri_sanatanam"
+    const val SAMITI_UPI_QR = "$BASE_URL/admin/assets/qr.png"
+    const val RECEIPT_PAGE = "$BASE_URL/portal/user-registration-receipt.php"
+    const val PORTAL_HOME = "$BASE_URL/portal"
     const val APP_DOWNLOAD = "$BASE_URL/app"
     const val APP_SHARE_IMAGE = "$BASE_URL/app/add.png"
 

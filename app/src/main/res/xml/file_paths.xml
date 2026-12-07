@@ -3,4 +3,10 @@
     <cache-path
         name="shared_cards"
         path="shared_cards/" />
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
+    <cache-path
+        name="cropped_webp"
+        path="cropped_webp/" />
 </paths>

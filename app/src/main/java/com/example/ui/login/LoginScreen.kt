@@ -125,6 +125,7 @@ fun LoginScreen(
     initialLanguage: AppLanguage,
     onBackClick: () -> Unit,
     onLoginSuccess: (AppLanguage, DashboardProfile?) -> Unit,
+    onRegisterClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     loginViewModel: LoginViewModel = viewModel()
 ) {
@@ -531,7 +532,7 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Surface(
-                    onClick = { QrAndCardHelper.openExternalUrl(context, PortalUrls.REGISTER) },
+                    onClick = onRegisterClick,
                     shape = RoundedCornerShape(18.dp),
                     color = LoginCardBg,
                     shadowElevation = 4.dp,
