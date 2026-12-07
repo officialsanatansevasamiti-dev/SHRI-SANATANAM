@@ -163,7 +163,20 @@ fun ShriSanatanamAppFlow(
                 AppStage.SPLASH -> {
                     SplashScreen(
                         onSplashFinished = {
-                            stage = AppStage.WELCOME
+                            if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                val cached = SanatanamNetworkClient.loadCachedProfile(context)
+                                if (cached != null) {
+                                    seedProfile = cached
+                                    headerProfile = cached
+                                    when (cached.preferredLanguage.trim().lowercase()) {
+                                        "hi" -> activeLanguage = AppLanguage.HI
+                                        "en" -> activeLanguage = AppLanguage.EN
+                                    }
+                                }
+                                stage = AppStage.DASHBOARD
+                            } else {
+                                stage = AppStage.WELCOME
+                            }
                         }
                     )
                 }
@@ -263,6 +276,12 @@ fun ShriSanatanamAppFlow(
                                     )
                                     seedProfile = newProfile
                                     headerProfile = newProfile
+                                    SanatanamNetworkClient.saveCachedProfile(context, newProfile)
+                                    SanatanamNetworkClient.setLoggedIn(
+                                        context = context,
+                                        identifier = receipt.username.ifBlank { receipt.email },
+                                        password = receipt.password
+                                    )
                                     stage = AppStage.DASHBOARD
                                 } else {
                                     stage = AppStage.LOGIN

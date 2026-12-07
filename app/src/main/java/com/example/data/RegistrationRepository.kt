@@ -7,14 +7,11 @@ import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -68,12 +65,31 @@ class RegistrationRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchSamitiPlans(
+        baseUrl: String = PortalUrls.SAMITI_REGISTER
+    ): List<MembershipPlan> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(baseUrl)
+            .get()
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "text/html,application/xhtml+xml,application/json,*/*")
+            .build()
+
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                parseSamitiPlansFromHtml(raw)
+            }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun fetchSangathans(
         baseUrl: String = PortalUrls.SAMITI_REGISTER
     ): List<SangathanOption> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("$baseUrl?ajax=sangathans")
             .get()
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json, */*")
             .header("X-Requested-With", "XMLHttpRequest")
             .build()
@@ -212,19 +228,20 @@ class RegistrationRepository(private val context: Context) {
     }
 
     suspend fun searchCities(query: String): List<LocationOption> = withContext(Dispatchers.IO) {
-        fetchLocationList("${PortalUrls.SAMITI_REGISTER}?ajax=cities&q=${encode(query.trim())}")
+        fetchLocationList("${PortalUrls.SAMITI_REGISTER}?ajax=cities&q=${encode(query.trim())}").orEmpty()
     }
 
     suspend fun searchTehsils(districtId: String, query: String): List<LocationOption> = withContext(Dispatchers.IO) {
+        if (districtId.isBlank()) return@withContext emptyList()
         fetchLocationList(
             "${PortalUrls.SAMITI_REGISTER}?ajax=tehsils&district_id=${encode(districtId)}&q=${encode(query.trim())}"
-        )
+        ).orEmpty()
     }
 
     suspend fun searchCountries(query: String): List<LocationOption> = withContext(Dispatchers.IO) {
-        val list = fetchLocationList("${PortalUrls.SAMITI_REGISTER}?ajax=countries&q=${encode(query.trim())}")
-        if (list.isNotEmpty()) {
-            list
+        val remote = fetchLocationList("${PortalUrls.SAMITI_REGISTER}?ajax=countries&q=${encode(query.trim())}")
+        if (remote != null) {
+            remote
         } else {
             val q = query.trim()
             if (q.isBlank()) RegistrationDefaults.fallbackCountries
@@ -232,40 +249,44 @@ class RegistrationRepository(private val context: Context) {
         }
     }
 
-    private fun fetchLocationList(url: String): List<LocationOption> {
+    private fun fetchLocationList(url: String): List<LocationOption>? {
         val req = Request.Builder()
             .url(url)
             .get()
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "application/json, */*")
             .header("X-Requested-With", "XMLHttpRequest")
             .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
                 val raw = resp.body?.string().orEmpty().trim()
                 parseLocationsJson(raw)
             }
-        }.getOrDefault(emptyList())
+        }.getOrNull()
     }
 
     suspend fun submitSamitiRegistration(
         languageCode: String,
         referralCode: String,
         sangathanId: String,
+        sangathanCode: String,
         fullName: String,
         username: String,
         gender: String,
         dob: String,
-        password: String,
         email: String,
         countryCode: String,
         mobile: String,
         whatsapp: String,
-        districtId: String,
-        districtName: String,
-        tehsilId: String,
-        tehsilName: String,
         countryId: String,
+        stateId: String,
+        districtId: String,
+        tehsilId: String,
         countryName: String,
+        stateName: String,
+        districtName: String,
+        tehsilName: String,
         address: String,
         aadhaarNumber: String,
         aadhaarFront: WebpUploadAsset?,
@@ -273,84 +294,123 @@ class RegistrationRepository(private val context: Context) {
         profilePhoto: WebpUploadAsset?,
         coverPhoto: WebpUploadAsset?,
         bio: String,
+        planId: Int,
         planCode: String,
-        planAmount: Int,
-        bankingName: String,
         utr: String,
         referrerName: String
     ): RegistrationSubmitResult = withContext(Dispatchers.IO) {
-        val webpType = "image/webp".toMediaType()
-        val bodyBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("language", languageCode)
-            .addFormDataPart("lang", languageCode)
-            .addFormDataPart("referral_code", referralCode.trim())
-            .addFormDataPart("referral", referralCode.trim())
-            .addFormDataPart("sangathan_id", sangathanId)
-            .addFormDataPart("sangathan", sangathanId)
-            .addFormDataPart("full_name", fullName.trim())
-            .addFormDataPart("name", fullName.trim())
-            .addFormDataPart("username", sanitizeUsername(username))
-            .addFormDataPart("gender", gender)
-            .addFormDataPart("dob", dob.trim())
-            .addFormDataPart("password", password)
-            .addFormDataPart("email", email.trim())
-            .addFormDataPart("country_code", countryCode.trim())
-            .addFormDataPart("mobile", mobile.trim())
-            .addFormDataPart("whatsapp", whatsapp.trim())
-            .addFormDataPart("district_id", districtId)
-            .addFormDataPart("district", districtName.trim())
-            .addFormDataPart("city", districtName.trim())
-            .addFormDataPart("tehsil_id", tehsilId)
-            .addFormDataPart("tehsil", tehsilName.trim())
-            .addFormDataPart("country_id", countryId)
-            .addFormDataPart("country", countryName.trim())
-            .addFormDataPart("address", address.trim())
-            .addFormDataPart("aadhaar_number", aadhaarNumber.trim())
-            .addFormDataPart("aadhaar", aadhaarNumber.trim())
-            .addFormDataPart("bio", bio.trim())
-            .addFormDataPart("plan_code", planCode)
-            .addFormDataPart("plan", planCode)
-            .addFormDataPart("plan_amount", planAmount.toString())
-            .addFormDataPart("banking_name", bankingName.trim())
-            .addFormDataPart("utr", utr.trim())
-            .addFormDataPart("transaction_id", utr.trim())
+        val profileDataUrl = profilePhoto?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
+        val coverDataUrl = coverPhoto?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
+        val aadFrontDataUrl = aadhaarFront?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
+        val aadBackDataUrl = aadhaarBack?.filePath?.let {
+            RegistrationImageHelper.encodeWebpFileToDataUrl(it)
+        }.orEmpty()
 
-        aadhaarFront?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("aadhaar_front", f.name, f.asRequestBody(webpType))
-        }
-        aadhaarBack?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("aadhaar_back", f.name, f.asRequestBody(webpType))
-        }
-        profilePhoto?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("profile_photo", f.name, f.asRequestBody(webpType))
-        }
-        coverPhoto?.let {
-            val f = File(it.filePath)
-            if (f.exists()) bodyBuilder.addFormDataPart("cover_photo", f.name, f.asRequestBody(webpType))
-        }
+        val payload = buildSamitiRegistrationPayload(
+            languageCode = languageCode,
+            referralCode = referralCode,
+            sangathanId = sangathanId,
+            sangathanCode = sangathanCode,
+            fullName = fullName,
+            username = username,
+            gender = gender,
+            dob = dob,
+            email = email,
+            countryCode = countryCode,
+            mobile = mobile,
+            whatsapp = whatsapp,
+            countryId = countryId,
+            stateId = stateId,
+            districtId = districtId,
+            tehsilId = tehsilId,
+            countryName = countryName,
+            stateName = stateName,
+            districtName = districtName,
+            tehsilName = tehsilName,
+            address = address,
+            aadhaarNumber = aadhaarNumber,
+            bio = bio,
+            planId = planId,
+            planCode = planCode,
+            utr = utr,
+            profileDataUrl = profileDataUrl,
+            coverDataUrl = coverDataUrl,
+            aadFrontDataUrl = aadFrontDataUrl,
+            aadBackDataUrl = aadBackDataUrl
+        )
 
         val req = Request.Builder()
             .url("${PortalUrls.SAMITI_REGISTER}?ajax=register")
-            .post(bodyBuilder.build())
-            .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Content-Type", "application/json")
+            .header("X-Requested-With", "XMLHttpRequest")
             .header("Origin", PortalUrls.BASE_URL)
             .header("Referer", PortalUrls.SAMITI_REGISTER)
             .build()
 
-        executeRegisterPost(
-            req = req,
-            fallbackFullName = fullName.trim(),
-            fallbackUsername = sanitizeUsername(username),
-            fallbackEmail = email.trim(),
-            fallbackPassword = password,
-            fallbackMobile = mobile.trim(),
-            fallbackRegisteredBy = referrerName.ifBlank { referralCode.ifBlank { "SANATAN SEVA SAMITI" } },
-            fallbackPhotoPath = profilePhoto?.filePath.orEmpty(),
-            type = RegistrationType.SAMITI
-        )
+        val todayStr = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale.ENGLISH).format(Date())
+        runCatching {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty().trim()
+                val json = parseJsonSafe(raw)
+                if (json == null) {
+                    val err = InrWalletRepository.extractHtmlError(raw, resp.request.url.toString())
+                    return@use RegistrationSubmitResult(
+                        ok = false,
+                        message = err.ifBlank { "Server error (${resp.code}). Please verify all details." }
+                    )
+                }
+
+                val ok = json.optBoolean("ok", false) ||
+                    json.optBoolean("success", false) ||
+                    json.optString("status").equals("ok", ignoreCase = true)
+                val msg = firstNonEmpty(json.optString("msg"), json.optString("message"), json.optString("error"))
+                if (!ok) {
+                    return@use RegistrationSubmitResult(
+                        ok = false,
+                        message = msg.ifBlank { "Registration failed. Please verify all fields and try again." }
+                    )
+                }
+
+                val rawRedirect = firstNonEmpty(json.optString("redirect"), PortalUrls.RECEIPT_PAGE)
+                val redirectUrl = PortalUrls.resolveAssetUrl(rawRedirect, PortalUrls.RECEIPT_PAGE)
+                val receiptHtml = fetchLiveReceiptHtml(redirectUrl, PortalUrls.SAMITI_REGISTER)
+                val parsedReceipt = parseReceiptHtml(
+                    html = receiptHtml,
+                    receiptUrl = redirectUrl,
+                    fallbackFullName = fullName.trim(),
+                    fallbackUsername = sanitizeUsername(username),
+                    fallbackEmail = email.trim(),
+                    fallbackPassword = firstNonEmpty(json.optString("password")),
+                    fallbackRegisteredBy = referrerName.ifBlank {
+                        referralCode.trim().ifBlank { "SANATAN SEVA SAMITI" }
+                    },
+                    fallbackDate = todayStr,
+                    fallbackPhotoPath = profilePhoto?.filePath.orEmpty(),
+                    type = RegistrationType.SAMITI
+                ).let { r ->
+                    if (r.mobile.isBlank() && mobile.isNotBlank()) r.copy(mobile = mobile.trim()) else r
+                }
+
+                RegistrationSubmitResult(
+                    ok = true,
+                    message = msg.ifBlank { "Registration completed successfully!" },
+                    receipt = parsedReceipt
+                )
+            }
+        }.getOrElse { ex ->
+            RegistrationSubmitResult(
+                ok = false,
+                message = ex.localizedMessage ?: "Network error while submitting registration."
+            )
+        }
     }
 
     suspend fun submitSanatanamRegistration(
@@ -419,8 +479,9 @@ class RegistrationRepository(private val context: Context) {
                     )
                 }
 
-                val redirectUrl = firstNonEmpty(json.optString("redirect"), PortalUrls.RECEIPT_PAGE)
-                val receiptHtml = fetchLiveReceiptHtml(redirectUrl)
+                val rawRedirect = firstNonEmpty(json.optString("redirect"), PortalUrls.RECEIPT_PAGE)
+                val redirectUrl = PortalUrls.resolveAssetUrl(rawRedirect, PortalUrls.RECEIPT_PAGE)
+                val receiptHtml = fetchLiveReceiptHtml(redirectUrl, PortalUrls.SANATANAM_REGISTER)
                 val receipt = parseReceiptHtml(
                     html = receiptHtml,
                     receiptUrl = redirectUrl,
@@ -448,13 +509,13 @@ class RegistrationRepository(private val context: Context) {
         }
     }
 
-    private fun fetchLiveReceiptHtml(url: String): String {
+    private fun fetchLiveReceiptHtml(url: String, refererUrl: String): String {
         val req = Request.Builder()
             .url(url)
             .get()
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Accept", "text/html,application/xhtml+xml,*/*")
-            .header("Referer", PortalUrls.SANATANAM_REGISTER)
+            .header("Referer", refererUrl)
             .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
@@ -603,7 +664,8 @@ class RegistrationRepository(private val context: Context) {
                 json.optString("name")
             )
             val role = firstNonEmpty(dataObj.optString("role"), json.optString("role"))
-            val photo = firstNonEmpty(dataObj.optString("photo"), json.optString("photo"))
+            val photoRaw = firstNonEmpty(dataObj.optString("photo"), json.optString("photo"))
+            val photo = if (photoRaw.isNotBlank()) PortalUrls.resolveAssetUrl(photoRaw, PortalUrls.FALLBACK_LOGO) else ""
             val msg = firstNonEmpty(json.optString("message"), json.optString("msg"), json.optString("error"))
             return ReferralValidationResult(
                 valid = valid,
@@ -615,6 +677,175 @@ class RegistrationRepository(private val context: Context) {
                 photoUrl = photo,
                 message = msg.ifBlank { if (valid) "Verified" else "Code not found" }
             )
+        }
+
+        internal fun extractPlansJsonArrayFromHtml(html: String): String? {
+            if (html.isBlank()) return null
+            val marker = Regex("""(?:["']?plans["']?\s*[:=])\s*\[""", RegexOption.IGNORE_CASE)
+                .find(html) ?: return null
+            val arrayStart = marker.range.last
+            var depth = 0
+            var inString = false
+            var escaped = false
+            var arrayEnd = -1
+            for (i in arrayStart until html.length) {
+                val ch = html[i]
+                if (inString) {
+                    if (escaped) {
+                        escaped = false
+                    } else if (ch == '\\') {
+                        escaped = true
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                } else {
+                    when (ch) {
+                        '"' -> inString = true
+                        '[' -> depth++
+                        ']' -> {
+                            depth--
+                            if (depth == 0) {
+                                arrayEnd = i
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            if (arrayEnd <= arrayStart) return null
+            return html.substring(arrayStart, arrayEnd + 1)
+        }
+
+        internal fun parseSamitiPlansFromHtml(html: String): List<MembershipPlan> {
+            val jsonArrayStr = extractPlansJsonArrayFromHtml(html) ?: return emptyList()
+            val arr = runCatching { JSONArray(jsonArrayStr) }.getOrNull() ?: return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optInt("id", 0)
+                    val code = firstNonEmpty(obj.optString("plan_code"), obj.optString("code"), "plan_$id")
+                    val title = firstNonEmpty(obj.optString("plan_title"), obj.optString("title"), obj.optString("name"))
+                    if (title.isBlank()) continue
+                    val membershipType = firstNonEmpty(obj.optString("membership_type"), obj.optString("membership"))
+                    val validityType = firstNonEmpty(obj.optString("validity_type"), obj.optString("validity"))
+                    val price = obj.optDouble("price", obj.optDouble("amount", 0.0)).toInt()
+                    val ageLimitMax = if (obj.isNull("age_limit_max")) {
+                        null
+                    } else {
+                        obj.optInt("age_limit_max", 0).takeIf { it > 0 }
+                    }
+                    val badgeIcon = firstNonEmpty(obj.optString("badge_icon"), obj.optString("badge"))
+                    val sub = listOf(membershipType, validityType)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" • ")
+                    val badgeText = when {
+                        ageLimitMax != null && badgeIcon.isNotBlank() -> "$badgeIcon Max $ageLimitMax yrs"
+                        ageLimitMax != null -> "Student • ≤ $ageLimitMax yrs"
+                        else -> badgeIcon
+                    }
+                    add(
+                        MembershipPlan(
+                            id = id,
+                            code = code,
+                            titleHi = title,
+                            titleEn = title,
+                            subtitleHi = sub.ifBlank { "समिति सदस्यता योजना" },
+                            subtitleEn = sub.ifBlank { "Samiti Membership Plan" },
+                            amountInr = price,
+                            isStudentPlan = ageLimitMax != null,
+                            badgeHi = badgeText,
+                            badgeEn = badgeText,
+                            membershipType = membershipType,
+                            validityType = validityType,
+                            ageLimitMax = ageLimitMax,
+                            badgeIcon = badgeIcon
+                        )
+                    )
+                }
+            }
+        }
+
+        fun filterSamitiPlansByAge(plans: List<MembershipPlan>, ageYears: Int): List<MembershipPlan> {
+            if (plans.isEmpty()) return emptyList()
+            val filtered = plans.filter { p ->
+                val maxAge = p.ageLimitMax
+                if (maxAge != null && maxAge > 0) {
+                    ageYears <= maxAge
+                } else {
+                    ageYears >= 18
+                }
+            }
+            return filtered.ifEmpty { plans }
+        }
+
+        internal fun buildSamitiRegistrationPayload(
+            languageCode: String,
+            referralCode: String,
+            sangathanId: String,
+            sangathanCode: String,
+            fullName: String,
+            username: String,
+            gender: String,
+            dob: String,
+            email: String,
+            countryCode: String,
+            mobile: String,
+            whatsapp: String,
+            countryId: String,
+            stateId: String,
+            districtId: String,
+            tehsilId: String,
+            countryName: String,
+            stateName: String,
+            districtName: String,
+            tehsilName: String,
+            address: String,
+            aadhaarNumber: String,
+            bio: String,
+            planId: Int,
+            planCode: String,
+            utr: String,
+            profileDataUrl: String,
+            coverDataUrl: String,
+            aadFrontDataUrl: String,
+            aadBackDataUrl: String
+        ): JSONObject {
+            val cleanCode = countryCode.trim().let {
+                if (it.isBlank()) "+91" else if (it.startsWith("+")) it else "+$it"
+            }
+            return JSONObject().apply {
+                put("lang", if (languageCode == "en") "en" else "hi")
+                put("referral", referralCode.trim())
+                put("sangathanId", sangathanId.trim().toIntOrNull() ?: 0)
+                put("sangathanCode", sangathanCode.trim())
+                put("fullName", fullName.trim())
+                put("username", sanitizeUsername(username))
+                put("gender", gender)
+                put("dob", dob.trim())
+                put("email", email.trim())
+                put("countryCode", cleanCode)
+                put("mobile", mobile.trim())
+                put("whatsapp", whatsapp.trim())
+                put("countryId", countryId.trim().toIntOrNull() ?: 0)
+                put("stateId", stateId.trim().toIntOrNull() ?: 0)
+                put("districtId", districtId.trim().toIntOrNull() ?: 0)
+                put("tehsilId", tehsilId.trim().toIntOrNull() ?: 0)
+                put("countryName", countryName.trim())
+                put("stateName", stateName.trim())
+                put("districtName", districtName.trim())
+                put("tehsilName", tehsilName.trim())
+                put("address", address.trim())
+                put("aadhaar", aadhaarNumber.trim())
+                put("bio", bio.trim())
+                put("planId", planId)
+                put("planCode", planCode)
+                put("utr", utr.trim())
+                put("profileDataUrl", profileDataUrl)
+                put("coverDataUrl", coverDataUrl)
+                put("aadFrontDataUrl", aadFrontDataUrl)
+                put("aadBackDataUrl", aadBackDataUrl)
+            }
         }
 
         internal fun parseReceiptHtml(
@@ -674,10 +905,12 @@ class RegistrationRepository(private val context: Context) {
             val parsedName = extractReceiptField("NAME", "FULL NAME")
             val parsedUser = extractReceiptField("USERNAME").trimStart('@')
             val parsedEmail = extractReceiptField("EMAIL")
-            val parsedPass = extractReceiptField("PASSWORD")
-            val parsedMobile = extractReceiptField("MOBILE", "MOBILE NUMBER")
+            val parsedPass = extractReceiptField("PASSWORD", "TEMP PASSWORD")
+            val parsedMobile = extractReceiptField("MOBILE", "MOBILE NUMBER", "MOBILE NO.")
             val parsedRegBy = extractReceiptField("REGISTERED BY", "REFERRED BY")
-            val parsedDate = extractReceiptField("DATE", "REGISTERED AT")
+            val parsedDate = extractReceiptField("DATE", "REGISTERED AT", "REGISTERED ON")
+            val parsedAppCode = extractReceiptField("APPLICATION CODE", "APP CODE")
+            val parsedIdentity = extractReceiptField("IDENTITY", "USER ID", "MEMBER ID")
 
             return RegistrationReceiptData(
                 fullName = parsedName.ifBlank { fallbackFullName },
@@ -689,7 +922,9 @@ class RegistrationRepository(private val context: Context) {
                 dateText = parsedDate.ifBlank { fallbackDate },
                 profilePhotoPathOrUrl = fallbackPhotoPath.ifBlank { PortalUrls.FALLBACK_LOGO },
                 registrationType = type,
-                receiptUrl = receiptUrl
+                receiptUrl = receiptUrl,
+                applicationCode = parsedAppCode,
+                identity = parsedIdentity
             )
         }
 
@@ -697,7 +932,7 @@ class RegistrationRepository(private val context: Context) {
             val arr = when {
                 raw.startsWith("[") -> runCatching { JSONArray(raw) }.getOrNull()
                 else -> parseJsonSafe(raw)?.let {
-                    it.optJSONArray("sangathans") ?: it.optJSONArray("data") ?: it.optJSONArray("list")
+                    it.optJSONArray("list") ?: it.optJSONArray("sangathans") ?: it.optJSONArray("data")
                 }
             } ?: return emptyList()
 
@@ -705,6 +940,7 @@ class RegistrationRepository(private val context: Context) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = firstNonEmpty(obj.optString("id"), obj.optString("code"), obj.optString("slug"))
+                    val code = firstNonEmpty(obj.optString("code"), obj.optString("org_code"))
                     val nameHi = firstNonEmpty(
                         obj.optString("name_hi"),
                         obj.optString("title_hi"),
@@ -718,13 +954,18 @@ class RegistrationRepository(private val context: Context) {
                         nameHi
                     )
                     if (id.isBlank() && nameHi.isBlank()) continue
+                    val rawPhoto = firstNonEmpty(obj.optString("photo"), obj.optString("logo"), obj.optString("image"))
+                    val resolvedPhoto = if (rawPhoto.isNotBlank()) {
+                        PortalUrls.resolveAssetUrl(rawPhoto, PortalUrls.SAMITI_LOGO)
+                    } else ""
                     add(
                         SangathanOption(
                             id = id.ifBlank { nameEn.lowercase().replace(" ", "_") },
                             nameHi = nameHi.ifBlank { nameEn },
                             nameEn = nameEn.ifBlank { nameHi },
-                            logoUrl = firstNonEmpty(obj.optString("logo"), obj.optString("image")),
-                            description = firstNonEmpty(obj.optString("description"), obj.optString("tagline"))
+                            logoUrl = resolvedPhoto,
+                            description = firstNonEmpty(obj.optString("description"), obj.optString("tagline"), code),
+                            code = code
                         )
                     )
                 }
@@ -750,7 +991,8 @@ class RegistrationRepository(private val context: Context) {
             val arr = when {
                 raw.startsWith("[") -> runCatching { JSONArray(raw) }.getOrNull()
                 else -> parseJsonSafe(raw)?.let {
-                    it.optJSONArray("data")
+                    it.optJSONArray("list")
+                        ?: it.optJSONArray("data")
                         ?: it.optJSONArray("cities")
                         ?: it.optJSONArray("tehsils")
                         ?: it.optJSONArray("countries")
@@ -761,18 +1003,46 @@ class RegistrationRepository(private val context: Context) {
             return buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val id = firstNonEmpty(obj.optString("id"), obj.optString("code"), obj.optString("district_id"))
-                    val name = firstNonEmpty(
+                    val id = firstNonEmpty(obj.optString("district_id"), obj.optString("id"), obj.optString("code"))
+                    val nameEn = firstNonEmpty(
+                        obj.optString("city"),
+                        obj.optString("name_en"),
                         obj.optString("name"),
                         obj.optString("title"),
                         obj.optString("city_name"),
                         obj.optString("tehsil_name"),
                         obj.optString("country_name")
                     )
-                    if (name.isBlank()) continue
-                    val state = firstNonEmpty(obj.optString("state"), obj.optString("state_name"))
-                    val sub = firstNonEmpty(state, obj.optString("district"), obj.optString("code"))
-                    add(LocationOption(id = id.ifBlank { name }, name = name, subLabel = sub, stateName = state))
+                    val nameHi = firstNonEmpty(obj.optString("name_hi"))
+                    val displayName = firstNonEmpty(nameEn, nameHi)
+                    if (displayName.isBlank()) continue
+                    val stateId = firstNonEmpty(obj.optString("state_id"))
+                    val stateName = firstNonEmpty(obj.optString("state"), obj.optString("state_name"))
+                    val countryId = firstNonEmpty(obj.optString("country_id"))
+                    val countryName = firstNonEmpty(obj.optString("country"), obj.optString("country_name"))
+                    val phoneCode = firstNonEmpty(obj.optString("phone_code"), obj.optString("dial_code"))
+                    val isoCode = firstNonEmpty(obj.optString("iso_code"), obj.optString("code"))
+                    val sub = when {
+                        stateName.isNotBlank() && countryName.isNotBlank() -> "$stateName • $countryName"
+                        nameHi.isNotBlank() && nameHi != displayName && phoneCode.isNotBlank() ->
+                            "$nameHi • +${phoneCode.trimStart('+')}"
+                        nameHi.isNotBlank() && nameHi != displayName -> nameHi
+                        phoneCode.isNotBlank() -> "+${phoneCode.trimStart('+')}"
+                        else -> firstNonEmpty(stateName, obj.optString("district"), isoCode)
+                    }
+                    add(
+                        LocationOption(
+                            id = id.ifBlank { displayName },
+                            name = displayName,
+                            subLabel = sub,
+                            stateName = stateName,
+                            stateId = stateId,
+                            countryId = countryId,
+                            countryName = countryName,
+                            phoneCode = phoneCode,
+                            nameHi = nameHi
+                        )
+                    )
                 }
             }
         }

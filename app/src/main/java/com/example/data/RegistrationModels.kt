@@ -38,14 +38,20 @@ data class SangathanOption(
     val nameHi: String,
     val nameEn: String,
     val logoUrl: String = "",
-    val description: String = ""
+    val description: String = "",
+    val code: String = ""
 )
 
 data class LocationOption(
     val id: String,
     val name: String,
     val subLabel: String = "",
-    val stateName: String = ""
+    val stateName: String = "",
+    val stateId: String = "",
+    val countryId: String = "",
+    val countryName: String = "",
+    val phoneCode: String = "",
+    val nameHi: String = ""
 )
 
 data class MembershipPlan(
@@ -57,7 +63,12 @@ data class MembershipPlan(
     val amountInr: Int,
     val isStudentPlan: Boolean = false,
     val badgeHi: String = "",
-    val badgeEn: String = ""
+    val badgeEn: String = "",
+    val id: Int = 0,
+    val membershipType: String = "",
+    val validityType: String = "",
+    val ageLimitMax: Int? = null,
+    val badgeIcon: String = ""
 )
 
 data class WebpUploadAsset(
@@ -81,7 +92,9 @@ data class RegistrationReceiptData(
     val profilePhotoPathOrUrl: String = PortalUrls.FALLBACK_LOGO,
     val registrationType: RegistrationType = RegistrationType.SANATANAM,
     val receiptUrl: String = PortalUrls.RECEIPT_PAGE,
-    val serverMessage: String = ""
+    val serverMessage: String = "",
+    val applicationCode: String = "",
+    val identity: String = ""
 )
 
 data class RegistrationSubmitResult(

@@ -19,32 +19,43 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,12 +73,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.LocationOption
 import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
 import com.example.data.RegistrationRepository
@@ -75,7 +88,7 @@ import com.example.data.SanatanamNetworkClient
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.theme.PoppinsFontFamily
 
-private enum class ActiveLocationPicker {
+private enum class ActiveLocationTab {
     DISTRICT, TEHSIL, COUNTRY
 }
 
@@ -94,7 +107,7 @@ fun SamitiRegistrationScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isHi = state.language == AppLanguage.HI
     val context = LocalContext.current
-    var activePicker by remember { mutableStateOf<ActiveLocationPicker?>(null) }
+    var activeLocationTab by remember { mutableStateOf<ActiveLocationTab?>(null) }
 
     BackHandler {
         if (!viewModel.previousStep()) {
@@ -145,7 +158,7 @@ fun SamitiRegistrationScreen(
                     when (state.currentStep) {
                         1 -> SamitiStep1Language(
                             selected = state.language,
-                            onSelect = { viewModel.selectLanguage(it) }
+                            onSelect = { viewModel.selectLanguageAndAdvance(it) }
                         )
 
                         2 -> SamitiStep2Referral(
@@ -167,8 +180,7 @@ fun SamitiRegistrationScreen(
                             onFullNameChange = { viewModel.onFullNameChange(it) },
                             onUsernameChange = { viewModel.onUsernameChange(it) },
                             onGenderSelect = { viewModel.onGenderSelect(it) },
-                            onDobSelected = { viewModel.onDobSelected(it) },
-                            onPasswordChange = { viewModel.onPasswordChange(it) }
+                            onDobSelected = { viewModel.onDobSelected(it) }
                         )
 
                         5 -> SamitiStep5EmailMobile(
@@ -178,7 +190,10 @@ fun SamitiRegistrationScreen(
                             onSendOtp = { viewModel.sendEmailOtp() },
                             onOtpChange = { viewModel.onOtpChange(it) },
                             onVerifyOtp = { viewModel.verifyEmailOtp() },
-                            onCountryCodeChange = { viewModel.onCountryCodeChange(it) },
+                            onOpenCountryDialPicker = {
+                                activeLocationTab = ActiveLocationTab.COUNTRY
+                                viewModel.searchCountries("")
+                            },
                             onMobileChange = { viewModel.onMobileChange(it) },
                             onWhatsappSameToggle = { viewModel.onWhatsappSameToggle(it) },
                             onWhatsappChange = { viewModel.onWhatsappChange(it) }
@@ -188,19 +203,22 @@ fun SamitiRegistrationScreen(
                             state = state,
                             isHi = isHi,
                             onOpenDistrictPicker = {
-                                activePicker = ActiveLocationPicker.DISTRICT
-                                viewModel.searchCities(state.districtName)
+                                activeLocationTab = ActiveLocationTab.DISTRICT
+                                viewModel.searchCities(state.districtName.takeIf { it.length >= 2 } ?: "")
                             },
                             onOpenTehsilPicker = {
-                                activePicker = ActiveLocationPicker.TEHSIL
-                                viewModel.searchTehsils(state.tehsilName)
+                                if (state.selectedDistrictId.isBlank()) {
+                                    activeLocationTab = ActiveLocationTab.DISTRICT
+                                    viewModel.searchCities("")
+                                } else {
+                                    activeLocationTab = ActiveLocationTab.TEHSIL
+                                    viewModel.searchTehsils("")
+                                }
                             },
                             onOpenCountryPicker = {
-                                activePicker = ActiveLocationPicker.COUNTRY
+                                activeLocationTab = ActiveLocationTab.COUNTRY
                                 viewModel.searchCountries("")
                             },
-                            onDistrictManualChange = { viewModel.onDistrictManualChange(it) },
-                            onTehsilManualChange = { viewModel.onTehsilManualChange(it) },
                             onAddressChange = { viewModel.onAddressChange(it) },
                             onAadhaarChange = { viewModel.onAadhaarNumberChange(it) },
                             onAadhaarFront = { viewModel.onAadhaarFrontCropped(it) },
@@ -262,34 +280,43 @@ fun SamitiRegistrationScreen(
         }
     }
 
-    activePicker?.let { picker ->
-        val title = when (picker) {
-            ActiveLocationPicker.DISTRICT -> if (isHi) "शहर / जिला चुनें" else "Select City / District"
-            ActiveLocationPicker.TEHSIL -> if (isHi) "तहसील चुनें" else "Select Tehsil"
-            ActiveLocationPicker.COUNTRY -> if (isHi) "देश चुनें" else "Select Country"
-        }
-        LocationSearchDialog(
-            title = title,
-            query = state.locationQuery,
-            items = state.locationResults,
-            isLoading = state.isSearchingLocation,
+    activeLocationTab?.let { currentTab ->
+        SamitiTabbedLocationModal(
+            activeTab = currentTab,
+            state = state,
             isHindi = isHi,
+            onSwitchTab = { tab ->
+                activeLocationTab = tab
+                when (tab) {
+                    ActiveLocationTab.DISTRICT -> viewModel.searchCities(state.districtName.takeIf { it.length >= 2 } ?: "")
+                    ActiveLocationTab.TEHSIL -> viewModel.searchTehsils("")
+                    ActiveLocationTab.COUNTRY -> viewModel.searchCountries("")
+                }
+            },
             onQueryChange = { q ->
-                when (picker) {
-                    ActiveLocationPicker.DISTRICT -> viewModel.searchCities(q)
-                    ActiveLocationPicker.TEHSIL -> viewModel.searchTehsils(q)
-                    ActiveLocationPicker.COUNTRY -> viewModel.searchCountries(q)
+                when (currentTab) {
+                    ActiveLocationTab.DISTRICT -> viewModel.searchCities(q)
+                    ActiveLocationTab.TEHSIL -> viewModel.searchTehsils(q)
+                    ActiveLocationTab.COUNTRY -> viewModel.searchCountries(q)
                 }
             },
-            onSelect = { opt ->
-                when (picker) {
-                    ActiveLocationPicker.DISTRICT -> viewModel.selectDistrict(opt)
-                    ActiveLocationPicker.TEHSIL -> viewModel.selectTehsil(opt)
-                    ActiveLocationPicker.COUNTRY -> viewModel.selectCountry(opt)
+            onSelectItem = { opt ->
+                when (currentTab) {
+                    ActiveLocationTab.DISTRICT -> {
+                        viewModel.selectDistrict(opt)
+                        activeLocationTab = ActiveLocationTab.TEHSIL
+                    }
+                    ActiveLocationTab.TEHSIL -> {
+                        viewModel.selectTehsil(opt)
+                        activeLocationTab = null
+                    }
+                    ActiveLocationTab.COUNTRY -> {
+                        viewModel.selectCountry(opt)
+                        activeLocationTab = null
+                    }
                 }
-                activePicker = null
             },
-            onDismiss = { activePicker = null }
+            onDismiss = { activeLocationTab = null }
         )
     }
 }
@@ -387,6 +414,7 @@ private fun SamitiStep2Referral(
     onCodeChange: (String) -> Unit,
     onVerify: () -> Unit
 ) {
+    val context = LocalContext.current
     RegStepTitle(
         title = if (isHi) "रेफरल कोड (Referral Code)" else "Referral Code",
         subtitle = if (isHi) {
@@ -424,14 +452,76 @@ private fun SamitiStep2Referral(
         )
     }
 
-    if (state.referralVerified) {
-        val displayMsg = buildString {
-            append(if (isHi) "रेफरल कोड मान्य है" else "Referral code verified")
-            if (state.referrerName.isNotBlank()) {
-                append(" • ${state.referrerName}")
+    val ref = state.referrer
+    if (state.referralVerified && ref != null) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFFECFDF5),
+            border = BorderStroke(1.2.dp, RegSuccessGreen.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(ref.photoUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                        .crossfade(false)
+                        .build(),
+                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                    contentDescription = ref.referrerName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, RegSuccessGreen, CircleShape)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = ref.referrerName.ifBlank { ref.identity },
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RegSuccessGreen
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = listOfNotNull(
+                        ref.identity.takeIf { it.isNotBlank() },
+                        ref.username.takeIf { it.isNotBlank() }?.let { "@${it.trimStart('@')}" }
+                    ).joinToString(" • ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontSize = 11.5.sp,
+                                color = RegBrownInk
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = RegSuccessGreen,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
-        RegAlertBanner(message = displayMsg, isError = false)
+    } else if (state.referralVerified) {
+        RegAlertBanner(
+            message = if (isHi) "रेफरल कोड मान्य है • ${state.referrerName}" else "Referral verified • ${state.referrerName}",
+            isError = false
+        )
     }
 }
 
@@ -441,12 +531,13 @@ private fun SamitiStep3Sangathan(
     isHi: Boolean,
     onSelect: (String) -> Unit
 ) {
+    val context = LocalContext.current
     RegStepTitle(
         title = if (isHi) "संगठन / समिति चुनें" else "Choose Organization",
         subtitle = if (isHi) {
-            "उस संगठन प्रकोष्ठ का चयन करें जिससे आप जुड़ना चाहते हैं"
+            "डेटाबेस से लोड किए गए संगठनों में से अपना संगठन चुनें"
         } else {
-            "Select the Samiti / Sangathan wing you wish to join"
+            "Select the Sangathan / Samiti you wish to join"
         }
     )
 
@@ -468,7 +559,7 @@ private fun SamitiStep3Sangathan(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 64.dp)
+                        .defaultMinSize(minHeight = 68.dp)
                         .testTag("sangathan_${sangathan.id}")
                 ) {
                     Row(
@@ -483,6 +574,21 @@ private fun SamitiStep3Sangathan(
                             colors = RadioButtonDefaults.colors(selectedColor = RegVermilion)
                         )
                         Spacer(Modifier.width(6.dp))
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(sangathan.logoUrl.ifBlank { PortalUrls.SAMITI_LOGO })
+                                .crossfade(false)
+                                .build(),
+                            imageLoader = SanatanamNetworkClient.imageLoader(context),
+                            contentDescription = sangathan.nameHi,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .border(1.2.dp, RegBorderGold, CircleShape)
+                                .background(Color(0xFFFFF8E8))
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isHi) sangathan.nameHi else sangathan.nameEn,
@@ -493,9 +599,10 @@ private fun SamitiStep3Sangathan(
                                     color = RegBrownInk
                                 )
                             )
-                            if (sangathan.description.isNotBlank()) {
+                            val sub = sangathan.code.ifBlank { sangathan.description }
+                            if (sub.isNotBlank()) {
                                 Text(
-                                    text = sangathan.description,
+                                    text = sub,
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontSize = 11.5.sp,
@@ -518,12 +625,15 @@ private fun SamitiStep4Personal(
     onFullNameChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onGenderSelect: (com.example.data.GenderOption) -> Unit,
-    onDobSelected: (String) -> Unit,
-    onPasswordChange: (String) -> Unit
+    onDobSelected: (String) -> Unit
 ) {
     RegStepTitle(
         title = if (isHi) "व्यक्तिगत विवरण" else "Personal Details",
-        subtitle = if (isHi) "अपना नाम, VIP यूज़रनेम और लॉगिन पासवर्ड सेट करें" else "Set your name, VIP username, and login password"
+        subtitle = if (isHi) {
+            "पूरा नाम, VIP यूज़रनेम, लिंग और जन्म तिथि चुनें (पासवर्ड पंजीकरण रसीद पर स्वतः प्राप्त होगा)"
+        } else {
+            "Enter Full Name, VIP Username, Gender & DOB (password is generated on final receipt)"
+        }
     )
 
     RegTextField(
@@ -554,14 +664,30 @@ private fun SamitiStep4Personal(
         onDobSelected = onDobSelected
     )
 
-    RegTextField(
-        value = state.password,
-        onValueChange = onPasswordChange,
-        label = if (isHi) "पासवर्ड (Password) *" else "Password *",
-        placeholder = if (isHi) "कम से कम 6 अक्षर" else "Min 6 characters",
-        isPassword = true,
-        testTag = "samiti_password_input"
-    )
+    if (state.dob.isNotBlank()) {
+        val age = remember(state.dob) { RegistrationRepository.calculateAgeFromDob(state.dob) }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFFFFF8E6),
+            border = BorderStroke(1.dp, RegBorderGold),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = if (isHi) {
+                    "✓ आयु: $age वर्ष • इस आयु के अनुसार सदस्यता योजनाएँ चरण 9 में दिखाई जाएँगी।"
+                } else {
+                    "✓ Age: $age yrs • Eligible subscription plans will load in Step 9."
+                },
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp,
+                    color = RegBrownInk
+                ),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -572,14 +698,14 @@ private fun SamitiStep5EmailMobile(
     onSendOtp: () -> Unit,
     onOtpChange: (String) -> Unit,
     onVerifyOtp: () -> Unit,
-    onCountryCodeChange: (String) -> Unit,
+    onOpenCountryDialPicker: () -> Unit,
     onMobileChange: (String) -> Unit,
     onWhatsappSameToggle: (Boolean) -> Unit,
     onWhatsappChange: (String) -> Unit
 ) {
     RegStepTitle(
         title = if (isHi) "ईमेल OTP और मोबाइल" else "Email OTP & Mobile",
-        subtitle = if (isHi) "ईमेल पर OTP भेजकर सत्यापित करें व मोबाइल नंबर दर्ज करें" else "Verify your email via OTP and enter mobile number"
+        subtitle = if (isHi) "ईमेल पर 6 अंकों का OTP सत्यापित करें और मोबाइल नंबर दर्ज करें" else "Verify email with 6-digit OTP and enter mobile number"
     )
 
     RegTextField(
@@ -630,8 +756,8 @@ private fun SamitiStep5EmailMobile(
                     RegTextField(
                         value = state.otpCode,
                         onValueChange = onOtpChange,
-                        label = if (isHi) "OTP कोड *" else "OTP Code *",
-                        placeholder = "6-digit OTP",
+                        label = if (isHi) "6 अंकों का OTP *" else "6-Digit OTP *",
+                        placeholder = "123456",
                         keyboardType = KeyboardType.Number,
                         testTag = "samiti_otp_input"
                     )
@@ -664,16 +790,32 @@ private fun SamitiStep5EmailMobile(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.width(88.dp)) {
-            RegTextField(
-                value = state.countryCode,
-                onValueChange = onCountryCodeChange,
-                label = if (isHi) "कोड" else "Code",
-                keyboardType = KeyboardType.Phone,
-                testTag = "samiti_country_code_input"
-            )
+        Surface(
+            onClick = onOpenCountryDialPicker,
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White,
+            border = BorderStroke(1.2.dp, RegBorderGold),
+            modifier = Modifier
+                .width(96.dp)
+                .defaultMinSize(minHeight = 56.dp)
+                .testTag("samiti_country_code_picker")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (isHi) "देश कोड" else "Code",
+                    style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = RegMutedInk)
+                )
+                Text(
+                    text = state.countryCode.ifBlank { "+91" },
+                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RegBrownInk)
+                )
+            }
         }
         Box(modifier = Modifier.weight(1f)) {
             RegTextField(
@@ -723,8 +865,6 @@ private fun SamitiStep6AddressAadhaar(
     onOpenDistrictPicker: () -> Unit,
     onOpenTehsilPicker: () -> Unit,
     onOpenCountryPicker: () -> Unit,
-    onDistrictManualChange: (String) -> Unit,
-    onTehsilManualChange: (String) -> Unit,
     onAddressChange: (String) -> Unit,
     onAadhaarChange: (String) -> Unit,
     onAadhaarFront: (com.example.data.WebpUploadAsset) -> Unit,
@@ -733,45 +873,45 @@ private fun SamitiStep6AddressAadhaar(
     RegStepTitle(
         title = if (isHi) "पता एवं आधार सत्यापन" else "Address & Aadhaar KYC",
         subtitle = if (isHi) {
-            "शहर, तहसील, पता तथा 12 अंकों का आधार कार्ड अपलोड करें (WebP ≤20 KB)"
+            "कृपया नीचे खोज (Search) के माध्यम से डेटाबेस से शहर/ज़िला, राज्य, तहसील व देश चुनें"
         } else {
-            "Select City, Tehsil, Address and upload 12-digit Aadhaar Front & Back (WebP ≤20 KB)"
+            "Select your City/District, State, Tehsil & Country via live database search"
         }
     )
 
-    // District / City selector + manual input support
     LocationFieldTrigger(
-        label = if (isHi) "शहर / जिला (City / District) *" else "City / District *",
+        label = if (isHi) "शहर / ज़िला (City / District) *" else "City / District *",
         value = state.districtName,
-        placeholder = if (isHi) "खोजने के लिए टैप करें" else "Tap to search city/district",
+        placeholder = if (isHi) "डेटाबेस से शहर / ज़िला खोजें" else "Tap to search City / District",
         onClick = onOpenDistrictPicker,
         testTag = "samiti_district_picker"
     )
-    RegTextField(
-        value = state.districtName,
-        onValueChange = onDistrictManualChange,
-        label = if (isHi) "या शहर/जिला सीधे लिखें" else "Or type City/District manually",
-        testTag = "samiti_district_manual"
+
+    // State is auto-synced from City/District selection
+    LocationReadOnlyChip(
+        label = if (isHi) "राज्य (State — स्वतः चयनित)" else "State (Auto-filled)",
+        value = state.stateName.ifBlank { if (isHi) "शहर चुनने पर स्वतः भरेगा" else "Auto-fills when City is selected" },
+        isFilled = state.stateName.isNotBlank()
     )
 
     LocationFieldTrigger(
-        label = if (isHi) "तहसील (Tehsil)" else "Tehsil",
-        value = state.tehsilName,
-        placeholder = if (isHi) "खोजने के लिए टैप करें" else "Tap to search tehsil",
+        label = if (isHi) "तहसील (Tehsil) *" else "Tehsil *",
+        value = if (!state.districtTehsilsAvailable && state.selectedDistrictId.isNotBlank() && state.tehsilName.isBlank()) {
+            if (isHi) "इस ज़िले हेतु तहसील उपलब्ध नहीं (वैकल्पिक)" else "No tehsils listed for district (Optional)"
+        } else state.tehsilName,
+        placeholder = if (state.selectedDistrictId.isBlank()) {
+            if (isHi) "पहले शहर / ज़िला चुनें" else "Select City / District first"
+        } else {
+            if (isHi) "तहसील खोजें और चुनें" else "Tap to search Tehsil"
+        },
         onClick = onOpenTehsilPicker,
         testTag = "samiti_tehsil_picker"
-    )
-    RegTextField(
-        value = state.tehsilName,
-        onValueChange = onTehsilManualChange,
-        label = if (isHi) "या तहसील लिखें (वैकल्पिक)" else "Or type Tehsil (optional)",
-        testTag = "samiti_tehsil_manual"
     )
 
     LocationFieldTrigger(
         label = if (isHi) "देश (Country) *" else "Country *",
         value = state.countryName,
-        placeholder = "India (भारत)",
+        placeholder = if (isHi) "डेटाबेस से देश खोजें" else "Tap to search Country",
         onClick = onOpenCountryPicker,
         testTag = "samiti_country_picker"
     )
@@ -823,6 +963,50 @@ private fun SamitiStep6AddressAadhaar(
 }
 
 @Composable
+private fun LocationReadOnlyChip(
+    label: String,
+    value: String,
+    isFilled: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isFilled) Color(0xFFFFF8E6) else Color(0xFFFDFBF4),
+        border = BorderStroke(1.dp, RegBorderGold),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = RegMutedInk)
+                )
+                Text(
+                    text = value,
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = if (isFilled) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 13.sp,
+                        color = if (isFilled) RegBrownInk else RegMutedInk.copy(alpha = 0.65f)
+                    )
+                )
+            }
+            Icon(
+                imageVector = if (isFilled) Icons.Rounded.CheckCircle else Icons.Rounded.Public,
+                contentDescription = null,
+                tint = if (isFilled) RegSuccessGreen else RegMutedInk.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun LocationFieldTrigger(
     label: String,
     value: String,
@@ -865,6 +1049,180 @@ private fun LocationFieldTrigger(
             Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = RegVermilion)
         }
     }
+}
+
+@Composable
+private fun SamitiTabbedLocationModal(
+    activeTab: ActiveLocationTab,
+    state: SamitiRegistrationUiState,
+    isHindi: Boolean,
+    onSwitchTab: (ActiveLocationTab) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelectItem: (LocationOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RegCardCream,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Rounded.LocationOn, contentDescription = null, tint = RegVermilion)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isHindi) "स्थान चुनें (Live DB)" else "Select Location (Live DB)",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.5.sp,
+                            color = RegBrownInk
+                        )
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close", tint = RegMutedInk)
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 3 Tabs matching samiti_user.php modal: City/District | Tehsil | Country
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val tabs = listOf(
+                        ActiveLocationTab.DISTRICT to (if (isHindi) "शहर/ज़िला" else "City"),
+                        ActiveLocationTab.TEHSIL to (if (isHindi) "तहसील" else "Tehsil"),
+                        ActiveLocationTab.COUNTRY to (if (isHindi) "देश" else "Country")
+                    )
+                    tabs.forEach { (tab, label) ->
+                        val isSel = activeTab == tab
+                        Surface(
+                            onClick = { onSwitchTab(tab) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSel) RegVermilion else Color.White,
+                            border = BorderStroke(1.dp, if (isSel) RegVermilion else RegBorderGold),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("loc_tab_${tab.name.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                Text(
+                                    text = label,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = if (isSel) Color.White else RegBrownInk
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val hint = when (activeTab) {
+                    ActiveLocationTab.DISTRICT -> if (isHindi) "कम से कम 2 अक्षर लिखें (जैसे: Jaipur, Varanasi)" else "Type min 2 chars (e.g. Jaipur, Varanasi)"
+                    ActiveLocationTab.TEHSIL -> if (isHindi) "तहसील खोजें..." else "Search Tehsil..."
+                    ActiveLocationTab.COUNTRY -> if (isHindi) "देश का नाम खोजें..." else "Search Country..."
+                }
+
+                OutlinedTextField(
+                    value = state.locationQuery,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text(hint, fontSize = 12.sp) },
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = RegOrange)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RegOrange,
+                        unfocusedBorderColor = RegBorderGold,
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("location_search_input")
+                )
+
+                if (state.isSearchingLocation) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = RegOrange)
+                    }
+                } else if (activeTab == ActiveLocationTab.TEHSIL && state.selectedDistrictId.isBlank()) {
+                    Text(
+                        text = if (isHindi) "तहसील देखने के लिए कृपया पहले शहर / ज़िला चुनें।" else "Please select a City / District first.",
+                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.5.sp, color = RegMutedInk)
+                    )
+                } else if (activeTab == ActiveLocationTab.DISTRICT && state.locationQuery.trim().length < 2) {
+                    Text(
+                        text = if (isHindi) "शहर / ज़िला खोजने के लिए कम से कम 2 अक्षर लिखें।" else "Type at least 2 letters to search cities from database.",
+                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.5.sp, color = RegMutedInk)
+                    )
+                } else if (state.locationResults.isEmpty()) {
+                    Text(
+                        text = if (isHindi) "डेटाबेस में कोई मिलान नहीं मिला।" else "No matching records found in database.",
+                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.5.sp, color = RegMutedInk)
+                    )
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.locationResults) { item ->
+                            Surface(
+                                onClick = { onSelectItem(item) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, RegBorderGold),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text(
+                                        text = item.name,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp,
+                                            color = RegBrownInk
+                                        )
+                                    )
+                                    if (item.subLabel.isNotBlank()) {
+                                        Text(
+                                            text = item.subLabel,
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontSize = 11.5.sp,
+                                                color = RegMutedInk
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isHindi) "बंद करें" else "Close", color = RegVermilion)
+            }
+        }
+    )
 }
 
 @Composable
@@ -938,72 +1296,78 @@ private fun SamitiStep9PlanAndPayment(
     RegStepTitle(
         title = if (isHi) "सदस्यता योजना एवं शुल्क भुगतान" else "Membership Plan & Payment",
         subtitle = if (isHi) {
-            "आयु ($age वर्ष) के अनुसार योजना चुनें, QR स्कैन करें व UTR दर्ज करें।"
+            "आयु ($age वर्ष) के अनुसार वास्तविक योजना चुनें, QR स्कैन करें व UTR दर्ज करें।"
         } else {
-            "Age ($age yrs) plans shown below. Scan QR to pay & enter UTR."
+            "Live plans filtered for age ($age yrs). Scan QR to pay & enter UTR."
         }
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.availablePlans.forEach { plan ->
-            val selected = state.selectedPlanCode == plan.code
-            Surface(
-                onClick = { onSelectPlan(plan.code) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (selected) Color(0xFFFFF4E0) else Color.White,
-                border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) RegVermilion else RegBorderGold),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("plan_${plan.code}")
-            ) {
-                Row(
+    if (state.isLoadingPlans) {
+        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = RegOrange)
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.availablePlans.forEach { plan ->
+                val selected = state.selectedPlanCode == plan.code
+                Surface(
+                    onClick = { onSelectPlan(plan.code) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) Color(0xFFFFF4E0) else Color.White,
+                    border = BorderStroke(if (selected) 2.dp else 1.2.dp, if (selected) RegVermilion else RegBorderGold),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .testTag("plan_${plan.code}")
                 ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onSelectPlan(plan.code) },
-                        colors = RadioButtonDefaults.colors(selectedColor = RegVermilion)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        val badge = if (isHi) plan.badgeHi else plan.badgeEn
-                        if (badge.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onSelectPlan(plan.code) },
+                            colors = RadioButtonDefaults.colors(selectedColor = RegVermilion)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            val badge = if (isHi) plan.badgeHi else plan.badgeEn
+                            if (badge.isNotBlank()) {
+                                Text(
+                                    text = badge,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = RegVermilion
+                                    )
+                                )
+                            }
                             Text(
-                                text = badge,
+                                text = if (isHi) plan.titleHi else plan.titleEn,
                                 style = TextStyle(
                                     fontFamily = PoppinsFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    color = RegVermilion
+                                    fontSize = 13.5.sp,
+                                    color = RegBrownInk
                                 )
                             )
+                            Text(
+                                text = if (isHi) plan.subtitleHi else plan.subtitleEn,
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = RegMutedInk)
+                            )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (isHi) plan.titleHi else plan.titleEn,
+                            text = "₹${plan.amountInr}",
                             style = TextStyle(
                                 fontFamily = PoppinsFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
-                                color = RegBrownInk
+                                fontWeight = FontWeight.Black,
+                                fontSize = 17.sp,
+                                color = RegVermilion
                             )
                         )
-                        Text(
-                            text = if (isHi) plan.subtitleHi else plan.subtitleEn,
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = RegMutedInk)
-                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "₹${plan.amountInr}",
-                        style = TextStyle(
-                            fontFamily = PoppinsFontFamily,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 17.sp,
-                            color = RegVermilion
-                        )
-                    )
                 }
             }
         }

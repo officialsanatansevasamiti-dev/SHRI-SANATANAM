@@ -128,6 +128,10 @@ class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJa
 }
 
 object SanatanamNetworkClient {
+    private const val KEY_IS_LOGGED_IN = "is_logged_in_forever"
+    private const val KEY_AUTH_ID = "persisted_auth_identifier"
+    private const val KEY_AUTH_PASS = "persisted_auth_password"
+
     @Volatile
     private var prefsInstance: SharedPreferences? = null
 
@@ -152,6 +156,60 @@ object SanatanamNetworkClient {
                 .getSharedPreferences("shri_sanatanam_prefs", Context.MODE_PRIVATE)
                 .also { prefsInstance = it }
         }
+    }
+
+    fun isLoggedIn(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.getBoolean(KEY_IS_LOGGED_IN, false)) return true
+        val cached = loadCachedProfile(context)
+        return cached != null && (cached.isServerSynced || cached.identity.isNotBlank())
+    }
+
+    fun setLoggedIn(context: Context, identifier: String = "", password: String = "") {
+        prefs(context).edit().apply {
+            putBoolean(KEY_IS_LOGGED_IN, true)
+            if (identifier.isNotBlank()) {
+                putString(KEY_AUTH_ID, identifier.trim())
+            }
+            if (password.isNotEmpty()) {
+                putString(KEY_AUTH_PASS, password)
+            }
+            apply()
+        }
+    }
+
+    fun silentReauthenticateBlocking(context: Context): Boolean {
+        val p = prefs(context)
+        val savedId = p.getString(KEY_AUTH_ID, null).orEmpty().trim()
+        val savedPass = p.getString(KEY_AUTH_PASS, null).orEmpty()
+        if (savedId.isBlank() || savedPass.isEmpty()) return false
+
+        val payload = JSONObject().apply {
+            put("identifier", savedId)
+            put("password", savedPass)
+            put("remember", true)
+        }
+        val req = Request.Builder()
+            .url(PortalUrls.LOGIN_AJAX)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+
+        return runCatching {
+            okHttpClient(context).newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty().trim()
+                val start = raw.indexOf('{')
+                val end = raw.lastIndexOf('}')
+                if (start < 0 || end <= start) return@use false
+                val obj = JSONObject(raw.substring(start, end + 1))
+                obj.optBoolean("ok", false) ||
+                    obj.optBoolean("success", false) ||
+                    obj.optString("status").equals("ok", ignoreCase = true) ||
+                    obj.optString("status").equals("success", ignoreCase = true)
+            }
+        }.getOrDefault(false)
     }
 
     fun cookieJar(context: Context): PersistentCookieJar {
@@ -370,6 +428,9 @@ object SanatanamNetworkClient {
         cachedProfile = null
         cachedWallet = null
         prefs(context).edit()
+            .putBoolean(KEY_IS_LOGGED_IN, false)
+            .remove(KEY_AUTH_ID)
+            .remove(KEY_AUTH_PASS)
             .remove("cached_profile_json")
             .remove("cached_wallet_json")
             .apply()
@@ -441,6 +502,7 @@ class SanatanamRepository(private val context: Context) {
 
                     val seed = if (ok) {
                         prefs.edit().putString("last_identifier", cleanId).apply()
+                        SanatanamNetworkClient.setLoggedIn(context, cleanId, password)
                         val userObj = parsed.optJSONObject("user")
                             ?: parsed.optJSONObject("data")
                             ?: parsed
@@ -544,16 +606,16 @@ class SanatanamRepository(private val context: Context) {
             runCatching {
                 coroutineScope {
                     val dashboardDeferred = async {
-                        val request = Request.Builder()
-                            .url(PortalUrls.DASHBOARD)
-                            .get()
-                            .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
-                            .build()
-                        runCatching {
-                            client.newCall(request).execute().use { response ->
+                        fun executeDashboardRequest(): DashboardProfile? {
+                            val request = Request.Builder()
+                                .url(PortalUrls.DASHBOARD)
+                                .get()
+                                .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
+                                .build()
+                            return client.newCall(request).execute().use { response ->
                                 val finalPath = response.request.url.encodedPath
                                 if (finalPath.contains("login.php", ignoreCase = true)) {
-                                    return@use baseSeed
+                                    return@use null
                                 }
                                 val rawBody = response.body?.string().orEmpty().trim()
                                 val json = parseJsonSafe(rawBody)
@@ -568,8 +630,20 @@ class SanatanamRepository(private val context: Context) {
                                     rawBody.isNotBlank() && !isLoginHtmlPage(rawBody) -> {
                                         parseProfileFromHtml(rawBody, baseSeed).copy(isServerSynced = true)
                                     }
+                                    isLoginHtmlPage(rawBody) -> null
                                     else -> baseSeed
                                 }
+                            }
+                        }
+
+                        runCatching {
+                            val firstTry = executeDashboardRequest()
+                            if (firstTry != null) {
+                                firstTry
+                            } else if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                                executeDashboardRequest() ?: baseSeed
+                            } else {
+                                baseSeed
                             }
                         }.getOrDefault(baseSeed)
                     }

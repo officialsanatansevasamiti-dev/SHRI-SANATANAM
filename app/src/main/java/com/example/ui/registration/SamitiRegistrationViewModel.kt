@@ -8,6 +8,7 @@ import com.example.data.GenderOption
 import com.example.data.LocationOption
 import com.example.data.MembershipPlan
 import com.example.data.PortalUrls
+import com.example.data.ReferralValidationResult
 import com.example.data.RegistrationDefaults
 import com.example.data.RegistrationReceiptData
 import com.example.data.RegistrationRepository
@@ -32,19 +33,20 @@ data class SamitiRegistrationUiState(
     val isCheckingReferral: Boolean = false,
     val referralVerified: Boolean = false,
     val referralSkipped: Boolean = false,
+    val referrer: ReferralValidationResult? = null,
     val referrerName: String = "",
     val referralStatusMessage: String = "",
     // Step 3: Sangathan
     val sangathans: List<SangathanOption> = RegistrationDefaults.fallbackSangathans,
     val isLoadingSangathans: Boolean = false,
     val selectedSangathanId: String = RegistrationDefaults.fallbackSangathans.first().id,
-    // Step 4: Personal Details
+    val selectedSangathanCode: String = RegistrationDefaults.fallbackSangathans.first().code,
+    // Step 4: Personal Details (server generates password for Samiti registration)
     val fullName: String = "",
     val username: String = "",
     val usernameAvailability: UsernameAvailability = UsernameAvailability.IDLE,
     val selectedGender: GenderOption? = null,
     val dob: String = "",
-    val password: String = "",
     // Step 5: Email OTP & Mobile
     val email: String = "",
     val otpCode: String = "",
@@ -58,13 +60,16 @@ data class SamitiRegistrationUiState(
     val mobile: String = "",
     val whatsappSameAsMobile: Boolean = true,
     val whatsapp: String = "",
-    // Step 6: Address & Aadhaar
+    // Step 6: Search-Only Location & Aadhaar KYC
+    val selectedCountryId: String = "101",
+    val countryName: String = "India",
+    val selectedStateId: String = "",
+    val stateName: String = "",
     val selectedDistrictId: String = "",
     val districtName: String = "",
     val selectedTehsilId: String = "",
     val tehsilName: String = "",
-    val selectedCountryId: String = "IN",
-    val countryName: String = "India (भारत)",
+    val districtTehsilsAvailable: Boolean = true,
     val address: String = "",
     val aadhaarNumber: String = "",
     val aadhaarFront: WebpUploadAsset? = null,
@@ -77,7 +82,9 @@ data class SamitiRegistrationUiState(
     val profilePhoto: WebpUploadAsset? = null,
     val coverPhoto: WebpUploadAsset? = null,
     val bio: String = "",
-    // Step 9: Membership Plan & Payment
+    // Step 9: Real DB Subscription Plans & Payment
+    val allLoadedPlans: List<MembershipPlan> = emptyList(),
+    val isLoadingPlans: Boolean = false,
     val availablePlans: List<MembershipPlan> = RegistrationDefaults.plansForAge(25),
     val selectedPlanCode: String = RegistrationDefaults.plansForAge(25).first().code,
     val bankingName: String = "SHRI SANATANAM SEVA SAMITI",
@@ -96,7 +103,10 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     private var locationSearchJob: Job? = null
 
     init {
+        loadPlans()
         loadSangathans()
+        loadDefaultCountry()
+        verifyReferralSilent("SNMP-000001")
     }
 
     fun setInitialLanguage(language: AppLanguage) {
@@ -107,9 +117,37 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         _uiState.update { it.copy(language = language, errorBanner = null) }
     }
 
+    fun selectLanguageAndAdvance(language: AppLanguage) {
+        _uiState.update { it.copy(language = language, currentStep = 2, errorBanner = null) }
+    }
+
     fun toggleLanguage() {
         _uiState.update {
             it.copy(language = if (it.language == AppLanguage.HI) AppLanguage.EN else AppLanguage.HI)
+        }
+    }
+
+    private fun loadPlans() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingPlans = true) }
+            val realPlans = repository.fetchSamitiPlans(PortalUrls.SAMITI_REGISTER)
+            _uiState.update { state ->
+                if (realPlans.isEmpty()) {
+                    state.copy(isLoadingPlans = false)
+                } else {
+                    val age = if (state.dob.isNotBlank()) {
+                        RegistrationRepository.calculateAgeFromDob(state.dob)
+                    } else 25
+                    val filtered = RegistrationRepository.filterSamitiPlansByAge(realPlans, age)
+                    val stillValid = filtered.any { it.code == state.selectedPlanCode }
+                    state.copy(
+                        allLoadedPlans = realPlans,
+                        isLoadingPlans = false,
+                        availablePlans = filtered,
+                        selectedPlanCode = if (stillValid) state.selectedPlanCode else filtered.first().code
+                    )
+                }
+            }
         }
     }
 
@@ -118,12 +156,55 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
             _uiState.update { it.copy(isLoadingSangathans = true) }
             val list = repository.fetchSangathans(PortalUrls.SAMITI_REGISTER)
             _uiState.update { state ->
-                val currentValid = list.any { it.id == state.selectedSangathanId }
+                val current = list.firstOrNull { it.id == state.selectedSangathanId } ?: list.firstOrNull()
                 state.copy(
                     sangathans = list,
                     isLoadingSangathans = false,
-                    selectedSangathanId = if (currentValid) state.selectedSangathanId else list.firstOrNull()?.id.orEmpty()
+                    selectedSangathanId = current?.id.orEmpty(),
+                    selectedSangathanCode = current?.code.orEmpty()
                 )
+            }
+        }
+    }
+
+    private fun loadDefaultCountry() {
+        viewModelScope.launch {
+            val countries = repository.searchCountries("India")
+            val india = countries.firstOrNull {
+                it.name.contains("India", ignoreCase = true) ||
+                    it.phoneCode.trimStart('+') == "91"
+            } ?: countries.firstOrNull()
+            if (india != null) {
+                _uiState.update { state ->
+                    if (state.districtName.isBlank()) {
+                        val dial = india.phoneCode.trim().let {
+                            if (it.isBlank()) state.countryCode else "+${it.trimStart('+')}"
+                        }
+                        state.copy(
+                            selectedCountryId = india.id,
+                            countryName = india.name,
+                            countryCode = dial
+                        )
+                    } else state
+                }
+            }
+        }
+    }
+
+    private fun verifyReferralSilent(code: String) {
+        viewModelScope.launch {
+            val res = repository.verifyReferral(PortalUrls.SAMITI_REGISTER, code)
+            if (res.valid) {
+                _uiState.update { st ->
+                    if (st.referralCode.equals(code, ignoreCase = true)) {
+                        st.copy(
+                            referralVerified = true,
+                            referrer = res,
+                            referrerName = res.referrerName,
+                            referralStatusMessage = res.message
+                        )
+                    } else st
+                }
             }
         }
     }
@@ -134,6 +215,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                 referralCode = code.uppercase(),
                 referralVerified = false,
                 referralSkipped = false,
+                referrer = null,
                 referrerName = "",
                 referralStatusMessage = "",
                 errorBanner = null
@@ -158,6 +240,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                     isCheckingReferral = false,
                     referralVerified = res.valid,
                     referralSkipped = false,
+                    referrer = if (res.valid) res else null,
                     referrerName = res.referrerName,
                     referralStatusMessage = res.message,
                     errorBanner = if (res.valid) null else res.message
@@ -171,6 +254,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
             it.copy(
                 referralSkipped = true,
                 referralVerified = false,
+                referrer = null,
                 referralStatusMessage = "",
                 errorBanner = null,
                 currentStep = 3
@@ -179,7 +263,14 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun selectSangathan(id: String) {
-        _uiState.update { it.copy(selectedSangathanId = id, errorBanner = null) }
+        _uiState.update { st ->
+            val picked = st.sangathans.firstOrNull { it.id == id }
+            st.copy(
+                selectedSangathanId = id,
+                selectedSangathanCode = picked?.code.orEmpty(),
+                errorBanner = null
+            )
+        }
     }
 
     fun onFullNameChange(name: String) {
@@ -204,7 +295,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         }
         _uiState.update { it.copy(usernameAvailability = UsernameAvailability.CHECKING) }
         usernameCheckJob = viewModelScope.launch {
-            delay(420)
+            delay(380)
             val (status, _) = repository.checkUsername(PortalUrls.SAMITI_REGISTER, filtered)
             if (_uiState.value.username == filtered) {
                 _uiState.update { it.copy(usernameAvailability = status) }
@@ -218,19 +309,20 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
 
     fun onDobSelected(dob: String) {
         val age = RegistrationRepository.calculateAgeFromDob(dob)
-        val plans = RegistrationDefaults.plansForAge(age)
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val plans = if (state.allLoadedPlans.isNotEmpty()) {
+                RegistrationRepository.filterSamitiPlansByAge(state.allLoadedPlans, age)
+            } else {
+                RegistrationDefaults.plansForAge(age)
+            }
+            val stillValid = plans.any { it.code == state.selectedPlanCode }
+            state.copy(
                 dob = dob,
                 availablePlans = plans,
-                selectedPlanCode = plans.first().code,
+                selectedPlanCode = if (stillValid) state.selectedPlanCode else plans.first().code,
                 errorBanner = null
             )
         }
-    }
-
-    fun onPasswordChange(pw: String) {
-        _uiState.update { it.copy(password = pw, errorBanner = null) }
     }
 
     fun onEmailChange(email: String) {
@@ -247,7 +339,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun onOtpChange(otp: String) {
-        _uiState.update { it.copy(otpCode = otp.filter { ch -> ch.isDigit() }.take(8), errorBanner = null) }
+        _uiState.update { it.copy(otpCode = otp.filter { ch -> ch.isDigit() }.take(6), errorBanner = null) }
     }
 
     fun sendEmailOtp() {
@@ -278,7 +370,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         val isHi = st.language == AppLanguage.HI
         if (st.otpCode.trim().length < 4) {
             _uiState.update {
-                it.copy(errorBanner = if (isHi) "कृपया ईमेल पर प्राप्त OTP दर्ज करें।" else "Please enter the OTP received on email.")
+                it.copy(errorBanner = if (isHi) "कृपया ईमेल पर प्राप्त 6 अंकों का OTP दर्ज करें।" else "Please enter the 6-digit OTP received on email.")
             }
             return
         }
@@ -301,7 +393,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun onMobileChange(mobile: String) {
-        val digits = mobile.filter { it.isDigit() || it == '+' }.take(15)
+        val digits = mobile.filter { it.isDigit() }.take(15)
         _uiState.update {
             it.copy(
                 mobile = digits,
@@ -322,27 +414,43 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     }
 
     fun onWhatsappChange(whatsapp: String) {
-        val digits = whatsapp.filter { it.isDigit() || it == '+' }.take(15)
+        val digits = whatsapp.filter { it.isDigit() }.take(15)
         _uiState.update { it.copy(whatsapp = digits, errorBanner = null) }
     }
 
     fun searchCities(query: String) {
-        _uiState.update { it.copy(locationQuery = query, isSearchingLocation = true) }
+        val trimmed = query.trim()
         locationSearchJob?.cancel()
+        if (trimmed.length < 2) {
+            _uiState.update { it.copy(locationQuery = query, locationResults = emptyList(), isSearchingLocation = false) }
+            return
+        }
+        _uiState.update { it.copy(locationQuery = query, isSearchingLocation = true) }
         locationSearchJob = viewModelScope.launch {
-            delay(250)
-            val res = repository.searchCities(query)
+            delay(220)
+            val res = repository.searchCities(trimmed)
             _uiState.update { it.copy(locationResults = res, isSearchingLocation = false) }
         }
     }
 
     fun searchTehsils(query: String) {
-        _uiState.update { it.copy(locationQuery = query, isSearchingLocation = true) }
+        val districtId = _uiState.value.selectedDistrictId
         locationSearchJob?.cancel()
+        if (districtId.isBlank()) {
+            _uiState.update { it.copy(locationQuery = query, locationResults = emptyList(), isSearchingLocation = false) }
+            return
+        }
+        _uiState.update { it.copy(locationQuery = query, isSearchingLocation = true) }
         locationSearchJob = viewModelScope.launch {
-            delay(250)
-            val res = repository.searchTehsils(_uiState.value.selectedDistrictId, query)
-            _uiState.update { it.copy(locationResults = res, isSearchingLocation = false) }
+            delay(180)
+            val res = repository.searchTehsils(districtId, query)
+            _uiState.update { st ->
+                st.copy(
+                    locationResults = res,
+                    isSearchingLocation = false,
+                    districtTehsilsAvailable = if (query.isBlank()) res.isNotEmpty() else st.districtTehsilsAvailable
+                )
+            }
         }
     }
 
@@ -350,38 +458,55 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         _uiState.update { it.copy(locationQuery = query, isSearchingLocation = true) }
         locationSearchJob?.cancel()
         locationSearchJob = viewModelScope.launch {
-            delay(200)
+            delay(180)
             val res = repository.searchCountries(query)
             _uiState.update { it.copy(locationResults = res, isSearchingLocation = false) }
         }
     }
 
     fun selectDistrict(option: LocationOption) {
-        _uiState.update {
-            it.copy(
+        _uiState.update { st ->
+            st.copy(
                 selectedDistrictId = option.id,
                 districtName = option.name,
+                selectedStateId = option.stateId,
+                stateName = option.stateName,
+                selectedCountryId = option.countryId.ifBlank { st.selectedCountryId },
+                countryName = option.countryName.ifBlank { st.countryName },
                 selectedTehsilId = "",
                 tehsilName = "",
+                districtTehsilsAvailable = true,
+                locationQuery = "",
+                errorBanner = null
+            )
+        }
+        // Automatically load real tehsils from DB for this district
+        searchTehsils("")
+    }
+
+    fun selectTehsil(option: LocationOption) {
+        _uiState.update {
+            it.copy(
+                selectedTehsilId = option.id,
+                tehsilName = option.name,
+                districtTehsilsAvailable = true,
                 errorBanner = null
             )
         }
     }
 
-    fun onDistrictManualChange(name: String) {
-        _uiState.update { it.copy(districtName = name, selectedDistrictId = "", errorBanner = null) }
-    }
-
-    fun selectTehsil(option: LocationOption) {
-        _uiState.update { it.copy(selectedTehsilId = option.id, tehsilName = option.name, errorBanner = null) }
-    }
-
-    fun onTehsilManualChange(name: String) {
-        _uiState.update { it.copy(tehsilName = name, selectedTehsilId = "", errorBanner = null) }
-    }
-
     fun selectCountry(option: LocationOption) {
-        _uiState.update { it.copy(selectedCountryId = option.id, countryName = option.name, errorBanner = null) }
+        _uiState.update { st ->
+            val dial = option.phoneCode.trim().let {
+                if (it.isBlank()) st.countryCode else "+${it.trimStart('+')}"
+            }
+            st.copy(
+                selectedCountryId = option.id,
+                countryName = option.name,
+                countryCode = dial,
+                errorBanner = null
+            )
+        }
     }
 
     fun onAddressChange(addr: String) {
@@ -447,6 +572,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                                 it.copy(
                                     isCheckingReferral = false,
                                     referralVerified = true,
+                                    referrer = res,
                                     referrerName = res.referrerName,
                                     referralStatusMessage = res.message,
                                     currentStep = 3
@@ -456,6 +582,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                             _uiState.update {
                                 it.copy(
                                     isCheckingReferral = false,
+                                    referrer = null,
                                     errorBanner = res.message
                                 )
                             }
@@ -533,6 +660,9 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         if (!RegistrationRepository.isValidUsernameFormat(st.username)) {
             return if (isHi) "मान्य यूज़रनेम दर्ज करें (कम से कम 3 अक्षर: a-z, 0-9, _)।" else "Enter a valid username (min 3 chars: a-z, 0-9, _)."
         }
+        if (st.usernameAvailability == UsernameAvailability.CHECKING) {
+            return if (isHi) "यूज़रनेम उपलब्धता जाँची जा रही है, कृपया 1 सेकंड प्रतीक्षा करें।" else "Checking username availability, please wait."
+        }
         if (st.usernameAvailability == UsernameAvailability.TAKEN) {
             return if (isHi) "यह यूज़रनेम पहले से उपयोग में है। कृपया दूसरा चुनें।" else "This username is already taken. Please choose another."
         }
@@ -541,9 +671,6 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         }
         if (st.dob.isBlank()) {
             return if (isHi) "कृपया जन्म तिथि चुनें।" else "Please select your date of birth."
-        }
-        if (st.password.length < 6) {
-            return if (isHi) "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।" else "Password must be at least 6 characters."
         }
         return null
     }
@@ -562,8 +689,26 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     }
 
     private fun validateAddressAadhaarStep(st: SamitiRegistrationUiState, isHi: Boolean): String? {
-        if (st.districtName.trim().isEmpty()) {
-            return if (isHi) "कृपया शहर / जिला चुनें या लिखें।" else "Please select or enter city/district."
+        if (st.selectedDistrictId.isBlank() || st.districtName.isBlank()) {
+            return if (isHi) {
+                "कृपया डेटाबेस खोज (Search) से अपना शहर / ज़िला चुनें।"
+            } else {
+                "Please select your City / District from database search."
+            }
+        }
+        if (st.districtTehsilsAvailable && st.selectedTehsilId.isBlank()) {
+            return if (isHi) {
+                "कृपया डेटाबेस खोज (Search) से अपनी तहसील चुनें।"
+            } else {
+                "Please select your Tehsil from database search."
+            }
+        }
+        if (st.selectedCountryId.isBlank() || st.countryName.isBlank()) {
+            return if (isHi) {
+                "कृपया डेटाबेस खोज (Search) से अपना देश चुनें।"
+            } else {
+                "Please select your Country from database search."
+            }
         }
         if (st.address.trim().length < 4) {
             return if (isHi) "कृपया पूरा पता दर्ज करें।" else "Please enter your full address."
@@ -580,7 +725,14 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
     private fun submitFinalRegistration(onRegistrationSuccess: (RegistrationReceiptData) -> Unit) {
         val st = _uiState.value
         val isHi = st.language == AppLanguage.HI
-        val plan = st.availablePlans.firstOrNull { it.code == st.selectedPlanCode } ?: st.availablePlans.first()
+        val plan = st.availablePlans.firstOrNull { it.code == st.selectedPlanCode }
+            ?: st.availablePlans.firstOrNull()
+        if (plan == null) {
+            _uiState.update {
+                it.copy(errorBanner = if (isHi) "कृपया सदस्यता योजना चुनें।" else "Please select a membership plan.")
+            }
+            return
+        }
         if (st.utr.trim().length < 6) {
             _uiState.update {
                 it.copy(errorBanner = if (isHi) "कृपया भुगतान का मान्य UTR / Transaction ID दर्ज करें।" else "Please enter a valid payment UTR / Transaction ID.")
@@ -594,21 +746,23 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                 languageCode = if (st.language == AppLanguage.HI) "hi" else "en",
                 referralCode = if (st.referralSkipped) "" else st.referralCode,
                 sangathanId = st.selectedSangathanId,
+                sangathanCode = st.selectedSangathanCode,
                 fullName = st.fullName,
                 username = st.username,
                 gender = st.selectedGender?.apiValue ?: "male",
                 dob = st.dob,
-                password = st.password,
                 email = st.email,
                 countryCode = st.countryCode,
                 mobile = st.mobile,
                 whatsapp = if (st.whatsappSameAsMobile) st.mobile else st.whatsapp,
-                districtId = st.selectedDistrictId,
-                districtName = st.districtName,
-                tehsilId = st.selectedTehsilId,
-                tehsilName = st.tehsilName,
                 countryId = st.selectedCountryId,
+                stateId = st.selectedStateId,
+                districtId = st.selectedDistrictId,
+                tehsilId = st.selectedTehsilId,
                 countryName = st.countryName,
+                stateName = st.stateName,
+                districtName = st.districtName,
+                tehsilName = st.tehsilName,
                 address = st.address,
                 aadhaarNumber = st.aadhaarNumber,
                 aadhaarFront = st.aadhaarFront,
@@ -616,9 +770,8 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
                 profilePhoto = st.profilePhoto,
                 coverPhoto = st.coverPhoto,
                 bio = st.bio,
+                planId = plan.id,
                 planCode = plan.code,
-                planAmount = plan.amountInr,
-                bankingName = st.bankingName,
                 utr = st.utr,
                 referrerName = st.referrerName
             )

@@ -296,6 +296,22 @@ fun RegistrationReceiptScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (receipt.applicationCode.isNotBlank()) {
+                                        ReceiptDetailRow(
+                                            label = "APPLICATION CODE",
+                                            value = receipt.applicationCode,
+                                            valueColor = RegVermilion
+                                        )
+                                        ReceiptRowDivider()
+                                    }
+                                    if (receipt.identity.isNotBlank()) {
+                                        ReceiptDetailRow(
+                                            label = "IDENTITY",
+                                            value = receipt.identity,
+                                            valueColor = RegVermilion
+                                        )
+                                        ReceiptRowDivider()
+                                    }
                                     ReceiptDetailRow(label = "NAME", value = receipt.fullName)
                                     ReceiptRowDivider()
                                     ReceiptDetailRow(
@@ -306,7 +322,10 @@ fun RegistrationReceiptScreen(
                                     ReceiptRowDivider()
                                     ReceiptDetailRow(label = "EMAIL", value = receipt.email)
                                     ReceiptRowDivider()
-                                    ReceiptDetailRow(label = "PASSWORD", value = receipt.password)
+                                    ReceiptDetailRow(
+                                        label = "PASSWORD",
+                                        value = receipt.password.ifBlank { "Check Email / Portal" }
+                                    )
                                     if (receipt.mobile.isNotBlank()) {
                                         ReceiptRowDivider()
                                         ReceiptDetailRow(label = "MOBILE", value = receipt.mobile)

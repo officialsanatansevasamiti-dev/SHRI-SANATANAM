@@ -54,7 +54,7 @@ class InrWalletRepository(private val context: Context) {
             }
         }
 
-    private fun fetchLiveWalletFromServer(fallbackNum: Double): Result<InrWalletData> {
+    private fun fetchLiveWalletFromServer(fallbackNum: Double, allowReauth: Boolean = true): Result<InrWalletData> {
         val request = Request.Builder()
             .url(PortalUrls.INR_WALLET)
             .get()
@@ -67,6 +67,9 @@ class InrWalletRepository(private val context: Context) {
         return runCatching {
             client.newCall(request).execute().use { response ->
                 if (response.request.url.encodedPath.contains("login.php", ignoreCase = true)) {
+                    if (allowReauth && SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                        return@runCatching fetchLiveWalletFromServer(fallbackNum, allowReauth = false).getOrThrow()
+                    }
                     throw IllegalStateException("SESSION_EXPIRED")
                 }
                 val rawBody = response.body?.string().orEmpty().trim()
