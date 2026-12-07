@@ -65,7 +65,7 @@ jobs:
           SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd "$PROJECT_DIR"
-          if [ -f "debug.keystore.base64" ] && [ ! -f "debug.keystore" ]; then
+          if [ -f "debug.keystore.base64" ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
@@ -74,20 +74,15 @@ jobs:
             echo "KEYSTORE_PATH=/tmp/upload-keystore.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Signing with configured repository upload keystore secret."
+          elif [ -f "$PROJECT_DIR/debug.keystore" ]; then
+            echo "KEYSTORE_PATH=$PROJECT_DIR/debug.keystore" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "Signing with consistent repository debug.keystore (update-compatible)."
           else
-            rm -f /tmp/upload-keystore.jks
-            keytool -genkeypair -v \
-              -keystore /tmp/upload-keystore.jks \
-              -alias upload \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass sanatanam2026 \
-              -keypass sanatanam2026 \
-              -dname "CN=Shri Sanatanam, OU=App, O=Shri Sanatanam, L=India, ST=UP, C=IN"
-            echo "KEYSTORE_PATH=/tmp/upload-keystore.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=sanatanam2026" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=sanatanam2026" >> "$GITHUB_ENV"
+            echo "::error::No signing keystore available (neither secrets nor debug.keystore.base64)."
+            exit 1
           fi
 
       - name: Run unit tests & build signed Release APK
@@ -95,7 +90,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests "com.example.InrWalletTest" --tests "com.example.ExampleUnitTest" --no-daemon
+          ./gradlew :app:testDebugUnitTest --tests "com.example.InrWalletTest" --tests "com.example.ExampleUnitTest" --tests "com.example.RegistrationTest" --no-daemon
           ./gradlew :app:assembleRelease --no-daemon
 
           APK_SRC="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
@@ -124,16 +119,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="v1.1-release"
+          TAG_NAME="v1.2-release"
           APK_FILE="$GITHUB_WORKSPACE/shrisanatanam.apk"
-          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 1.1). Download shrisanatanam.apk directly from the assets below."
+          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 1.2). Download shrisanatanam.apk directly from the assets below."
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_FILE" --clobber
-            gh release edit "$TAG_NAME" --title "Shri Sanatanam v1.1 Release APK" --notes "$NOTES" --latest
+            gh release edit "$TAG_NAME" --title "Shri Sanatanam v1.2 Release APK" --notes "$NOTES" --latest
           else
             gh release create "$TAG_NAME" "$APK_FILE" \
               --target "${{ github.sha }}" \
-              --title "Shri Sanatanam v1.1 Release APK" \
+              --title "Shri Sanatanam v1.2 Release APK" \
               --notes "$NOTES" \
               --latest
           fi

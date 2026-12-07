@@ -16,8 +16,8 @@ android {
     applicationId = "com.shrisanatanam.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 2
-    versionName = "1.1"
+    versionCode = 3
+    versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -26,12 +26,14 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val hasStorePass = !System.getenv("STORE_PASSWORD").isNullOrEmpty()
-      val keystorePath = if (hasStorePass) (System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks") else "${rootDir}/debug.keystore"
+      val envPath = System.getenv("KEYSTORE_PATH")
+      val envStorePass = System.getenv("STORE_PASSWORD")
+      val useDebugFallback = envStorePass.isNullOrEmpty() || envPath?.endsWith("debug.keystore") == true
+      val keystorePath = if (useDebugFallback) "${rootDir}/debug.keystore" else (envPath ?: "${rootDir}/my-upload-key.jks")
       storeFile = file(keystorePath)
-      storePassword = if (hasStorePass) System.getenv("STORE_PASSWORD") else "android"
-      keyAlias = if (hasStorePass) "upload" else "androiddebugkey"
-      keyPassword = if (hasStorePass) System.getenv("KEY_PASSWORD") else "android"
+      storePassword = if (useDebugFallback) "android" else envStorePass
+      keyAlias = if (useDebugFallback) "androiddebugkey" else "upload"
+      keyPassword = if (useDebugFallback) "android" else System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")

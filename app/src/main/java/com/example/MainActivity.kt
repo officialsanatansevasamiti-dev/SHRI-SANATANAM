@@ -19,8 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.DashboardProfile
+import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
+import com.example.data.SanatanamNetworkClient
+import com.example.ui.components.ImperialDharmaShell
+import com.example.ui.components.ImperialNavTab
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
@@ -32,6 +37,7 @@ import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import com.example.util.QrAndCardHelper
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,151 +70,211 @@ private enum class AppStage {
 fun ShriSanatanamAppFlow(
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
+    var headerProfile by remember {
+        mutableStateOf(SanatanamNetworkClient.loadCachedProfile(context) ?: DashboardProfile())
+    }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
 
-    AnimatedContent(
-        targetState = stage,
-        transitionSpec = {
-            fadeIn(animationSpec = tween(durationMillis = 200)) togetherWith
-                fadeOut(animationSpec = tween(durationMillis = 160))
-        },
-        label = "app_stage_transition",
-        modifier = modifier.fillMaxSize()
-    ) { currentStage ->
-        when (currentStage) {
-            AppStage.SPLASH -> {
-                SplashScreen(
-                    onSplashFinished = {
-                        stage = AppStage.WELCOME
-                    }
-                )
-            }
+    val isAuthenticatedStage = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET
 
-            AppStage.WELCOME -> {
-                WelcomeScreen(
-                    onProceedToLogin = { selectedLang ->
-                        activeLanguage = selectedLang
-                        stage = AppStage.LOGIN
-                    }
-                )
-            }
-
-            AppStage.LOGIN -> {
-                LoginScreen(
-                    initialLanguage = activeLanguage,
-                    onBackClick = {
-                        stage = AppStage.WELCOME
-                    },
-                    onLoginSuccess = { lang, profile ->
-                        activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
-                            "hi" -> AppLanguage.HI
-                            "en" -> AppLanguage.EN
-                            else -> lang
-                        }
-                        seedProfile = profile
-                        stage = AppStage.DASHBOARD
-                    },
-                    onRegisterClick = {
-                        stage = AppStage.REGISTER_HUB
-                    }
-                )
-            }
-
-            AppStage.REGISTER_HUB -> {
-                RegistrationPortalScreen(
-                    initialLanguage = activeLanguage,
-                    onLanguageChange = { activeLanguage = it },
-                    onOpenSamitiRegistration = {
-                        stage = AppStage.REGISTER_SAMITI
-                    },
-                    onOpenSanatanamRegistration = {
-                        stage = AppStage.REGISTER_SANATANAM
-                    },
-                    onBackClick = {
-                        stage = AppStage.LOGIN
-                    }
-                )
-            }
-
-            AppStage.REGISTER_SAMITI -> {
-                SamitiRegistrationScreen(
-                    initialLanguage = activeLanguage,
-                    onBackToHub = {
-                        stage = AppStage.REGISTER_HUB
-                    },
-                    onRegistrationSuccess = { receipt ->
-                        activeReceipt = receipt
-                        stage = AppStage.REGISTER_RECEIPT
-                    }
-                )
-            }
-
-            AppStage.REGISTER_SANATANAM -> {
-                SanatanamRegistrationScreen(
-                    initialLanguage = activeLanguage,
-                    onBackToHub = {
-                        stage = AppStage.REGISTER_HUB
-                    },
-                    onRegistrationSuccess = { receipt ->
-                        activeReceipt = receipt
-                        stage = AppStage.REGISTER_RECEIPT
-                    }
-                )
-            }
-
-            AppStage.REGISTER_RECEIPT -> {
-                val receipt = activeReceipt
-                if (receipt != null) {
-                    RegistrationReceiptScreen(
-                        receipt = receipt,
-                        onGoToPortal = {
-                            if (receipt.registrationType == com.example.data.RegistrationType.SANATANAM) {
-                                seedProfile = DashboardProfile(
-                                    naamHindi = receipt.fullName,
-                                    nameEnglish = receipt.fullName,
-                                    username = receipt.username,
-                                    email = receipt.email,
-                                    profilePhoto1x1 = receipt.profilePhotoPathOrUrl,
-                                    preferredLanguage = if (activeLanguage == AppLanguage.HI) "hi" else "en"
-                                )
-                                stage = AppStage.DASHBOARD
-                            } else {
+    if (isAuthenticatedStage) {
+        val syncedProfile = seedProfile ?: headerProfile
+        ImperialDharmaShell(
+            profile = syncedProfile,
+            language = activeLanguage,
+            activeTab = ImperialNavTab.HOME,
+            onHomeClick = {
+                stage = AppStage.DASHBOARD
+            },
+            onProfileClick = {
+                if (stage != AppStage.DASHBOARD) {
+                    stage = AppStage.DASHBOARD
+                } else {
+                    QrAndCardHelper.openExternalUrl(context, PortalUrls.EDIT_PROFILE)
+                }
+            },
+            modifier = modifier.fillMaxSize()
+        ) {
+            AnimatedContent(
+                targetState = stage,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 140))
+                },
+                label = "auth_stage_transition",
+                modifier = Modifier.fillMaxSize()
+            ) { authStage ->
+                when (authStage) {
+                    AppStage.DASHBOARD -> {
+                        DashboardScreen(
+                            seedProfile = seedProfile,
+                            onOpenInrWallet = {
+                                stage = AppStage.INR_WALLET
+                            },
+                            onProfileSynced = { synced ->
+                                headerProfile = synced
+                                seedProfile = synced
+                                when (synced.preferredLanguage.trim().lowercase()) {
+                                    "hi" -> activeLanguage = AppLanguage.HI
+                                    "en" -> activeLanguage = AppLanguage.EN
+                                }
+                            },
+                            onLoggedOut = {
+                                seedProfile = null
+                                headerProfile = DashboardProfile()
                                 stage = AppStage.LOGIN
                             }
-                        }
-                    )
-                } else {
-                    stage = AppStage.LOGIN
+                        )
+                    }
+
+                    AppStage.INR_WALLET -> {
+                        InrWalletScreen(
+                            language = activeLanguage,
+                            seedBalance = syncedProfile.inrWallet.ifBlank { "0.00" },
+                            onBalanceUpdated = { newBalance ->
+                                seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
+                                headerProfile = headerProfile.copy(inrWallet = newBalance)
+                            },
+                            onBackClick = {
+                                stage = AppStage.DASHBOARD
+                            }
+                        )
+                    }
+
+                    else -> Unit
                 }
             }
+        }
+    } else {
+        AnimatedContent(
+            targetState = stage,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(durationMillis = 200)) togetherWith
+                    fadeOut(animationSpec = tween(durationMillis = 160))
+            },
+            label = "app_stage_transition",
+            modifier = modifier.fillMaxSize()
+        ) { currentStage ->
+            when (currentStage) {
+                AppStage.SPLASH -> {
+                    SplashScreen(
+                        onSplashFinished = {
+                            stage = AppStage.WELCOME
+                        }
+                    )
+                }
 
-            AppStage.DASHBOARD -> {
-                DashboardScreen(
-                    seedProfile = seedProfile,
-                    onOpenInrWallet = {
-                        stage = AppStage.INR_WALLET
-                    },
-                    onLoggedOut = {
-                        seedProfile = null
+                AppStage.WELCOME -> {
+                    WelcomeScreen(
+                        onProceedToLogin = { selectedLang ->
+                            activeLanguage = selectedLang
+                            stage = AppStage.LOGIN
+                        }
+                    )
+                }
+
+                AppStage.LOGIN -> {
+                    LoginScreen(
+                        initialLanguage = activeLanguage,
+                        onBackClick = {
+                            stage = AppStage.WELCOME
+                        },
+                        onLoginSuccess = { lang, profile ->
+                            activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
+                                "hi" -> AppLanguage.HI
+                                "en" -> AppLanguage.EN
+                                else -> lang
+                            }
+                            seedProfile = profile
+                            if (profile != null) {
+                                headerProfile = profile
+                            }
+                            stage = AppStage.DASHBOARD
+                        },
+                        onRegisterClick = {
+                            stage = AppStage.REGISTER_HUB
+                        }
+                    )
+                }
+
+                AppStage.REGISTER_HUB -> {
+                    RegistrationPortalScreen(
+                        initialLanguage = activeLanguage,
+                        onLanguageChange = { activeLanguage = it },
+                        onOpenSamitiRegistration = {
+                            stage = AppStage.REGISTER_SAMITI
+                        },
+                        onOpenSanatanamRegistration = {
+                            stage = AppStage.REGISTER_SANATANAM
+                        },
+                        onBackClick = {
+                            stage = AppStage.LOGIN
+                        }
+                    )
+                }
+
+                AppStage.REGISTER_SAMITI -> {
+                    SamitiRegistrationScreen(
+                        initialLanguage = activeLanguage,
+                        onBackToHub = {
+                            stage = AppStage.REGISTER_HUB
+                        },
+                        onRegistrationSuccess = { receipt ->
+                            activeReceipt = receipt
+                            stage = AppStage.REGISTER_RECEIPT
+                        }
+                    )
+                }
+
+                AppStage.REGISTER_SANATANAM -> {
+                    SanatanamRegistrationScreen(
+                        initialLanguage = activeLanguage,
+                        onBackToHub = {
+                            stage = AppStage.REGISTER_HUB
+                        },
+                        onRegistrationSuccess = { receipt ->
+                            activeReceipt = receipt
+                            stage = AppStage.REGISTER_RECEIPT
+                        }
+                    )
+                }
+
+                AppStage.REGISTER_RECEIPT -> {
+                    val receipt = activeReceipt
+                    if (receipt != null) {
+                        RegistrationReceiptScreen(
+                            receipt = receipt,
+                            onGoToPortal = {
+                                if (receipt.registrationType == com.example.data.RegistrationType.SANATANAM) {
+                                    val newProfile = DashboardProfile(
+                                        naamHindi = receipt.fullName,
+                                        nameEnglish = receipt.fullName,
+                                        username = receipt.username,
+                                        email = receipt.email,
+                                        profilePhoto1x1 = PortalUrls.resolveAssetUrl(
+                                            receipt.profilePhotoPathOrUrl,
+                                            PortalUrls.FALLBACK_LOGO
+                                        ),
+                                        preferredLanguage = if (activeLanguage == AppLanguage.HI) "hi" else "en"
+                                    )
+                                    seedProfile = newProfile
+                                    headerProfile = newProfile
+                                    stage = AppStage.DASHBOARD
+                                } else {
+                                    stage = AppStage.LOGIN
+                                }
+                            }
+                        )
+                    } else {
                         stage = AppStage.LOGIN
                     }
-                )
-            }
+                }
 
-            AppStage.INR_WALLET -> {
-                InrWalletScreen(
-                    language = activeLanguage,
-                    seedBalance = seedProfile?.inrWallet ?: "0.00",
-                    onBalanceUpdated = { newBalance ->
-                        seedProfile = seedProfile?.copy(inrWallet = newBalance)
-                    },
-                    onBackClick = {
-                        stage = AppStage.DASHBOARD
-                    }
-                )
+                else -> Unit
             }
         }
     }

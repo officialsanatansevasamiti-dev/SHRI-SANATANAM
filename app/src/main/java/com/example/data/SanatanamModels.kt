@@ -27,13 +27,33 @@ object PortalUrls {
     const val PTS_WALLET = "$BASE_URL/portal/pts-wallet"
     const val UPI_QR_IMAGE = "$BASE_URL/admin/assets/upi.png"
     const val GRANTHALAY = "$BASE_URL/library.php"
+    const val GRANTHALAY_DASHBOARD = "$BASE_URL/granthalay/dashboard.php"
     const val SANGAM = "$BASE_URL/sangam/"
+    const val SAMITI_HOME = "https://sanatansevasamiti.shrisanatanam.com/home.php"
+    const val SAMVAD = "$BASE_URL/samvad/"
+    const val MART = "https://mart.shrisanatanam.com"
+    const val ASTROLOGY = "$BASE_URL/astro"
+    const val VASTU = "$BASE_URL/vastu"
+    const val NOTIFICATIONS = "$BASE_URL/portal/notifications.php"
     const val DRISHYAM = "$BASE_URL/drishyam/"
     const val DAAN_HISTORY = "$BASE_URL/portal/daan-history.php"
     const val LOGOUT = "$BASE_URL/logout/"
 
+    const val HEADER_LOGO = "$BASE_URL/shrisanatanam-logo.png"
     const val FALLBACK_LOGO = "$BASE_URL/shri-sanatanam-logo.png"
     const val SAMITI_LOGO = "$BASE_URL/sanatansevasamiti/sanatansevasamiti.png"
+
+    fun resolveAssetUrl(raw: String, fallback: String = FALLBACK_LOGO): String {
+        val clean = raw.trim()
+        if (clean.isEmpty() || clean.equals("null", ignoreCase = true)) return fallback
+        return when {
+            clean.startsWith("http://", ignoreCase = true) ||
+                clean.startsWith("https://", ignoreCase = true) -> clean
+            clean.startsWith("//") -> "https:$clean"
+            clean.startsWith("/") -> "$BASE_URL$clean"
+            else -> "$BASE_URL/$clean"
+        }
+    }
 
     fun buildReferralLink(code: String): String {
         val cleanCode = code.trim().uppercase().ifBlank { "SNMP-000000" }

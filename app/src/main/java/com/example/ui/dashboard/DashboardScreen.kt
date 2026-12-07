@@ -87,6 +87,7 @@ fun DashboardScreen(
     seedProfile: DashboardProfile?,
     onLoggedOut: () -> Unit,
     onOpenInrWallet: () -> Unit = {},
+    onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
 ) {
@@ -103,6 +104,10 @@ fun DashboardScreen(
 
     LaunchedEffect(seedProfile) {
         dashboardViewModel.seedAndRefresh(seedProfile)
+    }
+
+    LaunchedEffect(profile) {
+        onProfileSynced(profile)
     }
 
     ModalNavigationDrawer(
