@@ -235,4 +235,135 @@ class GranthalayTest {
         assertTrue(GranthalayRepository.isGranthalayBookOrCategoryUrl(PortalUrls.GRANTHALAY_BOOKS))
         assertEquals("veda", GranthalayRepository.extractCategoryCode("https://shrisanatanam.com/granthalay/?cat=veda"))
     }
+
+    @Test
+    fun `search page parser extracts embedded BOOKS_DATA PROFILES_DATA and 2x2 browse grids`() {
+        val html = """
+            <script>
+              const BOOKS_DATA = [
+                {"id": 10, "title": "श्रीमद्भगवद्गीता", "title_en": "Bhagavad Gita", "code": "BG-101", "url": "/granthalay/gita", "image": "uploads/gita.jpg"},
+                {"id": 11, "title": "हनुमान चालीसा", "title_en": "Hanuman Chalisa", "code": "HC-202", "url": "/granthalay/hanuman", "image": "uploads/hanuman.jpg"}
+              ];
+              const PROFILES_DATA = [
+                {"type": "लेखक", "name": "गोस्वामी तुलसीदास", "sub": "कवि", "photo": "uploads/tulsi.jpg", "url": "/sangam/tulsidas", "search": "tulsidas"}
+              ];
+            </script>
+            <section class="dir-sec">
+              <h2 class="dir-sec-title">📂 श्रेणियाँ (Categories)</h2>
+              <a class="cat-card" href="?cat=gita"><span class="cat-ico">📜</span><span class="cat-name">गीता ज्ञान</span></a>
+            </section>
+            <section class="dir-sec">
+              <h2 class="dir-sec-title">🙏 देवी-देवता (Deities)</h2>
+              <a class="profile-card" href="/sangam/mahadev"><img src="uploads/shiva.jpg" /><div class="profile-name">महादेव शिव</div><div class="profile-role">देव</div></a>
+            </section>
+            <section class="dir-sec">
+              <h2 class="dir-sec-title">✍️ जिन लेखकों को आपने फ़ॉलो किया है</h2>
+              <a class="profile-card" href="/sangam/vyas"><img src="uploads/vyas.jpg" /><div class="profile-name">वेदव्यास</div><div class="profile-role">ऋषि</div></a>
+            </section>
+        """.trimIndent()
+
+        val data = GranthalayRepository.parseSearchPageHtml(html, "")
+        assertEquals(2, data.allBooksCatalog.size)
+        assertEquals("BG-101", data.allBooksCatalog[0].bookCode)
+        assertEquals("https://shrisanatanam.com/granthalay/gita", data.allBooksCatalog[0].bookUrl)
+        assertEquals(1, data.allProfilesCatalog.size)
+        assertEquals(1, data.categories.size)
+        assertEquals("gita", data.categories[0].code)
+        assertEquals(1, data.deities.size)
+        assertEquals("महादेव शिव", data.deities[0].name)
+        assertEquals(1, data.followedAuthors.size)
+        assertEquals("वेदव्यास", data.followedAuthors[0].name)
+    }
+
+    @Test
+    fun `all books my books server history and category view parsers extract structured data`() {
+        val allBooksHtml = """
+            <script>
+              const ALL_BOOKS = [
+                {"id": 1, "code": "A-1", "title": "सुन्दरकाण्ड", "authors": "तुलसीदास", "slug": "sundarkand", "image": "uploads/s.jpg", "price": 0, "is_free": true, "is_purchased": false, "is_unlocked": true, "target_url": "/granthalay/sundarkand/read/", "detail_url": "/granthalay/sundarkand", "created_ts": 1700000200, "search_hay": "sundarkand"},
+                {"id": 2, "code": "P-9", "title": "शिव पुराण", "authors": "व्यास जी", "slug": "shivpuran", "image": "uploads/sp.jpg", "price": 151, "is_free": false, "is_purchased": false, "is_unlocked": false, "target_url": "/granthalay/shivpuran", "detail_url": "/granthalay/shivpuran", "created_ts": 1700000100, "search_hay": "shiv"}
+              ];
+            </script>
+        """.trimIndent()
+        val allRes = GranthalayRepository.parseAllBooksHtml(allBooksHtml)
+        assertTrue(allRes.isAllBooksMode)
+        assertEquals(2, allRes.books.size)
+        assertTrue(allRes.books[0].isUnlocked)
+        assertFalse(allRes.books[1].isUnlocked)
+        assertEquals("₹151", allRes.books[1].priceText)
+
+        val myBooksHtml = """
+            <div class="sum-label">कुल खरीदी गई पुस्तकें (आचार्य राम)</div>
+            <div class="sum-val">1</div>
+            <div class="sum-val">₹251.00</div>
+            <script>
+              const PURCHASED_BOOKS = [
+                {"id": 5, "code": "G-5", "title": "महाभारत", "slug": "mahabharat", "detail_url": "/granthalay/mahabharat", "read_url": "/granthalay/mahabharat/read/", "image": "uploads/mb.jpg", "paid_amount": 251, "purchased_at": "08 Dec 2026", "purchased_ts": 1700000500, "search_hay": "mahabharat"}
+              ];
+            </script>
+        """.trimIndent()
+        val myRes = GranthalayRepository.parseMyBooksHtml(myBooksHtml)
+        assertEquals(1, myRes.books.size)
+        assertEquals("आचार्य राम", myRes.purchasedData?.viewerName)
+        assertEquals("251.00", myRes.purchasedData?.totalSpentFormatted)
+
+        val historyHtml = """
+            <script>
+              const SERVER_HISTORY = [
+                {"id": "gita", "book_id": 10, "code": "BG-1", "title": "श्रीमद्भगवद्गीता", "slug": "gita", "url": "/granthalay/gita/read/", "image": "uploads/g.jpg", "progress": 65, "completed": false, "last_page": 7, "read_at_label": "आज", "timestamp_ms": 1700001000000}
+              ];
+            </script>
+        """.trimIndent()
+        val hist = GranthalayRepository.parseHistoryHtml(historyHtml)
+        assertEquals(1, hist.size)
+        assertEquals(65, hist[0].progress)
+        assertEquals("BG-1", hist[0].bookCode)
+
+        val catHtml = """
+            <section class="cat-hero"><h1>📜 वेद ग्रंथ</h1><p class="cat-sub">Vedas</p><p class="cat-desc">चारों वेदों का संग्रह</p></section>
+            <a class="cat-chip" href="?cat=veda">वेद</a>
+            <a class="book-card" href="/granthalay/rigveda">
+              <span class="featured-ribbon">Featured</span>
+              <img src="uploads/rv.jpg" />
+              <div class="book-title">ऋग्वेद</div>
+              <div class="book-tag">प्रथम वेद</div>
+              <span class="p-amt">₹108</span>
+              <span class="p-old">₹200</span>
+            </a>
+        """.trimIndent()
+        val catRes = GranthalayRepository.parseCategoryViewHtml(catHtml, "https://shrisanatanam.com/granthalay/?cat=veda")
+        assertEquals("veda", catRes.categoryData?.categoryCode)
+        assertEquals(1, catRes.books.size)
+        assertTrue(catRes.books[0].isFeatured)
+        assertEquals("₹200", catRes.books[0].originalPriceText)
+    }
+
+    @Test
+    fun `book purchase json reader blocks and hierarchical TOC parse correctly`() {
+        val purchaseJson = """{"ok": false, "insufficient_balance": true, "message": "अपरयाप्त शेष", "wallet_balance": 25.0, "wallet_formatted": "25.00"}"""
+        val purchaseRes = com.example.data.GranthalayParsers.parsePurchaseResponse(purchaseJson)
+        assertFalse(purchaseRes.ok)
+        assertTrue(purchaseRes.insufficientBalance)
+        assertEquals("25.00", purchaseRes.walletFormatted)
+
+        val readerHtml = """
+            <script>
+              const CAN_READ_BOOK = true;
+              const BOOK_LANG = "hi";
+              const BOOK_META = {"id": 99, "code": "RM-01", "slug": "ramayan", "title": "बालकाण्ड", "url": "/granthalay/ramayan", "image": "uploads/ram.jpg", "recordUrl": "/granthalay/ramayan/read/?action=record_reading_history"};
+            </script>
+            <div class="reader-content">
+              <div class="r-block" id="blk-0" data-tag="h1">अध्याय 1: मंगलाचरण</div>
+              <div class="r-block" id="blk-1" data-tag="h2">प्रथम श्लोक</div>
+              <div class="r-block" id="blk-2" data-tag="p">वन्दे बोधमयं नित्यं गुरुं शङ्कररूपिणम्।</div>
+            </div>
+        """.trimIndent()
+        val reader = GranthalayRepository.parseReaderHtml(readerHtml, "https://shrisanatanam.com/granthalay/ramayan/read/")
+        assertTrue(reader.canRead)
+        assertEquals("RM-01", reader.bookCode)
+        assertEquals(3, reader.blocks.size)
+        assertEquals(1, reader.tocTree.size)
+        assertEquals(1, reader.tocTree[0].children.size)
+        assertEquals("प्रथम श्लोक", reader.tocTree[0].children[0].title)
+    }
 }

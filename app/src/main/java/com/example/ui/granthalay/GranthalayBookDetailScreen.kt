@@ -1,0 +1,1182 @@
+package com.example.ui.granthalay
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.data.GranthalayBook
+import com.example.data.GranthalayBookDetail
+import com.example.data.GranthalayCategoryItem
+import com.example.data.GranthalayPreviewTarget
+import com.example.data.GranthalayPurchaseResult
+import com.example.data.PortalUrls
+import com.example.data.SanatanamNetworkClient
+import com.example.ui.theme.PoppinsFontFamily
+import com.example.ui.theme.TiroDevanagariFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+
+@Composable
+fun GranthalayBookDetailScreen(
+    detail: GranthalayBookDetail?,
+    fallbackTitle: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    purchaseStep: PurchaseModalStep,
+    purchaseResult: GranthalayPurchaseResult?,
+    onRefresh: () -> Unit,
+    onOpenReader: (readUrl: String, detailUrl: String, title: String, cover: String) -> Unit,
+    onOpenCategory: (GranthalayCategoryItem) -> Unit,
+    onProfilePreview: (GranthalayPreviewTarget) -> Unit,
+    onOpenRelatedBook: (GranthalayBook) -> Unit,
+    onOpenPdfOrExternal: (String) -> Unit,
+    onOpenBuyModal: () -> Unit,
+    onDismissBuyModal: () -> Unit,
+    onConfirmBuyBook: () -> Unit,
+    onOpenInrWallet: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var activeMediaIndex by remember(detail?.bookUrl) { mutableIntStateOf(0) }
+    var activeTabIndex by remember(detail?.bookUrl) { mutableIntStateOf(0) }
+    var lightboxImageUrl by remember { mutableStateOf<String?>(null) }
+
+    val shareBook: () -> Unit = {
+        if (detail != null) {
+            scope.launch {
+                val shareBody = detail.shareText.ifBlank {
+                    "🙏 श्री सनातनम् ग्रंथालय 🙏\n📖 ${detail.title}\n🔗 ${detail.shareUrl.ifBlank { detail.bookUrl }}"
+                }
+                val imgUrl = detail.bannerUrl.ifBlank { detail.coverUrl }
+                val uri = if (imgUrl.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val client = SanatanamNetworkClient.okHttpClient(context)
+                            client.newCall(Request.Builder().url(imgUrl).get().build()).execute().use { resp ->
+                                if (!resp.isSuccessful) return@runCatching null
+                                val bytes = resp.body?.bytes() ?: return@runCatching null
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.recycle()
+                                val dir = File(context.cacheDir, "shared_books").apply { mkdirs() }
+                                val file = File(dir, "book_share.jpg")
+                                FileOutputStream(file).use { it.write(bytes) }
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            }
+                        }.getOrNull()
+                    }
+                } else null
+
+                val intent = if (uri != null) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, detail.title)
+                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, detail.title)
+                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                    }
+                }
+                runCatching { context.startActivity(Intent.createChooser(intent, "ग्रंथ साझा करें")) }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GlCreamBg)
+            .testTag("granthalay_book_detail_screen")
+    ) {
+        when {
+            isLoading && detail == null -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = GlMaroonDeep)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = fallbackTitle.ifBlank { "पुस्तक लोड हो रही है..." },
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = GlInkDark)
+                        )
+                    }
+                }
+            }
+            errorMessage != null && detail == null -> {
+                GlCommonErrorRetryBox(message = errorMessage, onRetry = onRefresh)
+            }
+            detail != null -> {
+                val readUrlResolved = detail.readActionUrl.ifBlank {
+                    detail.bookUrl.trimEnd('/') + "/read/"
+                }
+                val tabs = remember(detail.otherKhands) {
+                    buildList {
+                        add("📜 विस्तृत ग्रंथ परिचय")
+                        add("✍️ लेखक एवं योगदानकर्ता")
+                        add("🏛️ प्रकाशक एवं संस्था")
+                        if (detail.otherKhands.isNotEmpty()) add("📚 अन्य खंड (${detail.otherKhands.size})")
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Sacred Ribbon
+                        item(key = "sacred_ribbon") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = GlMaroonDeep,
+                                border = BorderStroke(1.dp, GlGoldBrush)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "📖 केवल ई-बुक डिजिटल पाठ",
+                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = GlGoldLight)
+                                    )
+                                    if (detail.bookCode.isNotBlank()) {
+                                        Surface(shape = RoundedCornerShape(50), color = GlMaroonDark, border = BorderStroke(0.8.dp, GlGold)) {
+                                            Text(
+                                                text = "कोड: ${detail.bookCode}",
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = GlGoldLight),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Multi-Media Showcase Carousel (Cover, Back, Banner, Video)
+                        item(key = "media_stage") {
+                            val mediaList = detail.mediaItems
+                            val activeItem = mediaList.getOrNull(activeMediaIndex)
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(250.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(GlMaroonDark)
+                                        .border(1.5.dp, GlGoldBrush, RoundedCornerShape(18.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (activeItem?.type == "video" && activeItem.src.isNotBlank()) {
+                                        AndroidView(
+                                            factory = { ctx ->
+                                                VideoView(ctx).apply {
+                                                    val mc = MediaController(ctx)
+                                                    mc.setAnchorView(this)
+                                                    setMediaController(mc)
+                                                    setVideoURI(Uri.parse(activeItem.src))
+                                                    start()
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        val imgSrc = activeItem?.src?.ifBlank { detail.coverUrl } ?: detail.coverUrl
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clickable { if (imgSrc.isNotBlank()) lightboxImageUrl = imgSrc },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(imgSrc.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                                    .crossfade(true)
+                                                    .build(),
+                                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                contentDescription = detail.title,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize().padding(6.dp)
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = GlMaroonDark.copy(alpha = 0.7f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ZoomIn,
+                                                    contentDescription = "ज़ूम करें",
+                                                    tint = GlGoldLight,
+                                                    modifier = Modifier.padding(6.dp).size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (mediaList.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        mediaList.forEachIndexed { idx, item ->
+                                            val selected = idx == activeMediaIndex
+                                            Surface(
+                                                onClick = { activeMediaIndex = idx },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (selected) GlMaroonDeep else GlCardWhite,
+                                                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) GlGoldBright else GlGold)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (item.type == "video") {
+                                                        Icon(Icons.Rounded.PlayCircle, contentDescription = null, tint = if (selected) GlGoldLight else GlMaroonDeep, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Text(
+                                                        text = item.label.ifBlank { "मीडिया ${idx + 1}" },
+                                                        style = TextStyle(
+                                                            fontFamily = PoppinsFontFamily,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 11.5.sp,
+                                                            color = if (selected) GlGoldLight else GlInkDark
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Title, Book Type, Tagline & Category Chips
+                        item(key = "title_meta") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (detail.bookTypeLabel.isNotBlank()) {
+                                    Surface(shape = RoundedCornerShape(50), color = GlCardWarmTint, border = BorderStroke(1.dp, GlGold)) {
+                                        Text(
+                                            text = detail.bookTypeLabel,
+                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = GlMaroonDeep),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = detail.title,
+                                    style = TextStyle(
+                                        fontFamily = TiroDevanagariFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 22.sp,
+                                        lineHeight = 28.sp,
+                                        color = GlInkDark
+                                    )
+                                )
+                                if (detail.tagline.isNotBlank()) {
+                                    Text(
+                                        text = detail.tagline,
+                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, color = GlInkMuted, lineHeight = 19.sp)
+                                    )
+                                }
+                                if (detail.categoryChips.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        detail.categoryChips.forEach { cat ->
+                                            Surface(
+                                                onClick = { onOpenCategory(cat) },
+                                                shape = RoundedCornerShape(50),
+                                                color = GlCardWhite,
+                                                border = BorderStroke(1.dp, GlGold)
+                                            ) {
+                                                Text(
+                                                    text = cat.nameHi,
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, color = GlMaroonDeep),
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3 Quick Stats Row (भाषा, कुल पृष्ठ, मूल्य)
+                        item(key = "quick_stats") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DetailStatCard("भाषा", detail.languageLabel.ifBlank { "हिन्दी" }, Modifier.weight(1f))
+                                DetailStatCard("कुल पृष्ठ", detail.pageCountText.ifBlank { "डिजिटल" }, Modifier.weight(1f))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = GlCardWhite,
+                                    border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("मूल्य", style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlInkMuted))
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = detail.priceLabel.ifBlank { if (detail.isFree) "निःशुल्क" else "₹${detail.priceNum}" },
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp,
+                                                    color = if (detail.isFree) GlFreeGreen else GlMaroonDeep
+                                                )
+                                            )
+                                            if (detail.originalPriceText.isNotBlank()) {
+                                                Text(
+                                                    text = detail.originalPriceText,
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontSize = 10.sp,
+                                                        color = GlInkMuted,
+                                                        textDecoration = TextDecoration.LineThrough
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Main CTA + Live Wallet Balance Card
+                        item(key = "main_cta") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = GlCardWhite,
+                                border = BorderStroke(1.2.dp, GlGold),
+                                shadowElevation = 3.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (detail.canReadBook) {
+                                        Button(
+                                            onClick = { onOpenReader(readUrlResolved, detail.bookUrl, detail.title, detail.coverUrl) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = Color.White)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("📖 अभी पढ़ें (Read Now)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = onOpenBuyModal,
+                                            colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(50.dp)
+                                                .testTag("gl_buy_book_btn")
+                                        ) {
+                                            Icon(Icons.Rounded.ShoppingCart, contentDescription = null, tint = GlGoldLight)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "🛒 पुस्तक खरीदें — ${detail.priceLabel.ifBlank { "₹${detail.priceNum}" }}",
+                                                color = GlGoldLight,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.5.sp
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
+                                                Text(
+                                                    text = "आपका वॉलेट शेष: ₹${detail.viewerWalletFormatted}",
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = GlInkDark)
+                                                )
+                                            }
+                                            Text(
+                                                text = "+ पैसे जोड़ें",
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = GlMaroonDeep),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(onClick = onOpenInrWallet)
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = shareBook,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, GlGold),
+                                            modifier = Modifier.weight(1f).height(44.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Share, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("शेयर करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                        }
+                                        if (detail.pdfUrl.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = { onOpenPdfOrExternal(detail.pdfUrl) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, GlMaroonDeep),
+                                                modifier = Modifier.weight(1f).height(44.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("PDF खोलें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Related Deities Section
+                        if (detail.deities.isNotEmpty()) {
+                            item(key = "related_deities") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "🙏 संबंधित देवी-देवता",
+                                        style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GlMaroonDeep)
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        items(detail.deities, key = { it.name + it.profileUrl }) { deity ->
+                                            Surface(
+                                                onClick = {
+                                                    onProfilePreview(
+                                                        GranthalayPreviewTarget(
+                                                            name = deity.name,
+                                                            roleOrType = "संबंधित देवी-देवता",
+                                                            photoUrl = deity.photoUrl,
+                                                            profileUrl = deity.profileUrl
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = GlCardWhite,
+                                                border = BorderStroke(1.dp, GlGold)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.width(96.dp).padding(8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(context).data(deity.photoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                        contentDescription = deity.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(54.dp).clip(CircleShape).border(1.5.dp, GlGoldBrush, CircleShape)
+                                                    )
+                                                    Text(
+                                                        text = deity.name,
+                                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = GlInkDark),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4 Tabs Header
+                        item(key = "tabs_bar") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                tabs.forEachIndexed { idx, label ->
+                                    val selected = idx == activeTabIndex
+                                    Surface(
+                                        onClick = { activeTabIndex = idx },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selected) GlMaroonDeep else GlCardWhite,
+                                        border = BorderStroke(1.dp, GlGold)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp,
+                                                color = if (selected) GlGoldLight else GlMaroonDeep
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Tab Content
+                        item(key = "tab_content_$activeTabIndex") {
+                            when (activeTabIndex) {
+                                0 -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = GlCardWhite,
+                                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.55f))
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text(
+                                                text = detail.description.ifBlank { "इस दिव्य ग्रंथ का डिजिटल संस्करण अब पठन के लिए उपलब्ध है।" },
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, lineHeight = 21.sp, color = GlInkDark)
+                                            )
+                                            if (detail.chapters.isNotEmpty()) {
+                                                HorizontalDivider(color = GlGold.copy(alpha = 0.4f))
+                                                Text(
+                                                    text = "📑 अध्याय सूची (${detail.chapters.size})",
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlMaroonDeep)
+                                                )
+                                                detail.chapters.forEach { ch ->
+                                                    Surface(
+                                                        onClick = { onOpenReader(ch.url, detail.bookUrl, ch.title, detail.coverUrl) },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = GlCardWarmTint,
+                                                        border = BorderStroke(0.8.dp, GlGold)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(ch.title, fontSize = 13.sp, color = GlInkDark, modifier = Modifier.weight(1f))
+                                                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                1 -> {
+                                    if (detail.contributors.isEmpty() && detail.authorName.isBlank()) {
+                                        Surface(shape = RoundedCornerShape(14.dp), color = GlCardWhite) {
+                                            Text("लेखक जानकारी उपलब्ध नहीं है।", modifier = Modifier.fillMaxWidth().padding(16.dp), color = GlInkMuted)
+                                        }
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            val list = detail.contributors.ifEmpty {
+                                                listOf(com.example.data.GranthalayContributor(name = detail.authorName, role = "लेखक", profileUrl = detail.authorProfileUrl))
+                                            }
+                                            list.forEach { c ->
+                                                Surface(
+                                                    onClick = {
+                                                        onProfilePreview(
+                                                            GranthalayPreviewTarget(
+                                                                name = c.name,
+                                                                roleOrType = c.role.ifBlank { "लेखक एवं योगदानकर्ता" },
+                                                                photoUrl = c.photoUrl,
+                                                                profileUrl = c.profileUrl
+                                                            )
+                                                        )
+                                                    },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = GlCardWhite,
+                                                    border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
+                                                ) {
+                                                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        AsyncImage(
+                                                            model = ImageRequest.Builder(context).data(c.photoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                            imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                            contentDescription = c.name,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.size(54.dp).clip(CircleShape).border(1.2.dp, GlGoldBrush, CircleShape)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(12.dp))
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            if (c.role.isNotBlank()) {
+                                                                Text(c.role, fontSize = 11.sp, color = GlMaroonWarm, fontWeight = FontWeight.SemiBold)
+                                                            }
+                                                            Text(c.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GlInkDark)
+                                                            if (c.bio.isNotBlank()) {
+                                                                Text(c.bio, fontSize = 12.sp, color = GlInkMuted, lineHeight = 17.sp)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                2 -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = GlCardWhite,
+                                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            if (detail.publisherName.isNotBlank()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            onProfilePreview(
+                                                                GranthalayPreviewTarget(
+                                                                    name = detail.publisherName,
+                                                                    roleOrType = detail.publisherRole.ifBlank { "प्रकाशक एवं संस्था" },
+                                                                    photoUrl = detail.publisherPhotoUrl,
+                                                                    profileUrl = detail.publisherProfileUrl
+                                                                )
+                                                            )
+                                                        },
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(context).data(detail.publisherPhotoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                        contentDescription = detail.publisherName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(48.dp).clip(CircleShape).border(1.2.dp, GlGoldBrush, CircleShape)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column {
+                                                        Text(detail.publisherRole.ifBlank { "प्रकाशक" }, fontSize = 11.sp, color = GlInkMuted)
+                                                        Text(detail.publisherName, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GlMaroonDeep)
+                                                    }
+                                                }
+                                            }
+                                            if (detail.metadataRows.isNotEmpty()) {
+                                                HorizontalDivider(color = GlGold.copy(alpha = 0.4f))
+                                                detail.metadataRows.forEach { row ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(row.label, fontSize = 12.sp, color = GlInkMuted, modifier = Modifier.weight(0.45f))
+                                                        Text(row.value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GlInkDark, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
+                                                    }
+                                                }
+                                            } else if (detail.publisherName.isBlank()) {
+                                                Text("श्री सनातनम् प्रकाशन द्वारा डिजिटल संस्करण।", fontSize = 13.sp, color = GlInkMuted)
+                                            }
+                                        }
+                                    }
+                                }
+                                3 -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        detail.otherKhands.forEach { kh ->
+                                            Surface(
+                                                onClick = { onOpenRelatedBook(kh) },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = GlCardWhite,
+                                                border = BorderStroke(1.dp, GlGold)
+                                            ) {
+                                                Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(context).data(kh.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                        contentDescription = kh.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(width = 48.dp, height = 66.dp).clip(RoundedCornerShape(8.dp))
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        if (kh.tagline.isNotBlank()) Text(kh.tagline, fontSize = 10.5.sp, color = GlMaroonWarm, fontWeight = FontWeight.Bold)
+                                                        Text(kh.title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlInkDark)
+                                                        if (kh.priceText.isNotBlank()) Text(kh.priceText, fontSize = 11.sp, color = if (kh.isFree) GlFreeGreen else GlMaroonDeep)
+                                                    }
+                                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = GlMaroonDeep)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Endless Category Carousels
+                        if (detail.endlessCategoryRows.isNotEmpty()) {
+                            items(detail.endlessCategoryRows, key = { "end_" + it.title + it.categoryUrl }) { catBlock ->
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = catBlock.title,
+                                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlMaroonDeep)
+                                        )
+                                        if (catBlock.categoryUrl.isNotBlank()) {
+                                            Text(
+                                                text = "सभी देखें →",
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = GlMaroonWarm),
+                                                modifier = Modifier.clickable {
+                                                    onOpenCategory(
+                                                        GranthalayCategoryItem(
+                                                            code = catBlock.categoryCode,
+                                                            nameHi = catBlock.title,
+                                                            url = catBlock.categoryUrl
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        items(catBlock.books, key = { it.bookUrl }) { b ->
+                                            Surface(
+                                                onClick = { onOpenRelatedBook(b) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = GlCardWhite,
+                                                border = BorderStroke(0.8.dp, GlGold)
+                                            ) {
+                                                Column(modifier = Modifier.width(108.dp)) {
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(context).data(b.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                        contentDescription = b.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxWidth().aspectRatio(0.75f).background(GlCardWarmTint)
+                                                    )
+                                                    Text(
+                                                        text = b.title,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = GlInkDark,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(6.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (detail.relatedBooks.isNotEmpty()) {
+                            item(key = "related_header") {
+                                Text(
+                                    text = "📚 संबंधित पुस्तकें",
+                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = GlInkDark)
+                                )
+                            }
+                            item(key = "related_grid") {
+                                GlCompact4BookGrid(
+                                    books = detail.relatedBooks.take(8),
+                                    onBookClick = onOpenRelatedBook
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Sticky Action Bar
+                    Surface(
+                        color = GlMaroonDark,
+                        border = BorderStroke(1.dp, GlGoldBrush),
+                        shadowElevation = 8.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (detail.canReadBook) {
+                                Button(
+                                    onClick = { onOpenReader(readUrlResolved, detail.bookUrl, detail.title, detail.coverUrl) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp)
+                                ) {
+                                    Text("📖 अभी पढ़ें", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Button(
+                                    onClick = onOpenBuyModal,
+                                    colors = ButtonDefaults.buttonColors(containerColor = GlGoldBright),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp)
+                                ) {
+                                    Text(
+                                        text = "🛒 खरीदें — ${detail.priceLabel.ifBlank { "₹${detail.priceNum}" }}",
+                                        color = GlMaroonDark,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = shareBook,
+                                border = BorderStroke(1.dp, GlGold),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = GlGoldLight, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("शेयर", color = GlGoldLight, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                // 4-Step Purchase Confirmation Modal matching book.php
+                if (purchaseStep != PurchaseModalStep.NONE) {
+                    PurchaseConfirmDialog(
+                        step = purchaseStep,
+                        bookTitle = detail.title,
+                        bookPriceLabel = detail.priceLabel.ifBlank { "₹${detail.priceNum}" },
+                        walletFormatted = purchaseResult?.walletFormatted?.ifBlank { detail.viewerWalletFormatted } ?: detail.viewerWalletFormatted,
+                        result = purchaseResult,
+                        onDismiss = onDismissBuyModal,
+                        onConfirmBuy = onConfirmBuyBook,
+                        onOpenAddMoney = {
+                            onDismissBuyModal()
+                            onOpenInrWallet()
+                        },
+                        onStartReading = {
+                            onDismissBuyModal()
+                            val targetRead = purchaseResult?.readUrl?.ifBlank { readUrlResolved } ?: readUrlResolved
+                            onOpenReader(targetRead, detail.bookUrl, detail.title, detail.coverUrl)
+                        }
+                    )
+                }
+
+                // Image Lightbox Zoom Dialog
+                if (lightboxImageUrl != null) {
+                    Dialog(
+                        onDismissRequest = { lightboxImageUrl = null },
+                        properties = DialogProperties(usePlatformDefaultWidth = false)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.92f))
+                                .clickable { lightboxImageUrl = null },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(lightboxImageUrl).build(),
+                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                contentDescription = detail.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(18.dp)
+                            )
+                            IconButton(
+                                onClick = { lightboxImageUrl = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(16.dp)
+                                    .background(GlMaroonDeep, CircleShape)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "बंद करें", tint = GlGoldLight)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailStatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = GlCardWhite,
+        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlInkMuted))
+            Text(
+                text = value,
+                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GlInkDark),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PurchaseConfirmDialog(
+    step: PurchaseModalStep,
+    bookTitle: String,
+    bookPriceLabel: String,
+    walletFormatted: String,
+    result: GranthalayPurchaseResult?,
+    onDismiss: () -> Unit,
+    onConfirmBuy: () -> Unit,
+    onOpenAddMoney: () -> Unit,
+    onStartReading: () -> Unit
+) {
+    Dialog(onDismissRequest = { if (step != PurchaseModalStep.LOADING) onDismiss() }) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = GlCreamBg,
+            border = BorderStroke(1.5.dp, GlGoldBrush),
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(16.dp, RoundedCornerShape(24.dp))
+                .testTag("gl_purchase_modal")
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (step) {
+                    PurchaseModalStep.CONFIRM -> {
+                        Text(
+                            text = "🛒 ग्रंथ खरीदी की पुष्टि",
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GlMaroonDeep)
+                        )
+                        Text(
+                            text = bookTitle,
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = GlInkDark),
+                            textAlign = TextAlign.Center
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = GlCardWhite,
+                            border = BorderStroke(1.dp, GlGold)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("पुस्तक मूल्य", fontSize = 12.5.sp, color = GlInkMuted)
+                                    Text(bookPriceLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlMaroonDeep)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("आपका वॉलेट शेष", fontSize = 12.5.sp, color = GlInkMuted)
+                                    Text("₹$walletFormatted", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlFreeGreen)
+                                }
+                            }
+                        }
+                        Text(
+                            text = "खरीदी के बाद राशि आपके मुख्य वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted),
+                            textAlign = TextAlign.Center
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text("रद्द करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = onConfirmBuy,
+                                colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    PurchaseModalStep.LOADING -> {
+                        CircularProgressIndicator(color = GlMaroonDeep, modifier = Modifier.size(46.dp))
+                        Text(
+                            text = "लेन-देन प्रक्रिया में है...",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlInkDark)
+                        )
+                        Text(
+                            text = "कृपया प्रतीक्षा करें, आपका वॉलेट सत्यापित हो रहा है।",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.sp, color = GlInkMuted),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    PurchaseModalStep.FAILED -> {
+                        Surface(shape = CircleShape, color = Color(0xFFFFEAEA), modifier = Modifier.size(58.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFB3261E), modifier = Modifier.size(34.dp))
+                            }
+                        }
+                        Text(
+                            text = if (result?.insufficientBalance == true) "वॉलेट में अपर्याप्त शेष" else "खरीदी असफल रही",
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFFB3261E))
+                        )
+                        Text(
+                            text = result?.message?.ifBlank { "आपके वॉलेट में पर्याप्त राशि नहीं है।" } ?: "असफल",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, color = GlInkDark),
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "वर्तमान शेष: ₹$walletFormatted",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB3261E))
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f).height(46.dp)
+                            ) {
+                                Text("बंद करें", color = GlInkDark)
+                            }
+                            if (result?.insufficientBalance == true) {
+                                Button(
+                                    onClick = onOpenAddMoney,
+                                    colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Text("+ पैसे जोड़ें", color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    PurchaseModalStep.SUCCESS -> {
+                        Surface(shape = CircleShape, color = Color(0xFFE6F6ED), modifier = Modifier.size(62.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = GlFreeGreen, modifier = Modifier.size(38.dp))
+                            }
+                        }
+                        Text(
+                            text = "पुस्तक सफलतापूर्वक खरीदी गई!",
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GlFreeGreen),
+                            textAlign = TextAlign.Center
+                        )
+                        if (!result?.amountFormatted.isNullOrBlank()) {
+                            Text(
+                                text = "भुगतान: ₹${result?.amountFormatted}",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlInkDark)
+                            )
+                        }
+                        if (!result?.txId.isNullOrBlank()) {
+                            Text(
+                                text = "Transaction ID: ${result?.txId}",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted)
+                            )
+                        }
+                        Button(
+                            onClick = onStartReading,
+                            colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("📖 अभी पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    PurchaseModalStep.NONE -> Unit
+                }
+            }
+        }
+    }
+}

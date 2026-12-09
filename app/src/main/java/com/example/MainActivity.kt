@@ -305,6 +305,9 @@ fun ShriSanatanamAppFlow(
                     GranthalayPortalScreen(
                         onOpenSanatanamPortal = {
                             stage = AppStage.DASHBOARD
+                        },
+                        onOpenInrWallet = {
+                            stage = AppStage.INR_WALLET
                         }
                     )
                 }

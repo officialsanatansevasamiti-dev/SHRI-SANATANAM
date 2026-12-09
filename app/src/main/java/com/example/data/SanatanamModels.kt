@@ -30,6 +30,7 @@ object PortalUrls {
     const val GRANTHALAY_DASHBOARD = "$BASE_URL/granthalay/dashboard.php"
     const val GRANTHALAY_INDEX = "$BASE_URL/granthalay/"
     const val GRANTHALAY_SEARCH = "$BASE_URL/granthalay/search.php"
+    const val GRANTHALAY_SCAN_SEARCH = "$BASE_URL/granthalay/scan-search.php"
     const val GRANTHALAY_BOOKS = "$BASE_URL/granthalay/books.php"
     const val GRANTHALAY_HISTORY = "$BASE_URL/granthalay/history.php"
     const val GRANTHALAY_MY_BOOKS = "$BASE_URL/granthalay/my-books"

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -157,6 +158,7 @@ fun GranthalayShell(
     onOpenCollection: (GranthalayCollectionKind, String, String) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDeities: () -> Unit,
+    onOpenQrScanner: () -> Unit = {},
     onOpenExternalPortal: (String) -> Unit,
     onDismissPreview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -245,6 +247,10 @@ fun GranthalayShell(
                 onDeitiesSangam = {
                     scope.launch { drawerState.close() }
                     onOpenDeities()
+                },
+                onQrScanner = {
+                    scope.launch { drawerState.close() }
+                    onOpenQrScanner()
                 }
             )
         },
@@ -282,6 +288,7 @@ fun GranthalayShell(
                             onSearchQueryChange = onSearchQueryChange,
                             onSearchSubmit = onSearchSubmit,
                             onSearchBarClick = onSearchBarClick,
+                            onOpenQrScanner = onOpenQrScanner,
                             onPortalBackClick = onOpenSanatanamPortal
                         )
                         Box(
@@ -305,6 +312,7 @@ fun GranthalayShell(
                             onSearchQueryChange = onSearchQueryChange,
                             onSearchSubmit = onSearchSubmit,
                             onSearchBarClick = onSearchBarClick,
+                            onOpenQrScanner = onOpenQrScanner,
                             onPortalBackClick = onOpenSanatanamPortal
                         )
 
@@ -358,6 +366,7 @@ private fun GranthalayStickyTopBar(
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: (String) -> Unit,
     onSearchBarClick: () -> Unit,
+    onOpenQrScanner: () -> Unit,
     onPortalBackClick: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
@@ -488,6 +497,19 @@ private fun GranthalayStickyTopBar(
                                 modifier = Modifier.size(17.dp)
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onOpenQrScanner,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("granthalay_top_qr_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = "QR स्कैन खोज",
+                            tint = GlMaroonDeep,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
@@ -881,7 +903,8 @@ private fun GranthalayDrawerSheet(
     onEBooks: () -> Unit,
     onAudioBooks: () -> Unit,
     onVideoBooks: () -> Unit,
-    onDeitiesSangam: () -> Unit
+    onDeitiesSangam: () -> Unit,
+    onQrScanner: () -> Unit
 ) {
     ModalDrawerSheet(
         drawerContainerColor = GlCreamBg,
@@ -940,6 +963,7 @@ private fun GranthalayDrawerSheet(
             GlDrawerItem("🏠 होम (Portal)", Icons.Rounded.Home, onHomePortal)
             GlDrawerItem("📚 ग्रंथालय डैशबोर्ड", Icons.Rounded.LibraryBooks, onGranthalayHome)
             GlDrawerItem("🔍 बुक खोजें", Icons.Rounded.Search, onSearchBooks)
+            GlDrawerItem("📷 QR स्कैन खोज", Icons.Rounded.QrCodeScanner, onQrScanner)
             GlDrawerItem("📚 सभी पुस्तकें", Icons.AutoMirrored.Rounded.MenuBook, onAllBooks)
             GlDrawerItem("🕘 Reading History", Icons.Rounded.History, onReadingHistory)
             GlDrawerItem("🛒 Purchased Books", Icons.Rounded.ShoppingBag, onPurchasedBooks)
