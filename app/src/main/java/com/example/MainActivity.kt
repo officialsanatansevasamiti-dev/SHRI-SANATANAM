@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -11,21 +12,40 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.ImperialDharmaShell
 import com.example.ui.components.ImperialNavTab
+import com.example.ui.components.SanatanamComingSoonDialog
+import com.example.ui.dashboard.DashBgCream
+import com.example.ui.dashboard.DashDarkBhagwa
+import com.example.ui.dashboard.DashInkMuted
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.granthalay.GranthalayPortalScreen
 import com.example.ui.login.LoginScreen
@@ -35,10 +55,11 @@ import com.example.ui.registration.RegistrationReceiptScreen
 import com.example.ui.registration.SamitiRegistrationScreen
 import com.example.ui.registration.SanatanamRegistrationScreen
 import com.example.ui.splash.SplashScreen
+import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.ShriSanatanamTheme
+import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
-import com.example.util.QrAndCardHelper
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +84,7 @@ private enum class AppStage {
     REGISTER_SAMITI,
     REGISTER_SANATANAM,
     REGISTER_RECEIPT,
+    HOME,
     DASHBOARD,
     INR_WALLET,
     GRANTHALAY
@@ -74,29 +96,50 @@ fun ShriSanatanamAppFlow(
 ) {
     val context = LocalContext.current
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
+    var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
+    var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
     var headerProfile by remember {
         mutableStateOf(SanatanamNetworkClient.loadCachedProfile(context) ?: DashboardProfile())
     }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
+    var showEditProfileComingSoon by remember { mutableStateOf(false) }
 
-    val isAuthenticatedStage = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET
+    if (showEditProfileComingSoon) {
+        SanatanamComingSoonDialog(
+            featureTitle = if (activeLanguage == AppLanguage.HI) "प्रोफ़ाइल संपादन (Edit Profile)" else "Edit Profile",
+            isHindi = activeLanguage == AppLanguage.HI,
+            onDismiss = { showEditProfileComingSoon = false }
+        )
+    }
+
+    val isAuthenticatedStage = stage == AppStage.HOME || stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET
 
     if (isAuthenticatedStage) {
         val syncedProfile = seedProfile ?: headerProfile
+        BackHandler(enabled = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET) {
+            if (stage == AppStage.INR_WALLET && inrWalletReturnStage == AppStage.GRANTHALAY) {
+                granthalayWalletReturnTick++
+            }
+            stage = when (stage) {
+                AppStage.INR_WALLET -> inrWalletReturnStage
+                AppStage.DASHBOARD -> AppStage.HOME
+                else -> AppStage.HOME
+            }
+        }
         ImperialDharmaShell(
             profile = syncedProfile,
             language = activeLanguage,
             activeTab = ImperialNavTab.HOME,
             onHomeClick = {
-                stage = AppStage.DASHBOARD
+                stage = AppStage.HOME
             },
             onProfileClick = {
                 if (stage != AppStage.DASHBOARD) {
                     stage = AppStage.DASHBOARD
                 } else {
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.EDIT_PROFILE)
+                    showEditProfileComingSoon = true
                 }
             },
             onOpenGranthalay = {
@@ -114,10 +157,15 @@ fun ShriSanatanamAppFlow(
                 modifier = Modifier.fillMaxSize()
             ) { authStage ->
                 when (authStage) {
+                    AppStage.HOME -> {
+                        EmptySanatanamHomeCanvas(language = activeLanguage)
+                    }
+
                     AppStage.DASHBOARD -> {
                         DashboardScreen(
                             seedProfile = seedProfile,
                             onOpenInrWallet = {
+                                inrWalletReturnStage = AppStage.DASHBOARD
                                 stage = AppStage.INR_WALLET
                             },
                             onOpenGranthalay = {
@@ -148,7 +196,10 @@ fun ShriSanatanamAppFlow(
                                 headerProfile = headerProfile.copy(inrWallet = newBalance)
                             },
                             onBackClick = {
-                                stage = AppStage.DASHBOARD
+                                if (inrWalletReturnStage == AppStage.GRANTHALAY) {
+                                    granthalayWalletReturnTick++
+                                }
+                                stage = inrWalletReturnStage
                             }
                         )
                     }
@@ -181,7 +232,7 @@ fun ShriSanatanamAppFlow(
                                         "en" -> activeLanguage = AppLanguage.EN
                                     }
                                 }
-                                stage = AppStage.DASHBOARD
+                                stage = AppStage.HOME
                             } else {
                                 stage = AppStage.WELCOME
                             }
@@ -214,7 +265,7 @@ fun ShriSanatanamAppFlow(
                             if (profile != null) {
                                 headerProfile = profile
                             }
-                            stage = AppStage.DASHBOARD
+                            stage = AppStage.HOME
                         },
                         onRegisterClick = {
                             stage = AppStage.REGISTER_HUB
@@ -290,7 +341,7 @@ fun ShriSanatanamAppFlow(
                                         identifier = receipt.username.ifBlank { receipt.email },
                                         password = receipt.password
                                     )
-                                    stage = AppStage.DASHBOARD
+                                    stage = AppStage.HOME
                                 } else {
                                     stage = AppStage.LOGIN
                                 }
@@ -303,10 +354,12 @@ fun ShriSanatanamAppFlow(
 
                 AppStage.GRANTHALAY -> {
                     GranthalayPortalScreen(
+                        walletReturnRefreshTick = granthalayWalletReturnTick,
                         onOpenSanatanamPortal = {
-                            stage = AppStage.DASHBOARD
+                            stage = AppStage.HOME
                         },
                         onOpenInrWallet = {
+                            inrWalletReturnStage = AppStage.GRANTHALAY
                             stage = AppStage.INR_WALLET
                         }
                     )
@@ -314,6 +367,52 @@ fun ShriSanatanamAppFlow(
 
                 else -> Unit
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
+    val isHi = language == AppLanguage.HI
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DashBgCream)
+            .padding(28.dp)
+            .testTag("empty_home_canvas"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "॥ श्री सनातनम् ॥",
+                style = TextStyle(
+                    fontFamily = TiroDevanagariFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    lineHeight = 30.sp,
+                    color = DashDarkBhagwa
+                ),
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (isHi) {
+                    "मुख्य होम पृष्ठ जल्द ही आ रहा है"
+                } else {
+                    "Main Home Page — Coming Soon"
+                },
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = DashInkMuted
+                ),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

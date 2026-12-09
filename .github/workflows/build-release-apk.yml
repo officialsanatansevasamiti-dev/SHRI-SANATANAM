@@ -119,16 +119,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="v1.5-release"
+          TAG_NAME="v1.6-release"
           APK_FILE="$GITHUB_WORKSPACE/shrisanatanam.apk"
-          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 1.5). Download shrisanatanam.apk directly from the assets below."
+          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 1.6). Download shrisanatanam.apk directly from the assets below."
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_FILE" --clobber
-            gh release edit "$TAG_NAME" --title "Shri Sanatanam v1.5 Release APK" --notes "$NOTES" --latest
+            gh release edit "$TAG_NAME" --title "Shri Sanatanam v1.6 Release APK" --notes "$NOTES" --latest
           else
             gh release create "$TAG_NAME" "$APK_FILE" \
               --target "${{ github.sha }}" \
-              --title "Shri Sanatanam v1.5 Release APK" \
+              --title "Shri Sanatanam v1.6 Release APK" \
               --notes "$NOTES" \
               --latest
           fi

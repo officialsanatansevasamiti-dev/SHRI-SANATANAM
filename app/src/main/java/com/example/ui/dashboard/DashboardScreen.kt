@@ -78,6 +78,7 @@ import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.RemoteCircleImage
+import com.example.ui.components.SanatanamComingSoonDialog
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.util.QrAndCardHelper
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ fun DashboardScreen(
     var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showIdCardDialog by remember { mutableStateOf(false) }
+    var comingSoonFeature by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(seedProfile) {
         dashboardViewModel.seedAndRefresh(seedProfile)
@@ -130,11 +132,11 @@ fun DashboardScreen(
                 },
                 onSangamClick = {
                     scope.launch { drawerState.close() }
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.SANGAM)
+                    comingSoonFeature = "संगम (Sangam)"
                 },
                 onDrishyamClick = {
                     scope.launch { drawerState.close() }
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.DRISHYAM)
+                    comingSoonFeature = "दृश्यम (Drishyam)"
                 },
                 onViewProfileClick = {
                     scope.launch {
@@ -154,7 +156,7 @@ fun DashboardScreen(
                 },
                 onDaanHistoryClick = {
                     scope.launch { drawerState.close() }
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.DAAN_HISTORY)
+                    comingSoonFeature = "दान इतिहास (Daan History)"
                 },
                 onLogoutClick = {
                     scope.launch { drawerState.close() }
@@ -277,7 +279,7 @@ fun DashboardScreen(
                                 )
                             }
                             OverlayCircleIconButton(
-                                onClick = { QrAndCardHelper.openExternalUrl(context, PortalUrls.EDIT_PROFILE) },
+                                onClick = { comingSoonFeature = "प्रोफ़ाइल संपादन (Edit Profile)" },
                                 contentDescription = stringResource(R.string.cd_edit_profile),
                                 modifier = Modifier.testTag("dashboard_top_edit_button")
                             ) {
@@ -518,7 +520,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { QrAndCardHelper.openExternalUrl(context, PortalUrls.EDIT_PROFILE) },
+                            onClick = { comingSoonFeature = "प्रोफ़ाइल संपादन (Edit Profile)" },
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = DashBhagwa,
@@ -547,7 +549,7 @@ fun DashboardScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { QrAndCardHelper.openExternalUrl(context, PortalUrls.LEADERBOARD) },
+                            onClick = { comingSoonFeature = "लीडरबोर्ड (Leaderboard)" },
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.2.dp, DashGold),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -579,7 +581,7 @@ fun DashboardScreen(
 
                     // Organization Card
                     Surface(
-                        onClick = { QrAndCardHelper.openExternalUrl(context, profile.orgLink) },
+                        onClick = { comingSoonFeature = profile.orgName.ifBlank { "सनातन सेवा समिति" } },
                         shape = RoundedCornerShape(18.dp),
                         color = Color.White,
                         shadowElevation = 3.dp,
@@ -667,7 +669,7 @@ fun DashboardScreen(
                         profile = profile,
                         onViewInrWallet = onOpenInrWallet,
                         onViewPtsWallet = {
-                            QrAndCardHelper.openExternalUrl(context, PortalUrls.PTS_WALLET)
+                            comingSoonFeature = "प्रतिष्ठा पॉइंट वॉलेट (PTS Wallet)"
                         }
                     )
 
@@ -744,7 +746,11 @@ fun DashboardScreen(
                 ) {
                     onOpenGranthalay()
                 } else {
-                    QrAndCardHelper.openExternalUrl(context, url)
+                    comingSoonFeature = when {
+                        url.contains("drishyam", ignoreCase = true) -> "दृश्यम (Drishyam)"
+                        url.contains("sangam", ignoreCase = true) -> "संगम (Sangam)"
+                        else -> "पोर्टल खोज"
+                    }
                 }
             }
         )
@@ -769,6 +775,14 @@ fun DashboardScreen(
                     ).show()
                 }
             }
+        )
+    }
+
+    comingSoonFeature?.let { featureTitle ->
+        SanatanamComingSoonDialog(
+            featureTitle = featureTitle,
+            isHindi = true,
+            onDismiss = { comingSoonFeature = null }
         )
     }
 }

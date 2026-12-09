@@ -3,12 +3,15 @@ package com.example.ui.granthalay
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookDetail
 import com.example.data.GranthalayBookGridResult
+import com.example.data.GranthalayCategoryBlock
 import com.example.data.GranthalayCollectionKind
 import com.example.data.GranthalayHistoryEntry
 import com.example.data.GranthalayHomeData
 import com.example.data.GranthalayNavTab
+import com.example.data.GranthalayParsers
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.GranthalayPurchaseResult
 import com.example.data.GranthalayReaderData
@@ -121,6 +124,18 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         loadHome(forceRefresh = false)
+        viewModelScope.launch {
+            preloadSearchCatalogIfNeeded()
+        }
+    }
+
+    private suspend fun preloadSearchCatalogIfNeeded() {
+        if (_uiState.value.searchPageData != null) return
+        repository.fetchSearchPage("", forceRefresh = false).onSuccess { pageData ->
+            _uiState.update { state ->
+                if (state.searchPageData == null) state.copy(searchPageData = pageData) else state
+            }
+        }
     }
 
     fun loadHome(forceRefresh: Boolean = true) {
@@ -216,6 +231,10 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+        val trimmed = query.trim()
+        if (_uiState.value.searchPageData == null && trimmed.isNotEmpty()) {
+            executeSearch(trimmed)
+        }
     }
 
     fun executeSearch(query: String = _uiState.value.searchQuery) {
@@ -373,8 +392,8 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                             isPurchased = true,
                             canReadBook = true,
                             viewerWalletBalance = res.walletBalance,
-                            viewerWalletFormatted = res.walletFormatted.ifBlank {
-                                GranthalayRepository.resolveGranthalayMediaUrl("")
+                            viewerWalletFormatted = GranthalayParsers.stripRupeePrefix(res.walletFormatted).ifBlank {
+                                GranthalayParsers.formatCleanAmount(res.walletBalance)
                             },
                             readActionUrl = res.readUrl.ifBlank { state.bookDetail.readActionUrl }
                         )
@@ -389,7 +408,8 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                         val updatedDetail = if (res.walletBalance > 0 || res.insufficientBalance) {
                             state.bookDetail?.copy(
                                 viewerWalletBalance = res.walletBalance,
-                                viewerWalletFormatted = res.walletFormatted.ifBlank { state.bookDetail.viewerWalletFormatted }
+                                viewerWalletFormatted = GranthalayParsers.stripRupeePrefix(res.walletFormatted)
+                                    .ifBlank { state.bookDetail.viewerWalletFormatted }
                             )
                         } else state.bookDetail
                         state.copy(
@@ -723,5 +743,126 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(isAboutLoading = false) }
             }
         }
+    }
+
+    fun getHomeCatalogFallbackBooks(): List<GranthalayBook> {
+        val state = _uiState.value
+        val home = state.homeData
+        val list = buildList {
+            addAll(home.featuredBooks)
+            addAll(home.followingBooks)
+            addAll(home.yourBooks)
+            home.authorBlocks.forEach { addAll(it.books) }
+            home.categoryBlocks.forEach { addAll(it.books) }
+            state.collectionResult?.books?.let { addAll(it) }
+        }
+        return list.filter { it.title.isNotBlank() && it.bookUrl.isNotBlank() }
+            .distinctBy { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
+    }
+
+    fun getDetailExtraEndlessRows(): List<GranthalayCategoryBlock> {
+        val state = _uiState.value
+        val detail = state.bookDetail ?: return emptyList()
+        val currentKey = normalizeBookKey(detail.bookUrl)
+        val existingTitles = detail.endlessCategoryRows.map { it.title.lowercase().trim() }.toSet()
+        return state.homeData.categoryBlocks
+            .filter { block -> block.title.lowercase().trim() !in existingTitles }
+            .mapNotNull { block ->
+                val filtered = block.books.filterNot { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) == currentKey }
+                if (filtered.isEmpty()) null else block.copy(books = filtered)
+            }
+    }
+
+    fun getDetailContinuousBooks(): List<GranthalayBook> {
+        val state = _uiState.value
+        val detail = state.bookDetail ?: return emptyList()
+        val currentKey = normalizeBookKey(detail.bookUrl)
+        val shownInRows = (detail.endlessCategoryRows + getDetailExtraEndlessRows())
+            .flatMap { it.books }
+            .map { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
+            .toSet()
+
+        val candidates = buildList {
+            addAll(detail.relatedBooks)
+            addAll(state.homeData.featuredBooks)
+            addAll(state.homeData.followingBooks)
+            state.homeData.authorBlocks.forEach { addAll(it.books) }
+            state.searchPageData?.allBooksCatalog?.let { addAll(it) }
+        }
+        return candidates
+            .filter { it.title.isNotBlank() && it.bookUrl.isNotBlank() }
+            .distinctBy { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
+            .filter {
+                val k = normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl })
+                k != currentKey && k !in shownInRows
+            }
+            .take(16)
+    }
+
+    fun getReaderRecommendations(): List<GranthalayBook> {
+        val state = _uiState.value
+        val reader = state.readerData
+        val detail = state.bookDetail
+        val currentUrlKey = normalizeBookKey(
+            reader?.detailUrl?.ifBlank { reader.readUrl.substringBeforeLast("/read") }
+                ?: detail?.bookUrl.orEmpty()
+        )
+        val currentTitle = reader?.title?.ifBlank { detail?.title.orEmpty() }.orEmpty()
+
+        // Extract meaningful topic/deity/category tokens (e.g. "हनुमान", "शिव", "गीता", "दुर्गा")
+        val topicTokens = buildSet {
+            val stopWords = setOf("श्री", "संपूर्ण", "सरल", "बुक", "ग्रंथ", "पुस्तक", "पाठ", "चालीसा", "कथा")
+            currentTitle.split(Regex("[\\s,।|:()-]+"))
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 2 && it !in stopWords }
+                .forEach { add(it) }
+            detail?.deities?.forEach { deity ->
+                deity.name.split(Regex("\\s+")).map { it.trim().lowercase() }.filter { it.length >= 2 }.forEach { add(it) }
+            }
+            detail?.categoryChips?.forEach { chip ->
+                chip.nameHi.split(Regex("\\s+")).map { it.trim().lowercase() }.filter { it.length >= 2 }.forEach { add(it) }
+            }
+        }
+
+        val allPool = buildList {
+            if (detail != null) {
+                detail.endlessCategoryRows.forEach { addAll(it.books) }
+                addAll(detail.relatedBooks)
+                addAll(detail.otherKhands)
+            }
+            addAll(state.homeData.featuredBooks)
+            state.homeData.categoryBlocks.forEach { addAll(it.books) }
+            state.homeData.authorBlocks.forEach { addAll(it.books) }
+            addAll(state.homeData.followingBooks)
+            addAll(state.homeData.yourBooks)
+            state.searchPageData?.allBooksCatalog?.let { addAll(it) }
+        }
+            .filter { it.title.isNotBlank() && it.bookUrl.isNotBlank() }
+            .distinctBy { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
+            .filterNot { candidate ->
+                val key = normalizeBookKey(candidate.detailUrl.ifBlank { candidate.bookUrl })
+                (currentUrlKey.isNotBlank() && key == currentUrlKey) ||
+                    (currentTitle.isNotBlank() && candidate.title.equals(currentTitle, ignoreCase = true))
+            }
+
+        val topicMatched = if (topicTokens.isEmpty()) emptyList() else {
+            allPool.filter { b ->
+                val hay = "${b.title} ${b.titleEn} ${b.titleSa} ${b.tagline} ${b.searchHay}".lowercase()
+                topicTokens.any { token -> hay.contains(token) }
+            }
+        }
+
+        return (topicMatched + allPool)
+            .distinctBy { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
+            .take(8)
+    }
+
+    private fun normalizeBookKey(url: String): String {
+        return url.trim()
+            .substringBefore("?")
+            .substringBefore("#")
+            .trimEnd('/')
+            .removeSuffix("/read")
+            .lowercase()
     }
 }

@@ -41,13 +41,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -482,7 +483,13 @@ private fun GranthalayStickyTopBar(
                                     onSearchSubmit(searchQuery)
                                 }
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        onSearchBarClick()
+                                    }
+                                }
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
@@ -961,7 +968,7 @@ private fun GranthalayDrawerSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             GlDrawerItem("🏠 होम (Portal)", Icons.Rounded.Home, onHomePortal)
-            GlDrawerItem("📚 ग्रंथालय डैशबोर्ड", Icons.Rounded.LibraryBooks, onGranthalayHome)
+            GlDrawerItem("📚 ग्रंथालय डैशबोर्ड", Icons.AutoMirrored.Rounded.LibraryBooks, onGranthalayHome)
             GlDrawerItem("🔍 बुक खोजें", Icons.Rounded.Search, onSearchBooks)
             GlDrawerItem("📷 QR स्कैन खोज", Icons.Rounded.QrCodeScanner, onQrScanner)
             GlDrawerItem("📚 सभी पुस्तकें", Icons.AutoMirrored.Rounded.MenuBook, onAllBooks)

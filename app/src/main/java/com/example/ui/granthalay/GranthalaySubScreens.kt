@@ -19,9 +19,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,19 +34,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.GranthalayCollectionKind
 import com.example.data.PortalUrls
+import com.example.ui.components.SanatanamComingSoonDialog
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
-import com.example.util.QrAndCardHelper
 
 @Composable
 fun GranthalayPortalScreen(
     onOpenSanatanamPortal: () -> Unit,
     onOpenInrWallet: () -> Unit = onOpenSanatanamPortal,
+    walletReturnRefreshTick: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: GranthalayViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    var comingSoonFeature by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(walletReturnRefreshTick) {
+        if (walletReturnRefreshTick > 0) {
+            viewModel.refreshCurrent()
+        }
+    }
+
+    if (comingSoonFeature != null) {
+        SanatanamComingSoonDialog(
+            featureTitle = comingSoonFeature.orEmpty(),
+            isHindi = true,
+            onDismiss = { comingSoonFeature = null }
+        )
+    }
 
     BackHandler {
         val popped = viewModel.navigateBack()
@@ -52,8 +70,15 @@ fun GranthalayPortalScreen(
         }
     }
 
-    val openExternal: (String) -> Unit = { url ->
-        QrAndCardHelper.openExternalUrl(context, url)
+    val showComingSoonForUrl: (String) -> Unit = { url ->
+        val lower = url.lowercase()
+        comingSoonFeature = when {
+            lower.contains("abooks") || lower.contains("shruti") -> "ऑडियो बुक्स (Audio Books)"
+            lower.contains("vbooks") || lower.contains("drishyam") -> "वीडियो बुक्स (Video Books)"
+            lower.contains("sangam") -> "संगम प्रोफ़ाइल (Sangam)"
+            lower.contains(".pdf") -> "PDF डाउनलोड सुविधा"
+            else -> "यह सुविधा"
+        }
     }
 
     val currentDest = uiState.currentDestination
@@ -67,10 +92,10 @@ fun GranthalayPortalScreen(
                 onGranthalayUrlDetected = { url ->
                     viewModel.handleGranthalayLink(
                         url = url,
-                        onExternalPortalUrl = openExternal
+                        onExternalPortalUrl = showComingSoonForUrl
                     )
                 },
-                onExternalUrlDetected = openExternal,
+                onExternalUrlDetected = showComingSoonForUrl,
                 onBookCodeDetected = { code ->
                     viewModel.openSearch(code)
                 }
@@ -79,16 +104,32 @@ fun GranthalayPortalScreen(
         }
 
         is GranthalayDestination.Reader -> {
+            val recommendedForReader = remember(
+                uiState.readerData,
+                uiState.bookDetail,
+                uiState.homeData,
+                uiState.searchPageData
+            ) {
+                viewModel.getReaderRecommendations()
+            }
             GranthalayReaderScreen(
                 reader = uiState.readerData,
                 fallbackTitle = currentDest.fallbackTitle,
                 isLoading = uiState.isReaderLoading,
                 errorMessage = uiState.readerError,
+                recommendedBooks = recommendedForReader,
                 onBackClick = {
                     if (!viewModel.navigateBack()) onOpenSanatanamPortal()
                 },
                 onOpenDetailClick = { detailUrl, title, cover ->
                     viewModel.openBookDetail(detailUrl, title, cover)
+                },
+                onOpenRecommendedBook = { book ->
+                    viewModel.openBookDetail(
+                        url = book.detailUrl.ifBlank { book.bookUrl },
+                        fallbackTitle = book.title,
+                        fallbackCover = book.coverUrl
+                    )
                 },
                 onRefresh = { viewModel.refreshCurrent() },
                 onProgressChanged = { blockIndex, totalBlocks ->
@@ -106,7 +147,12 @@ fun GranthalayPortalScreen(
         searchQuery = uiState.searchQuery,
         canNavigateBackInsideGranthalay = uiState.backStack.size > 1,
         previewTarget = uiState.previewTarget,
-        onSearchQueryChange = { viewModel.updateSearchQuery(it) },
+        onSearchQueryChange = { query ->
+            viewModel.updateSearchQuery(query)
+            if (uiState.currentDestination !is GranthalayDestination.Search) {
+                viewModel.openSearch(query)
+            }
+        },
         onSearchSubmit = { query -> viewModel.executeSearch(query) },
         onSearchBarClick = {
             if (uiState.currentDestination !is GranthalayDestination.Search) {
@@ -124,7 +170,7 @@ fun GranthalayPortalScreen(
         onOpenAbout = { viewModel.navigateTo(GranthalayDestination.About) },
         onOpenDeities = { viewModel.openDeitiesFromMenu() },
         onOpenQrScanner = { viewModel.openQrScanner() },
-        onOpenExternalPortal = openExternal,
+        onOpenExternalPortal = showComingSoonForUrl,
         onDismissPreview = { viewModel.dismissProfilePreview() },
         modifier = modifier
     ) {
@@ -151,8 +197,8 @@ fun GranthalayPortalScreen(
                                 url = PortalUrls.GRANTHALAY_EBOOKS
                             )
                         },
-                        onOpenAudioBooks = { openExternal(PortalUrls.SHRUTI_ABOOKS) },
-                        onOpenVideoBooks = { openExternal(PortalUrls.DRISHYAM_VBOOKS) },
+                        onOpenAudioBooks = { showComingSoonForUrl(PortalUrls.SHRUTI_ABOOKS) },
+                        onOpenVideoBooks = { showComingSoonForUrl(PortalUrls.DRISHYAM_VBOOKS) },
                         onOpenAllBooks = { seeAllUrl ->
                             viewModel.openCollection(
                                 kind = GranthalayCollectionKind.ALL_BOOKS,
@@ -182,7 +228,7 @@ fun GranthalayPortalScreen(
                                 url = url,
                                 fallbackTitle = title,
                                 fallbackCover = cover,
-                                onExternalPortalUrl = openExternal
+                                onExternalPortalUrl = showComingSoonForUrl
                             )
                         },
                         onOpenProfilePreview = { target ->
@@ -192,9 +238,13 @@ fun GranthalayPortalScreen(
                 }
 
                 is GranthalayDestination.Search -> {
+                    val fallbackBooks = remember(uiState.homeData, uiState.collectionResult) {
+                        viewModel.getHomeCatalogFallbackBooks()
+                    }
                     GranthalaySearchScreen(
                         query = uiState.searchQuery,
                         pageData = uiState.searchPageData,
+                        fallbackBooks = fallbackBooks,
                         isLoading = uiState.isSearchLoading,
                         errorMessage = uiState.searchError,
                         onQueryChange = { viewModel.updateSearchQuery(it) },
@@ -275,6 +325,12 @@ fun GranthalayPortalScreen(
                 }
 
                 is GranthalayDestination.BookDetail -> {
+                    val extraEndlessRows = remember(uiState.bookDetail, uiState.homeData, uiState.searchPageData) {
+                        viewModel.getDetailExtraEndlessRows()
+                    }
+                    val extraRecommendedBooks = remember(uiState.bookDetail, uiState.homeData, uiState.searchPageData) {
+                        viewModel.getDetailContinuousBooks()
+                    }
                     GranthalayBookDetailScreen(
                         detail = uiState.bookDetail,
                         fallbackTitle = destination.fallbackTitle,
@@ -282,6 +338,8 @@ fun GranthalayPortalScreen(
                         errorMessage = uiState.bookDetailError,
                         purchaseStep = uiState.purchaseModalStep,
                         purchaseResult = uiState.purchaseResult,
+                        extraEndlessRows = extraEndlessRows,
+                        extraRecommendedBooks = extraRecommendedBooks,
                         onRefresh = { viewModel.refreshCurrent() },
                         onOpenReader = { readUrl, detailUrl, title, cover ->
                             viewModel.openReader(readUrl, detailUrl, title, cover)
@@ -299,7 +357,7 @@ fun GranthalayPortalScreen(
                         onOpenRelatedBook = { book ->
                             viewModel.openBookDetail(book.bookUrl, book.title, book.coverUrl)
                         },
-                        onOpenPdfOrExternal = openExternal,
+                        onOpenPdfOrExternal = showComingSoonForUrl,
                         onOpenBuyModal = { viewModel.openBuyConfirmModal() },
                         onDismissBuyModal = { viewModel.dismissBuyModal() },
                         onConfirmBuyBook = { viewModel.confirmBuyBook() },

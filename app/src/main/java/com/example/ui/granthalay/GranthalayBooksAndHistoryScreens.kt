@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -199,6 +200,8 @@ private fun AllBooksScreenContent(
         val base = books.filter { b ->
             val matchQuery = qLow.isEmpty() ||
                 b.title.lowercase().contains(qLow) ||
+                b.titleEn.lowercase().contains(qLow) ||
+                b.titleSa.lowercase().contains(qLow) ||
                 b.bookCode.lowercase().contains(qLow) ||
                 b.authorName.lowercase().contains(qLow) ||
                 b.searchHay.lowercase().contains(qLow)
@@ -460,6 +463,8 @@ private fun MyBooksScreenContent(
         data.books.filter { b ->
             val matchQ = qLow.isEmpty() ||
                 b.title.lowercase().contains(qLow) ||
+                b.titleEn.lowercase().contains(qLow) ||
+                b.titleSa.lowercase().contains(qLow) ||
                 b.bookCode.lowercase().contains(qLow) ||
                 b.searchHay.lowercase().contains(qLow)
             val matchDate = !recentOnly || b.purchasedTimestamp == 0L || b.purchasedTimestamp >= thirtyDaysAgoSec
@@ -649,21 +654,23 @@ private fun MyBooksScreenContent(
                                 onClick = { onReadBook(book) },
                                 colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                Text("पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 18.sp)
                             }
                             OutlinedButton(
                                 onClick = { onDetailBook(book) },
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, GlMaroonDeep),
-                                modifier = Modifier.height(44.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("विवरण", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                Text("विवरण", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
                             }
                         }
                     }
@@ -817,9 +824,10 @@ private fun CategoryViewScreenContent(
                             onClick = { onApplyFilter(data.categoryCode, qInput, format, sort) },
                             colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(50.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 50.dp)
                         ) {
-                            Text("लागू", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                            Text("लागू", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
                         }
                     }
 

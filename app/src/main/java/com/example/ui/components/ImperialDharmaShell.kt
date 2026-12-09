@@ -82,7 +82,6 @@ import com.example.ui.onboarding.AppLanguage
 import com.example.ui.theme.CinzelDecorativeFontFamily
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
-import com.example.util.QrAndCardHelper
 
 enum class ImperialNavTab {
     HOME,
@@ -206,9 +205,9 @@ fun ImperialDharmaShell(
     onOpenGranthalay: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
     val isHi = language == AppLanguage.HI
     var isMenuOpen by remember { mutableStateOf(false) }
+    var comingSoonFeature by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = isMenuOpen) {
         isMenuOpen = false
@@ -222,8 +221,26 @@ fun ImperialDharmaShell(
         ) {
             onOpenGranthalay()
         } else {
-            QrAndCardHelper.openExternalUrl(context, url)
+            val featureLabel = when (url) {
+                PortalUrls.SANGAM -> if (isHi) "संगम (Sangam)" else "Sangam"
+                PortalUrls.SAMITI_HOME -> if (isHi) "सनातन सेवा समिति" else "Sanatan Seva Samiti"
+                PortalUrls.SAMVAD -> if (isHi) "संवाद (Samvad)" else "Samvad"
+                PortalUrls.MART -> if (isHi) "मार्ट (Mart)" else "Mart"
+                PortalUrls.ASTROLOGY -> if (isHi) "ज्योतिष (Astrology)" else "Astrology"
+                PortalUrls.VASTU -> if (isHi) "वास्तु (Vastu)" else "Vastu"
+                PortalUrls.NOTIFICATIONS -> if (isHi) "सूचनाएं (Notifications)" else "Notifications"
+                else -> if (isHi) "यह सेवा" else "This Service"
+            }
+            comingSoonFeature = featureLabel
         }
+    }
+
+    comingSoonFeature?.let { featureTitle ->
+        SanatanamComingSoonDialog(
+            featureTitle = featureTitle,
+            isHindi = isHi,
+            onDismiss = { comingSoonFeature = null }
+        )
     }
 
     BoxWithConstraints(
@@ -447,7 +464,8 @@ fun ImperialDharmaHeader(
                         style = TextStyle(
                             fontFamily = if (isHi) TiroDevanagariFontFamily else PoppinsFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = if (isHi) 11.sp else 9.5.sp,
+                            fontSize = if (isHi) 11.5.sp else 9.5.sp,
+                            lineHeight = if (isHi) 16.sp else 14.sp,
                             letterSpacing = if (isHi) 0.3.sp else 0.9.sp,
                             color = ImperialGoldBright.copy(alpha = 0.9f)
                         ),
@@ -570,6 +588,7 @@ fun ImperialDharmaHeader(
                                     fontFamily = PoppinsFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     color = ImperialIvoryInk
                                 ),
                                 maxLines = 1,
@@ -581,6 +600,7 @@ fun ImperialDharmaHeader(
                                     fontFamily = PoppinsFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 9.sp,
+                                    lineHeight = 13.sp,
                                     color = ImperialGoldWarm
                                 ),
                                 maxLines = 1,

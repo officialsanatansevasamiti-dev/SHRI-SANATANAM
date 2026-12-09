@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,13 +43,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.GranthalayBook
 import com.example.data.GranthalayReaderBlock
 import com.example.data.GranthalayReaderData
 import com.example.data.GranthalayTocNode
@@ -107,8 +111,10 @@ fun GranthalayReaderScreen(
     fallbackTitle: String,
     isLoading: Boolean,
     errorMessage: String?,
+    recommendedBooks: List<GranthalayBook> = emptyList(),
     onBackClick: () -> Unit,
     onOpenDetailClick: (detailUrl: String, title: String, cover: String) -> Unit,
+    onOpenRecommendedBook: (GranthalayBook) -> Unit = {},
     onRefresh: () -> Unit,
     onProgressChanged: (blockIndex: Int, totalBlocks: Int) -> Unit
 ) {
@@ -347,13 +353,16 @@ fun GranthalayReaderScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Text(
                                         text = if (reader.displayPrice.isNotBlank()) "पुस्तक विवरण पर जाएँ एवं खरीदें (${reader.displayPrice})" else "पुस्तक विवरण पर जाएँ एवं खरीदें",
                                         color = GlGoldLight,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                                 OutlinedButton(
@@ -498,20 +507,31 @@ fun GranthalayReaderScreen(
                                             style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = mutedColor),
                                             modifier = Modifier.align(Alignment.End)
                                         )
-                                        chunk.forEach { blk ->
-                                            ReaderBlockView(
-                                                block = blk,
-                                                fontSizeSp = fontSizeSp,
-                                                isHighlighted = isSpeaking && activeBlockIndex == blk.index,
-                                                darkTheme = darkTheme,
-                                                textColor = textColor,
-                                                surfaceColor = surfaceColor,
-                                                onClick = { speakBlockAt(blk.index) }
-                                            )
+                                            chunk.forEach { blk ->
+                                                ReaderBlockView(
+                                                    block = blk,
+                                                    fontSizeSp = fontSizeSp,
+                                                    isHighlighted = isSpeaking && activeBlockIndex == blk.index,
+                                                    darkTheme = darkTheme,
+                                                    textColor = textColor,
+                                                    surfaceColor = surfaceColor,
+                                                    onClick = { speakBlockAt(blk.index) }
+                                                )
+                                            }
+                                            if (pageIdx == pageChunks.lastIndex && recommendedBooks.isNotEmpty()) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                ReaderEndRecommendationsCard(
+                                                    recommendedBooks = recommendedBooks,
+                                                    darkTheme = darkTheme,
+                                                    surfaceColor = surfaceColor,
+                                                    textColor = textColor,
+                                                    mutedColor = mutedColor,
+                                                    onOpenRecommendedBook = onOpenRecommendedBook
+                                                )
+                                            }
                                         }
                                     }
-                                }
-                            } else {
+                                } else {
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize(),
@@ -528,6 +548,18 @@ fun GranthalayReaderScreen(
                                             surfaceColor = surfaceColor,
                                             onClick = { speakBlockAt(blk.index) }
                                         )
+                                    }
+                                    if (recommendedBooks.isNotEmpty()) {
+                                        item(key = "reader_end_recs") {
+                                            ReaderEndRecommendationsCard(
+                                                recommendedBooks = recommendedBooks,
+                                                darkTheme = darkTheme,
+                                                surfaceColor = surfaceColor,
+                                                textColor = textColor,
+                                                mutedColor = mutedColor,
+                                                onOpenRecommendedBook = onOpenRecommendedBook
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -571,7 +603,7 @@ fun GranthalayReaderScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                            imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
                                             contentDescription = if (isSpeaking) "बोलना बंद करें" else "बोलकर सुनाएं",
                                             tint = if (isSpeaking) GlMaroonDark else GlGoldLight
                                         )
@@ -621,9 +653,9 @@ private fun ReaderBottomControlBtn(label: String, onClick: () -> Unit) {
         shape = RoundedCornerShape(12.dp),
         color = GlMaroonDeep,
         border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f)),
-        modifier = Modifier.size(width = 50.dp, height = 42.dp)
+        modifier = Modifier.defaultMinSize(minWidth = 50.dp, minHeight = 48.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
             Text(
                 text = label,
                 style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GlGoldLight)
@@ -814,7 +846,7 @@ private fun TocNodeBranch(
                     modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
-                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowRight,
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = null,
                         tint = GlMaroonDeep,
                         modifier = Modifier.size(18.dp)
@@ -844,6 +876,137 @@ private fun TocNodeBranch(
                     expandedMap = expandedMap,
                     onSelectBlock = onSelectBlock
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderEndRecommendationsCard(
+    recommendedBooks: List<GranthalayBook>,
+    darkTheme: Boolean,
+    surfaceColor: Color,
+    textColor: Color,
+    mutedColor: Color,
+    onOpenRecommendedBook: (GranthalayBook) -> Unit
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = surfaceColor,
+        border = BorderStroke(1.2.dp, GlGoldBrush),
+        shadowElevation = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 12.dp)
+            .testTag("gl_reader_end_recommendations")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "📖 यह पुस्तक पूरी हुई! आगे ये पुस्तकें पढ़ें",
+                style = TextStyle(
+                    fontFamily = TiroDevanagariFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    color = if (darkTheme) GlGoldLight else GlMaroonDeep
+                )
+            )
+            Text(
+                text = "आपकी पठन रुचि के अनुसार ग्रंथालय की अगली श्रेष्ठ पुस्तकें:",
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = mutedColor
+                )
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(recommendedBooks, key = { "rend_" + it.bookUrl + "_" + it.id }) { book ->
+                    Surface(
+                        onClick = { onOpenRecommendedBook(book) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (darkTheme) Color(0xFF332219) else GlCreamBg,
+                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.75f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(126.dp)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                    .crossfade(true)
+                                    .build(),
+                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                contentDescription = book.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.75f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(GlCardWarmTint)
+                            )
+                            Text(
+                                text = book.title,
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = textColor
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                minLines = 2
+                            )
+                            if (book.bookCode.isNotBlank()) {
+                                Text(
+                                    text = "कोड: ${book.bookCode}",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontSize = 10.sp,
+                                        color = if (darkTheme) GlGold else GlMaroonWarm
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = GlMaroonDeep,
+                                border = BorderStroke(0.8.dp, GlGold)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "पढ़ें →",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
+                                            color = GlGoldLight
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

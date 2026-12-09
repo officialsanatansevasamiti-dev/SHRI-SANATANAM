@@ -58,6 +58,7 @@ data class GranthalayBook(
     val categoryName: String = "",
     val id: Int = 0,
     val titleEn: String = "",
+    val titleSa: String = "",
     val bookCode: String = "",
     val slug: String = "",
     val priceNum: Double = 0.0,

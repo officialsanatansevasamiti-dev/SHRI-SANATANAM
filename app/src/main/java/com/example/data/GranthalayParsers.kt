@@ -305,19 +305,26 @@ object GranthalayParsers {
         val allBooksCatalog = if (booksCatalogRaw != null) {
             SimpleJson.parseArray(booksCatalogRaw).mapNotNull { obj ->
                 val map = obj as? Map<*, *> ?: return@mapNotNull null
-                val title = map.str("title").ifBlank { map.str("title_en") }
+                val title = map.str("title").ifBlank { map.str("title_en") }.ifBlank { map.str("title_sa") }
                 if (title.isBlank()) return@mapNotNull null
+                val titleEn = map.str("title_en")
+                val titleSa = map.str("title_sa").ifBlank { map.str("sanskrit_title") }.ifBlank { map.str("title_sanskrit") }
                 val url = resolveGranthalayPageUrl(map.str("url"))
                 val code = map.str("code")
+                val extraHay = listOf(map.str("search_hay"), map.str("search"), map.str("authors"), map.str("category"))
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
                 GranthalayBook(
                     id = map.intVal("id"),
                     title = title,
-                    titleEn = map.str("title_en"),
+                    titleEn = titleEn,
+                    titleSa = titleSa,
                     bookUrl = url,
                     detailUrl = url,
                     coverUrl = resolveGranthalayMediaUrl(map.str("image")),
                     bookCode = code,
-                    searchHay = "$title ${map.str("title_en")} $code".lowercase()
+                    authorName = map.str("authors"),
+                    searchHay = "$title $titleEn $titleSa $code $extraHay".lowercase().trim()
                 )
             }
         } else {
@@ -818,17 +825,17 @@ object GranthalayParsers {
         }.ifBlank { fallbackTitle.ifBlank { "ग्रंथ विवरण" } }
 
         val bookCode = stripInlineHtml(
-            Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\bsacred-code-pill\\b[^\"']*[\"'][^>]*>(.*?)</span>")
+            Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\b(?:sacred-code-pill|code-badge)\\b[^\"']*[\"'][^>]*>(.*?)</span>")
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
-        ).removePrefix("कोड:").trim()
+        ).removePrefix("कोड:").removePrefix("Code:").trim()
 
         val bookTypeLabel = stripInlineHtml(
-            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bkhand-badge\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+            Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:book-type-pill|khand-badge)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
         )
 
         val tagline = stripInlineHtml(
-            Regex("(?is)<p\\b[^>]*class=[\"'][^\"']*\\bbook-tagline\\b[^\"']*[\"'][^>]*>(.*?)</p>")
+            Regex("(?is)<p\\b[^>]*class=[\"'][^\"']*\\b(?:book-tagline|tagline)\\b[^\"']*[\"'][^>]*>(.*?)</p>")
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
         )
 
@@ -848,7 +855,7 @@ object GranthalayParsers {
 
         val ogImage = Regex("(?is)<meta\\b[^>]*property=[\"']og:image[\"'][^>]*content=[\"']([^\"']*)[\"']")
             .find(html)?.groupValues?.getOrNull(1).orEmpty()
-        val detailImg = Regex("(?is)<img\\b([^>]*class=[\"'][^\"']*(?:cover|book-img|thumb|poster)[^\"']*[\"'][^>]*)>")
+        val detailImg = Regex("(?is)<img\\b([^>]*class=[\"'][^\"']*(?:cover|book-img|thumb|poster|showcase-img)[^\"']*[\"'][^>]*)>")
             .find(html)?.groupValues?.getOrNull(1)
             ?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }.orEmpty()
         val coverUrl = mediaItems.firstOrNull { it.type == "image" }?.src?.takeIf { it.isNotBlank() }
@@ -871,13 +878,19 @@ object GranthalayParsers {
             ?.let(::resolveGranthalayPageUrl).orEmpty()
         val isLoggedIn = SimpleJson.extractJsAssignment(html, "IS_LOGGED_IN")
             ?.trim()?.equals("true", ignoreCase = true) ?: true
+        val walletBarText = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bwallet-info-bar\\b[^\"']*[\"'][^>]*>.*?<strong>(.*?)</strong>")
+            .find(html)?.groupValues?.getOrNull(1)?.let(::stripInlineHtml).orEmpty()
+        val walletBalFromBar = Regex("[\\d,.]+").find(walletBarText)?.value?.replace(",", "")?.toDoubleOrNull()
         val walletBalNum = SimpleJson.extractJsAssignment(html, "WALLET_BAL_NUM")
-            ?.trim()?.toDoubleOrNull() ?: 0.0
+            ?.trim()?.toDoubleOrNull() ?: walletBalFromBar ?: 0.0
+        val walletBalFormattedClean = walletBarText.replace("₹", "").trim()
+            .takeIf { it.isNotBlank() && Regex("\\d").containsMatchIn(it) }
+            ?: formatCleanAmount(walletBalNum)
         val bookPriceJs = SimpleJson.extractJsAssignment(html, "BOOK_PRICE_NUM")
             ?.trim()?.toDoubleOrNull()
 
-        // Category chips
-        val categoryChips = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\bcat-tag\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
+        // Category chips (.cat-chip from book.php OR .cat-tag legacy)
+        val categoryChips = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\b(?:cat-chip|cat-tag)\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
             .findAll(html).mapNotNull { m ->
                 val url = resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(m.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
                 val name = stripInlineHtml(m.groupValues[2])
@@ -887,18 +900,19 @@ object GranthalayParsers {
                     nameHi = name,
                     url = url
                 )
-            }.toList()
+            }.distinctBy { it.nameHi + "|" + it.url }.toList()
 
-        // Quick Stats (भाषा, कुल पृष्ठ, मूल्य)
+        // Quick Stats (.stat-item/.stat-label/.stat-val from book.php OR .stat-box/.stat-lbl/.stat-val)
         var languageLabel = "हिन्दी"
         var pageCountText = ""
+        var wordCountText = ""
         var priceLabelFromStats = ""
         var originalPriceText = ""
-        val statMatches = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bstat-box\\b[^\"']*[\"'][^>]*>").findAll(html)
+        val statMatches = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\b(?:stat-item|stat-box)\\b[^\"']*[\"'][^>]*>").findAll(html)
         for (st in statMatches) {
             val block = extractBalancedTagBlock(html, st.range.first, "div") ?: continue
             val lbl = stripInlineHtml(
-                Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bstat-lbl\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\b(?:stat-label|stat-lbl)\\b[^\"']*[\"'][^>]*>(.*?)</div>")
                     .find(block)?.groupValues?.getOrNull(1).orEmpty()
             )
             val valRaw = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bstat-val\\b[^\"']*[\"'][^>]*>(.*?)</div>")
@@ -907,10 +921,11 @@ object GranthalayParsers {
             when {
                 lbl.contains("भाषा") -> if (valText.isNotBlank()) languageLabel = valText
                 lbl.contains("पृष्ठ") -> pageCountText = valText
+                lbl.contains("शब्द") -> wordCountText = valText
                 lbl.contains("मूल्य") -> {
-                    originalPriceText = Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\bprice-orig\\b[^\"']*[\"'][^>]*>(.*?)</span>")
+                    originalPriceText = Regex("(?is)<(?:span|s)\\b[^>]*class=[\"'][^\"']*\\b(?:price-orig|orig-price)\\b[^\"']*[\"'][^>]*>(.*?)</(?:span|s)>")
                         .find(valRaw)?.groupValues?.getOrNull(1)?.let(::stripInlineHtml).orEmpty()
-                    val cleanPrice = Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\bprice-orig\\b[^\"']*[\"'][^>]*>.*?</span>")
+                    val cleanPrice = Regex("(?is)<(?:span|s)\\b[^>]*class=[\"'][^\"']*\\b(?:price-orig|orig-price)\\b[^\"']*[\"'][^>]*>.*?</(?:span|s)>")
                         .replace(valRaw, "").let(::stripInlineHtml)
                     priceLabelFromStats = cleanPrice.ifBlank { valText }
                 }
@@ -922,12 +937,13 @@ object GranthalayParsers {
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
         ).trim()
 
-        val priceText = priceLabelFromStats.ifBlank {
+        val rawPriceText = priceLabelFromStats.ifBlank {
             stripInlineHtml(
                 Regex("(?is)<(?:span|div)[^>]*class=[\"'][^\"']*(?:price-tag|book-price|price)[^\"']*[\"'][^>]*>(.*?)</(?:span|div)>")
                     .find(html)?.groupValues?.getOrNull(1).orEmpty()
             )
         }
+        val priceText = normalizeRupeeText(rawPriceText)
         val lowerHtml = html.lowercase()
         val parsedPriceNum = bookPriceJs ?: Regex("[\\d,.]+").find(priceText)?.value?.replace(",", "")?.toDoubleOrNull() ?: 0.0
         val isFree = priceText.contains("निःशुल्क") || priceText.contains("free", ignoreCase = true) ||
@@ -939,24 +955,25 @@ object GranthalayParsers {
             (!hasBuyBtn && hasReadNowBtn)
         val canReadBook = isFree || isPurchased
 
-        // Intro tab (#tab-intro)
-        val introTabHtml = Regex("(?is)<div\\b[^>]*id=[\"']tab-intro[\"'][^>]*>").find(html)?.let {
+        // Intro tab (#panel-intro from book.php OR #tab-intro legacy)
+        val introTabHtml = (Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-intro|tab-intro)[\"'][^>]*>").find(html)?.let {
             extractBalancedTagBlock(html, it.range.first, "div")
-        }.orEmpty()
+        }).orEmpty()
         val shortIntro = stripHtmlTags(
             Regex("(?is)<p\\b[^>]*class=[\"'][^\"']*\\bintro-short\\b[^\"']*[\"'][^>]*>(.*?)</p>")
                 .find(introTabHtml)?.groupValues?.getOrNull(1).orEmpty()
         )
-        val fullIntro = stripHtmlTags(
-            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bfull-desc-box\\b[^\"']*[\"'][^>]*>").find(introTabHtml)?.let {
+        val panelIntroText = stripHtmlTags(
+            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\b(?:intro-text|full-desc-box)\\b[^\"']*[\"'][^>]*>").find(introTabHtml)?.let {
                 extractBalancedTagBlock(introTabHtml, it.range.first, "div")
-            }.orEmpty()
+            } ?: introTabHtml
         ).removePrefix("विस्तृत ग्रंथ परिचय").trim()
+        val fullIntro = if (panelIntroText.isNotBlank() && panelIntroText != shortIntro) panelIntroText else ""
         val descFallback = stripHtmlTags(
             Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*(?:book-description|book-desc|description|synopsis|about-book)[^\"']*[\"'][^>]*>(.*?)</div>")
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
         ).ifBlank { ogDesc }
-        val combinedDescription = listOf(shortIntro, fullIntro).filter { it.isNotBlank() }.joinToString("\n\n")
+        val combinedDescription = listOf(shortIntro, fullIntro).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
             .ifBlank { descFallback }
 
         // Deities section (.deities-grid / .deity-card)
@@ -981,8 +998,8 @@ object GranthalayParsers {
                 )
             }.distinctBy { it.name + "|" + it.profileUrl }.toList()
 
-        // Authors & Contributors (#tab-authors)
-        val authorsTabHtml = Regex("(?is)<div\\b[^>]*id=[\"']tab-authors[\"'][^>]*>").find(html)?.let {
+        // Authors & Contributors (#panel-authors from book.php OR #tab-authors legacy)
+        val authorsTabHtml = Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-authors|tab-authors)[\"'][^>]*>").find(html)?.let {
             extractBalancedTagBlock(html, it.range.first, "div")
         }.orEmpty()
         val contributors = parseContributors(authorsTabHtml)
@@ -1002,49 +1019,64 @@ object GranthalayParsers {
                 resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
             }.orEmpty()
 
-        // Publisher & Metadata (#tab-pub)
-        val pubTabHtml = Regex("(?is)<div\\b[^>]*id=[\"']tab-pub[\"'][^>]*>").find(html)?.let {
+        // Publisher & Metadata (#panel-publisher from book.php OR #tab-pub legacy)
+        val pubTabHtml = Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-publisher|tab-pub)[\"'][^>]*>").find(html)?.let {
             extractBalancedTagBlock(html, it.range.first, "div")
         }.orEmpty()
-        val pubCardHtml = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bpub-card\\b[^\"']*[\"'][^>]*>").find(pubTabHtml)?.let {
-            extractBalancedTagBlock(pubTabHtml, it.range.first, "div")
+        val pubCardMatch = Regex("(?is)<(div|a)\\b[^>]*class=[\"'][^\"']*\\b(?:person-card|pub-card|pub-link-btn)\\b[^\"']*[\"'][^>]*>").find(pubTabHtml)
+        val pubCardHtml = pubCardMatch?.let { m ->
+            extractBalancedTagBlock(pubTabHtml, m.range.first, m.groupValues[1].lowercase())
         }.orEmpty()
+        val pubLinkBlock = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\bpub-link-btn\\b[^\"']*[\"'][^>]*)>(.*?)</a>").find(pubTabHtml)
         val publisherName = stripInlineHtml(
-            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-name\\b[^\"']*[\"'][^>]*>(.*?)</div>")
-                .find(pubCardHtml)?.groupValues?.getOrNull(1).orEmpty()
+            Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:person-name|contrib-name)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
+                .find(pubCardHtml)?.groupValues?.getOrNull(1)
+                ?: Regex("(?is)<span[^>]*>(.*?)</span>").find(pubLinkBlock?.groupValues?.getOrNull(2).orEmpty())?.groupValues?.getOrNull(1)
+                ?: pubLinkBlock?.groupValues?.getOrNull(2).orEmpty()
         )
         val publisherRole = stripInlineHtml(
-            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-role\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+            Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:person-role|contrib-role)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
                 .find(pubCardHtml)?.groupValues?.getOrNull(1).orEmpty()
         )
         val publisherBannerUrl = resolveGranthalayMediaUrl(
             Regex("(?is)<img\\b([^>]*class=[\"'][^\"']*\\bpub-banner\\b[^\"']*[\"'][^>]*)>")
-                .find(pubCardHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }.orEmpty()
+                .find(pubTabHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                ?: Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bpub-banner\\b[^\"']*[\"'][^>]*>.*?<img\\b([^>]*)>")
+                    .find(pubTabHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                ?: ""
         )
         val publisherPhotoUrl = resolveGranthalayMediaUrl(
-            Regex("(?is)<img\\b([^>]*class=[\"'][^\"']*\\bpub-avatar\\b[^\"']*[\"'][^>]*)>")
-                .find(pubCardHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }.orEmpty()
+            Regex("(?is)<img\\b([^>]*class=[\"'][^\"']*\\b(?:pub-avatar|person-photo)\\b[^\"']*[\"'][^>]*)>")
+                .find(pubCardHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                ?: IMG_REGEX.find(pubCardHtml)?.groupValues?.getOrNull(1)?.let { ATTR_SRC_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                ?: ""
         )
-        val publisherProfileUrl = ANCHOR_REGEX.find(pubCardHtml)?.let { a ->
+        val publisherProfileUrl = pubLinkBlock?.let { a ->
             resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
-        }.orEmpty()
+        }
+            ?: pubCardMatch?.let { m ->
+                ATTR_HREF_REGEX.find(m.value)?.groupValues?.getOrNull(1)?.let(::resolveGranthalayPageUrl)
+            }
+            ?: ANCHOR_REGEX.find(pubCardHtml)?.let { a ->
+                resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
+            }.orEmpty()
 
         val metadataRows = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bmeta-row\\b[^\"']*[\"'][^>]*>").findAll(pubTabHtml)
             .mapNotNull { m ->
                 val block = extractBalancedTagBlock(pubTabHtml, m.range.first, "div") ?: return@mapNotNull null
                 val k = stripInlineHtml(
-                    Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\bmeta-k\\b[^\"']*[\"'][^>]*>(.*?)</span>")
+                    Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\b(?:meta-key|meta-k)\\b[^\"']*[\"'][^>]*>(.*?)</span>")
                         .find(block)?.groupValues?.getOrNull(1).orEmpty()
                 )
                 val v = stripInlineHtml(
-                    Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\bmeta-v\\b[^\"']*[\"'][^>]*>(.*?)</span>")
+                    Regex("(?is)<span\\b[^>]*class=[\"'][^\"']*\\b(?:meta-val|meta-v)\\b[^\"']*[\"'][^>]*>(.*?)</span>")
                         .find(block)?.groupValues?.getOrNull(1).orEmpty()
                 )
                 if (k.isBlank() || v.isBlank()) null else GranthalayMetaRow(k, v)
             }.toList()
 
-        // Other Khands (#tab-khands)
-        val khandsTabHtml = Regex("(?is)<div\\b[^>]*id=[\"']tab-khands[\"'][^>]*>").find(html)?.let {
+        // Other Khands (#panel-khands from book.php OR #tab-khands legacy)
+        val khandsTabHtml = Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-khands|tab-khands)[\"'][^>]*>").find(html)?.let {
             extractBalancedTagBlock(html, it.range.first, "div")
         }.orEmpty()
         val otherKhands = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\bkhand-item\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
@@ -1055,42 +1087,54 @@ object GranthalayParsers {
                     ATTR_SRC_REGEX.find(IMG_REGEX.find(inner)?.groupValues?.getOrNull(1).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
                 )
                 val badge = stripInlineHtml(
-                    Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bkhand-item-badge\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                    Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:khand-item-badge|khand-num)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
                         .find(inner)?.groupValues?.getOrNull(1).orEmpty()
                 )
                 val title = stripInlineHtml(
                     Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bkhand-item-title\\b[^\"']*[\"'][^>]*>(.*?)</div>")
-                        .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                        .find(inner)?.groupValues?.getOrNull(1)
+                        ?: Regex("(?is)<strong[^>]*>(.*?)</strong>").find(inner)?.groupValues?.getOrNull(1)
+                        ?: inner
                 )
-                val price = stripInlineHtml(
-                    Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bkhand-item-price\\b[^\"']*[\"'][^>]*>(.*?)</div>")
-                        .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                val price = normalizeRupeeText(
+                    stripInlineHtml(
+                        Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bkhand-item-price\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                            .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                    )
                 )
                 if (title.isBlank() || url.isBlank()) null
                 else GranthalayBook(
                     title = title,
                     bookUrl = url,
                     detailUrl = url,
-                    coverUrl = thumb,
+                    coverUrl = thumb.ifBlank { coverUrl },
                     tagline = badge,
                     priceText = price,
                     isFree = price.contains("निःशुल्क") || price.contains("free", ignoreCase = true)
                 )
             }.toList()
 
-        // Endless category rows (.endless-sec)
-        val endlessRows = Regex("(?is)<section\\b[^>]*class=[\"'][^\"']*\\bendless-sec\\b[^\"']*[\"'][^>]*>")
+        // Endless category carousels (.section-card / .sug-book-card from book.php OR .endless-sec / .mini-book legacy)
+        val endlessRows = Regex("(?is)<section\\b[^>]*class=[\"'][^\"']*\\b(?:section-card|endless-sec)\\b[^\"']*[\"'][^>]*>")
             .findAll(html).mapNotNull { m ->
                 val block = extractBalancedTagBlock(html, m.range.first, "section") ?: return@mapNotNull null
-                val headA = ANCHOR_REGEX.find(block)
+                val headA = ANCHOR_REGEX.find(block)?.takeIf { a ->
+                    val cls = ATTR_CLASS_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty().lowercase()
+                    !cls.contains("sug-book-card") && !cls.contains("mini-book") && !cls.contains("deity-card")
+                }
                 val headTitle = stripInlineHtml(
-                    Regex("(?is)<h3[^>]*>(.*?)</h3>").find(block)?.groupValues?.getOrNull(1)
+                    Regex("(?is)<h2\\b[^>]*class=[\"'][^\"']*\\bsec-title\\b[^\"']*[\"'][^>]*>(.*?)</h2>").find(block)?.groupValues?.getOrNull(1)
+                        ?: Regex("(?is)<h[23][^>]*>(.*?)</h[23]>").find(block)?.groupValues?.getOrNull(1)
                         ?: headA?.groupValues?.getOrNull(2).orEmpty()
                 )
                 val catUrl = headA?.let { a ->
                     resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
-                }.orEmpty()
-                val miniCards = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\bmini-book\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
+                }.orEmpty().ifBlank {
+                    categoryChips.firstOrNull { chip ->
+                        headTitle.contains(chip.nameHi, ignoreCase = true)
+                    }?.url.orEmpty()
+                }
+                val miniCards = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\b(?:sug-book-card|mini-book)\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
                     .findAll(block).mapNotNull { b ->
                         val u = resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(b.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
                         val inner = b.groupValues[2]
@@ -1098,21 +1142,25 @@ object GranthalayParsers {
                             ATTR_SRC_REGEX.find(IMG_REGEX.find(inner)?.groupValues?.getOrNull(1).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
                         )
                         val t = stripInlineHtml(
-                            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bmini-book-title\\b[^\"']*[\"'][^>]*>(.*?)</div>")
-                                .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\b(?:sug-book-title|mini-book-title)\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                                .find(inner)?.groupValues?.getOrNull(1)
+                                ?: ATTR_ALT_REGEX.find(IMG_REGEX.find(inner)?.groupValues?.getOrNull(1).orEmpty())?.groupValues?.getOrNull(1)
+                                ?: inner
                         )
-                        val p = stripInlineHtml(
-                            Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bmini-book-price\\b[^\"']*[\"'][^>]*>(.*?)</div>")
-                                .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                        val p = normalizeRupeeText(
+                            stripInlineHtml(
+                                Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:sug-read-tag|mini-book-price|price-tag)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
+                                    .find(inner)?.groupValues?.getOrNull(1).orEmpty()
+                            )
                         )
-                        if (t.isBlank() || u.isBlank()) null
+                        if (t.isBlank() || u.isBlank() || u == bookUrl) null
                         else GranthalayBook(
                             title = t,
                             bookUrl = u,
                             detailUrl = u,
                             coverUrl = img,
                             priceText = p,
-                            isFree = p.contains("निःशुल्क") || p.contains("free", ignoreCase = true)
+                            isFree = p.contains("निःशुल्क") || p.contains("free", ignoreCase = true) || p.contains("पढ़ें")
                         )
                     }.toList()
                 if (miniCards.isEmpty()) null
@@ -1120,7 +1168,7 @@ object GranthalayParsers {
                     title = headTitle.ifBlank { "सुझावित पुस्तकें" },
                     categoryCode = extractCategoryCode(catUrl),
                     categoryUrl = catUrl,
-                    books = miniCards
+                    books = miniCards.distinctBy { it.bookUrl }
                 )
             }.toList()
 
@@ -1161,8 +1209,9 @@ object GranthalayParsers {
             }.orEmpty()
         }
 
-        val related = parseFeaturedBookCards(html).filterNot { it.bookUrl == bookUrl }
-            .ifEmpty { endlessRows.firstOrNull()?.books.orEmpty().filterNot { it.bookUrl == bookUrl } }
+        val related = (parseFeaturedBookCards(html) + endlessRows.flatMap { it.books })
+            .filterNot { it.bookUrl == bookUrl }
+            .distinctBy { it.bookUrl }
 
         return GranthalayBookDetail(
             title = h1Title,
@@ -1187,11 +1236,12 @@ object GranthalayParsers {
             categoryChips = categoryChips,
             languageLabel = languageLabel,
             pageCountText = pageCountText,
-            originalPriceText = originalPriceText,
+            wordCountText = wordCountText,
+            originalPriceText = normalizeRupeeText(originalPriceText),
             priceNum = parsedPriceNum,
             canReadBook = canReadBook,
             viewerWalletBalance = walletBalNum,
-            viewerWalletFormatted = formatCleanAmount(walletBalNum),
+            viewerWalletFormatted = walletBalFormattedClean,
             isLoggedIn = isLoggedIn,
             shortIntro = shortIntro,
             fullIntro = fullIntro,
@@ -1214,27 +1264,29 @@ object GranthalayParsers {
 
     private fun parseContributors(containerHtml: String): List<GranthalayContributor> {
         val out = mutableListOf<GranthalayContributor>()
-        val cards = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-card\\b[^\"']*[\"'][^>]*>").findAll(containerHtml)
+        val cards = Regex("(?is)<(div|a)\\b[^>]*class=[\"'][^\"']*\\b(?:person-card|contrib-card)\\b[^\"']*[\"'][^>]*>").findAll(containerHtml)
         for (m in cards) {
-            val block = extractBalancedTagBlock(containerHtml, m.range.first, "div") ?: continue
+            val tag = m.groupValues[1].lowercase()
+            val block = extractBalancedTagBlock(containerHtml, m.range.first, tag) ?: continue
             val photo = resolveGranthalayMediaUrl(
                 ATTR_SRC_REGEX.find(IMG_REGEX.find(block)?.groupValues?.getOrNull(1).orEmpty())?.groupValues?.getOrNull(1).orEmpty()
             )
             val role = stripInlineHtml(
-                Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-role\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:person-role|contrib-role)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
                     .find(block)?.groupValues?.getOrNull(1).orEmpty()
             )
             val name = stripInlineHtml(
-                Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-name\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                Regex("(?is)<(?:div|span)\\b[^>]*class=[\"'][^\"']*\\b(?:person-name|contrib-name)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span)>")
                     .find(block)?.groupValues?.getOrNull(1).orEmpty()
             )
             val bio = stripInlineHtml(
-                Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bcontrib-bio\\b[^\"']*[\"'][^>]*>(.*?)</div>")
+                Regex("(?is)<(?:div|span|p)\\b[^>]*class=[\"'][^\"']*\\b(?:person-bio|contrib-bio)\\b[^\"']*[\"'][^>]*>(.*?)</(?:div|span|p)>")
                     .find(block)?.groupValues?.getOrNull(1).orEmpty()
             )
-            val profileUrl = ANCHOR_REGEX.find(block)?.let { a ->
-                resolveGranthalayPageUrl(ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1).orEmpty())
-            }.orEmpty()
+            val profileUrl = (ATTR_HREF_REGEX.find(m.value)?.groupValues?.getOrNull(1)
+                ?: ANCHOR_REGEX.find(block)?.let { a -> ATTR_HREF_REGEX.find(a.groupValues[1])?.groupValues?.getOrNull(1) })
+                ?.let(::resolveGranthalayPageUrl)
+                .orEmpty()
             if (name.isNotBlank()) {
                 out.add(GranthalayContributor(name = name, role = role, bio = bio, photoUrl = photo, profileUrl = profileUrl))
             }
@@ -1390,9 +1442,9 @@ object GranthalayParsers {
             insufficientBalance = map.boolVal("insufficient_balance"),
             notLoggedIn = map.boolVal("not_logged_in"),
             message = map.str("message"),
-            amountFormatted = map.str("amount_formatted"),
+            amountFormatted = stripRupeePrefix(map.str("amount_formatted")),
             walletBalance = map.doubleVal("wallet_balance"),
-            walletFormatted = map.str("wallet_formatted"),
+            walletFormatted = stripRupeePrefix(map.str("wallet_formatted")),
             txId = map.str("tx_id"),
             readUrl = resolveGranthalayPageUrl(map.str("read_url"))
         )
@@ -1652,6 +1704,14 @@ object GranthalayParsers {
         }
         if (lower.contains("?cat=") && !lower.contains("book=")) return false
         return true
+    }
+
+    fun stripRupeePrefix(raw: String): String {
+        return raw.replace("₹", "").trim()
+    }
+
+    fun normalizeRupeeText(raw: String): String {
+        return raw.replace(Regex("₹\\s*₹+"), "₹").trim()
     }
 
     fun formatCleanAmount(value: Double): String {

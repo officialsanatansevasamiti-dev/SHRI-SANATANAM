@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,7 +84,9 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookDetail
+import com.example.data.GranthalayCategoryBlock
 import com.example.data.GranthalayCategoryItem
+import com.example.data.GranthalayParsers
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.GranthalayPurchaseResult
 import com.example.data.PortalUrls
@@ -105,6 +108,8 @@ fun GranthalayBookDetailScreen(
     errorMessage: String?,
     purchaseStep: PurchaseModalStep,
     purchaseResult: GranthalayPurchaseResult?,
+    extraEndlessRows: List<GranthalayCategoryBlock> = emptyList(),
+    extraRecommendedBooks: List<GranthalayBook> = emptyList(),
     onRefresh: () -> Unit,
     onOpenReader: (readUrl: String, detailUrl: String, title: String, cover: String) -> Unit,
     onOpenCategory: (GranthalayCategoryItem) -> Unit,
@@ -191,6 +196,23 @@ fun GranthalayBookDetailScreen(
             detail != null -> {
                 val readUrlResolved = detail.readActionUrl.ifBlank {
                     detail.bookUrl.trimEnd('/') + "/read/"
+                }
+                val walletClean = remember(detail.viewerWalletFormatted) {
+                    GranthalayParsers.stripRupeePrefix(detail.viewerWalletFormatted).ifBlank { "0.00" }
+                }
+                val priceDisplay = remember(detail.priceLabel, detail.priceNum, detail.isFree) {
+                    detail.priceLabel.ifBlank {
+                        if (detail.isFree) "निःशुल्क" else "₹${GranthalayParsers.formatCleanAmount(detail.priceNum)}"
+                    }
+                }
+                val allEndlessRows = remember(detail.endlessCategoryRows, extraEndlessRows) {
+                    (detail.endlessCategoryRows + extraEndlessRows)
+                        .distinctBy { it.categoryCode.ifBlank { it.title } + "|" + it.categoryUrl }
+                        .filter { it.books.isNotEmpty() }
+                }
+                val continuousBooks = remember(detail.relatedBooks, extraRecommendedBooks) {
+                    (detail.relatedBooks + extraRecommendedBooks)
+                        .distinctBy { it.bookUrl.ifBlank { it.slug.ifBlank { it.title } } }
                 }
                 val tabs = remember(detail.otherKhands) {
                     buildList {
@@ -396,14 +418,21 @@ fun GranthalayBookDetailScreen(
                             }
                         }
 
-                        // 3 Quick Stats Row (भाषा, कुल पृष्ठ, मूल्य)
+                        // Quick Stats Row (भाषा, कुल पृष्ठ / शब्द, मूल्य)
                         item(key = "quick_stats") {
+                            val pagesAndWords = remember(detail.pageCountText, detail.wordCountText) {
+                                listOf(detail.pageCountText, detail.wordCountText)
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                    .joinToString(" • ")
+                                    .ifBlank { "डिजिटल" }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DetailStatCard("भाषा", detail.languageLabel.ifBlank { "हिन्दी" }, Modifier.weight(1f))
-                                DetailStatCard("कुल पृष्ठ", detail.pageCountText.ifBlank { "डिजिटल" }, Modifier.weight(1f))
+                                DetailStatCard("कुल पृष्ठ", pagesAndWords, Modifier.weight(1f))
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = GlCardWhite,
@@ -414,14 +443,15 @@ fun GranthalayBookDetailScreen(
                                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Text("मूल्य", style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlInkMuted))
+                                        Text("मूल्य", style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, lineHeight = 14.sp, color = GlInkMuted))
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
-                                                text = detail.priceLabel.ifBlank { if (detail.isFree) "निःशुल्क" else "₹${detail.priceNum}" },
+                                                text = priceDisplay,
                                                 style = TextStyle(
                                                     fontFamily = PoppinsFontFamily,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 13.sp,
+                                                    lineHeight = 18.sp,
                                                     color = if (detail.isFree) GlFreeGreen else GlMaroonDeep
                                                 )
                                             )
@@ -431,6 +461,7 @@ fun GranthalayBookDetailScreen(
                                                     style = TextStyle(
                                                         fontFamily = PoppinsFontFamily,
                                                         fontSize = 10.sp,
+                                                        lineHeight = 14.sp,
                                                         color = GlInkMuted,
                                                         textDecoration = TextDecoration.LineThrough
                                                     )
@@ -459,29 +490,32 @@ fun GranthalayBookDetailScreen(
                                             onClick = { onOpenReader(readUrlResolved, detail.bookUrl, detail.title, detail.coverUrl) },
                                             colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
                                             shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp)
                                         ) {
                                             Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = Color.White)
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("📖 अभी पढ़ें (Read Now)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text("📖 अभी पढ़ें (Read Now)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp)
                                         }
                                     } else {
                                         Button(
                                             onClick = onOpenBuyModal,
                                             colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                                             shape = RoundedCornerShape(14.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(50.dp)
+                                                .defaultMinSize(minHeight = 50.dp)
                                                 .testTag("gl_buy_book_btn")
                                         ) {
                                             Icon(Icons.Rounded.ShoppingCart, contentDescription = null, tint = GlGoldLight)
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = "🛒 पुस्तक खरीदें — ${detail.priceLabel.ifBlank { "₹${detail.priceNum}" }}",
+                                                text = "🛒 पुस्तक खरीदें — $priceDisplay",
                                                 color = GlGoldLight,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 14.5.sp
+                                                fontSize = 14.5.sp,
+                                                lineHeight = 21.sp
                                             )
                                         }
                                         Row(
@@ -492,17 +526,17 @@ fun GranthalayBookDetailScreen(
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
                                                 Text(
-                                                    text = "आपका वॉलेट शेष: ₹${detail.viewerWalletFormatted}",
-                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = GlInkDark)
+                                                    text = "आपका वॉलेट शेष: ₹$walletClean",
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 17.sp, color = GlInkDark)
                                                 )
                                             }
                                             Text(
                                                 text = "+ पैसे जोड़ें",
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = GlMaroonDeep),
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 17.sp, color = GlMaroonDeep),
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .clickable(onClick = onOpenInrWallet)
-                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp)
                                             )
                                         }
                                     }
@@ -512,22 +546,24 @@ fun GranthalayBookDetailScreen(
                                             onClick = shareBook,
                                             shape = RoundedCornerShape(12.dp),
                                             border = BorderStroke(1.dp, GlGold),
-                                            modifier = Modifier.weight(1f).height(44.dp)
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                         ) {
                                             Icon(Icons.Rounded.Share, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("शेयर करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                            Text("शेयर करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
                                         }
                                         if (detail.pdfUrl.isNotBlank()) {
                                             OutlinedButton(
                                                 onClick = { onOpenPdfOrExternal(detail.pdfUrl) },
                                                 shape = RoundedCornerShape(12.dp),
                                                 border = BorderStroke(1.dp, GlMaroonDeep),
-                                                modifier = Modifier.weight(1f).height(44.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                             ) {
                                                 Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("PDF खोलें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                                Text("PDF खोलें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
                                             }
                                         }
                                     }
@@ -799,9 +835,9 @@ fun GranthalayBookDetailScreen(
                             }
                         }
 
-                        // Endless Category Carousels
-                        if (detail.endlessCategoryRows.isNotEmpty()) {
-                            items(detail.endlessCategoryRows, key = { "end_" + it.title + it.categoryUrl }) { catBlock ->
+                        // Endless Category Carousels + Continuous Recommendations (never ends abruptly)
+                        if (allEndlessRows.isNotEmpty()) {
+                            items(allEndlessRows, key = { "end_" + it.title + "_" + it.categoryUrl }) { catBlock ->
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -810,26 +846,42 @@ fun GranthalayBookDetailScreen(
                                     ) {
                                         Text(
                                             text = catBlock.title,
-                                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlMaroonDeep)
+                                            style = TextStyle(
+                                                fontFamily = TiroDevanagariFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                lineHeight = 22.sp,
+                                                color = GlMaroonDeep
+                                            ),
+                                            modifier = Modifier.weight(1f)
                                         )
                                         if (catBlock.categoryUrl.isNotBlank()) {
                                             Text(
                                                 text = "सभी देखें →",
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = GlMaroonWarm),
-                                                modifier = Modifier.clickable {
-                                                    onOpenCategory(
-                                                        GranthalayCategoryItem(
-                                                            code = catBlock.categoryCode,
-                                                            nameHi = catBlock.title,
-                                                            url = catBlock.categoryUrl
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 16.sp,
+                                                    color = GlMaroonWarm
+                                                ),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        onOpenCategory(
+                                                            GranthalayCategoryItem(
+                                                                code = catBlock.categoryCode,
+                                                                nameHi = catBlock.title,
+                                                                url = catBlock.categoryUrl
+                                                            )
                                                         )
-                                                    )
-                                                }
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        items(catBlock.books, key = { it.bookUrl }) { b ->
+                                        items(catBlock.books, key = { it.bookUrl + "_" + it.id }) { b ->
                                             Surface(
                                                 onClick = { onOpenRelatedBook(b) },
                                                 shape = RoundedCornerShape(12.dp),
@@ -848,6 +900,7 @@ fun GranthalayBookDetailScreen(
                                                     Text(
                                                         text = b.title,
                                                         fontSize = 11.sp,
+                                                        lineHeight = 15.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = GlInkDark,
                                                         maxLines = 2,
@@ -860,16 +913,24 @@ fun GranthalayBookDetailScreen(
                                     }
                                 }
                             }
-                        } else if (detail.relatedBooks.isNotEmpty()) {
-                            item(key = "related_header") {
+                        }
+
+                        if (continuousBooks.isNotEmpty()) {
+                            item(key = "continuous_recs_header") {
                                 Text(
-                                    text = "📚 संबंधित पुस्तकें",
-                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = GlInkDark)
+                                    text = "📚 ग्रंथालय से आगे पढ़ने योग्य पुस्तकें",
+                                    style = TextStyle(
+                                        fontFamily = TiroDevanagariFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
+                                        lineHeight = 22.sp,
+                                        color = GlMaroonDeep
+                                    )
                                 )
                             }
-                            item(key = "related_grid") {
+                            item(key = "continuous_recs_grid") {
                                 GlCompact4BookGrid(
-                                    books = detail.relatedBooks.take(8),
+                                    books = continuousBooks.take(12),
                                     onBookClick = onOpenRelatedBook
                                 )
                             }
@@ -894,21 +955,24 @@ fun GranthalayBookDetailScreen(
                                     onClick = { onOpenReader(readUrlResolved, detail.bookUrl, detail.title, detail.coverUrl) },
                                     colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(44.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("📖 अभी पढ़ें", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("📖 अभी पढ़ें", color = Color.White, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                                 }
                             } else {
                                 Button(
                                     onClick = onOpenBuyModal,
                                     colors = ButtonDefaults.buttonColors(containerColor = GlGoldBright),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(44.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Text(
-                                        text = "🛒 खरीदें — ${detail.priceLabel.ifBlank { "₹${detail.priceNum}" }}",
+                                        text = "🛒 खरीदें — $priceDisplay",
                                         color = GlMaroonDark,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 20.sp
                                     )
                                 }
                             }
@@ -916,11 +980,12 @@ fun GranthalayBookDetailScreen(
                                 onClick = shareBook,
                                 border = BorderStroke(1.dp, GlGold),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.height(44.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Icon(Icons.Rounded.Share, contentDescription = null, tint = GlGoldLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("शेयर", color = GlGoldLight, fontWeight = FontWeight.SemiBold)
+                                Text("शेयर", color = GlGoldLight, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
                             }
                         }
                     }
@@ -928,11 +993,13 @@ fun GranthalayBookDetailScreen(
 
                 // 4-Step Purchase Confirmation Modal matching book.php
                 if (purchaseStep != PurchaseModalStep.NONE) {
+                    val liveWallet = GranthalayParsers.stripRupeePrefix(purchaseResult?.walletFormatted.orEmpty())
+                        .ifBlank { walletClean }
                     PurchaseConfirmDialog(
                         step = purchaseStep,
                         bookTitle = detail.title,
-                        bookPriceLabel = detail.priceLabel.ifBlank { "₹${detail.priceNum}" },
-                        walletFormatted = purchaseResult?.walletFormatted?.ifBlank { detail.viewerWalletFormatted } ?: detail.viewerWalletFormatted,
+                        bookPriceLabel = priceDisplay,
+                        walletFormatted = liveWallet,
                         result = purchaseResult,
                         onDismiss = onDismissBuyModal,
                         onConfirmBuy = onConfirmBuyBook,
@@ -997,12 +1064,13 @@ private fun DetailStatCard(label: String, value: String, modifier: Modifier = Mo
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlInkMuted))
+            Text(label, style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, lineHeight = 14.sp, color = GlInkMuted))
             Text(
                 text = value,
-                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GlInkDark),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, color = GlInkDark),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -1020,6 +1088,9 @@ private fun PurchaseConfirmDialog(
     onOpenAddMoney: () -> Unit,
     onStartReading: () -> Unit
 ) {
+    val cleanWallet = remember(walletFormatted) {
+        GranthalayParsers.stripRupeePrefix(walletFormatted).ifBlank { "0.00" }
+    }
     Dialog(onDismissRequest = { if (step != PurchaseModalStep.LOADING) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1039,11 +1110,11 @@ private fun PurchaseConfirmDialog(
                     PurchaseModalStep.CONFIRM -> {
                         Text(
                             text = "🛒 ग्रंथ खरीदी की पुष्टि",
-                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GlMaroonDeep)
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp, color = GlMaroonDeep)
                         )
                         Text(
                             text = bookTitle,
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = GlInkDark),
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 19.sp, color = GlInkDark),
                             textAlign = TextAlign.Center
                         )
                         Surface(
@@ -1058,30 +1129,32 @@ private fun PurchaseConfirmDialog(
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("आपका वॉलेट शेष", fontSize = 12.5.sp, color = GlInkMuted)
-                                    Text("₹$walletFormatted", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlFreeGreen)
+                                    Text("₹$cleanWallet", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlFreeGreen)
                                 }
                             }
                         }
                         Text(
                             text = "खरीदी के बाद राशि आपके मुख्य वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted),
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = GlInkMuted),
                             textAlign = TextAlign.Center
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onDismiss,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(46.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("रद्द करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold)
+                                Text("रद्द करें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp)
                             }
                             Button(
                                 onClick = onConfirmBuy,
                                 colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(46.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
                             }
                         }
                     }
@@ -1090,11 +1163,11 @@ private fun PurchaseConfirmDialog(
                         CircularProgressIndicator(color = GlMaroonDeep, modifier = Modifier.size(46.dp))
                         Text(
                             text = "लेन-देन प्रक्रिया में है...",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlInkDark)
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp, color = GlInkDark)
                         )
                         Text(
                             text = "कृपया प्रतीक्षा करें, आपका वॉलेट सत्यापित हो रहा है।",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.sp, color = GlInkMuted),
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.sp, lineHeight = 17.sp, color = GlInkMuted),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -1107,39 +1180,43 @@ private fun PurchaseConfirmDialog(
                         }
                         Text(
                             text = if (result?.insufficientBalance == true) "वॉलेट में अपर्याप्त शेष" else "खरीदी असफल रही",
-                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFFB3261E))
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp, color = Color(0xFFB3261E))
                         )
                         Text(
                             text = result?.message?.ifBlank { "आपके वॉलेट में पर्याप्त राशि नहीं है।" } ?: "असफल",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, color = GlInkDark),
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, lineHeight = 19.sp, color = GlInkDark),
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "वर्तमान शेष: ₹$walletFormatted",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFB3261E))
+                            text = "वर्तमान शेष: ₹$cleanWallet",
+                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFB3261E))
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onDismiss,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(46.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("बंद करें", color = GlInkDark)
+                                Text("बंद करें", color = GlInkDark, lineHeight = 18.sp)
                             }
                             if (result?.insufficientBalance == true) {
                                 Button(
                                     onClick = onOpenAddMoney,
                                     colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(46.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("+ पैसे जोड़ें", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("+ पैसे जोड़ें", color = Color.White, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
                                 }
                             }
                         }
                     }
 
                     PurchaseModalStep.SUCCESS -> {
+                        val paidAmount = result?.amountFormatted?.let { GranthalayParsers.stripRupeePrefix(it) }.orEmpty()
+                        val txId = result?.txId.orEmpty()
                         Surface(shape = CircleShape, color = Color(0xFFE6F6ED), modifier = Modifier.size(62.dp)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = GlFreeGreen, modifier = Modifier.size(38.dp))
@@ -1147,18 +1224,18 @@ private fun PurchaseConfirmDialog(
                         }
                         Text(
                             text = "पुस्तक सफलतापूर्वक खरीदी गई!",
-                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = GlFreeGreen),
+                            style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp, color = GlFreeGreen),
                             textAlign = TextAlign.Center
                         )
-                        if (!result?.amountFormatted.isNullOrBlank()) {
+                        if (paidAmount.isNotBlank()) {
                             Text(
-                                text = "भुगतान: ₹${result?.amountFormatted}",
-                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GlInkDark)
+                                text = "भुगतान: ₹$paidAmount",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 21.sp, color = GlInkDark)
                             )
                         }
-                        if (!result?.txId.isNullOrBlank()) {
+                        if (txId.isNotBlank()) {
                             Text(
-                                text = "Transaction ID: ${result?.txId}",
+                                text = "Transaction ID: $txId",
                                 style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted)
                             )
                         }
@@ -1166,11 +1243,12 @@ private fun PurchaseConfirmDialog(
                             onClick = onStartReading,
                             colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
                         ) {
                             Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("📖 अभी पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                            Text("📖 अभी पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                         }
                     }
 

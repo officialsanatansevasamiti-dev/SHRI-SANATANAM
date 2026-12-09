@@ -366,4 +366,108 @@ class GranthalayTest {
         assertEquals(1, reader.tocTree[0].children.size)
         assertEquals("प्रथम श्लोक", reader.tocTree[0].children[0].title)
     }
+
+    @Test
+    fun `book php real css classes wallet normalization sanskrit search and endless section cards parse properly`() {
+        val bookPhpHtml = """
+            <div class="sacred-ribbon">
+              <span>📖 केवल ई-बुक डिजिटल पाठ</span>
+              <span class="code-badge">कोड: BK-108</span>
+            </div>
+            <div class="book-type-pill">✨ दिव्य ग्रंथ</div>
+            <h1 class="book-title">श्रीमद्देवीभागवत महापुराण</h1>
+            <p class="tagline">नवरात्रि एवं शक्ति उपासना का महान ग्रंथ</p>
+            <div class="category-row">
+              <a class="cat-chip" href="/granthalay/?cat=puran">पुराण</a>
+              <a class="cat-chip" href="/granthalay/?cat=shakti">शक्ति</a>
+            </div>
+            <div class="quick-stats">
+              <div class="stat-item"><div class="stat-label">भाषा</div><div class="stat-val">संस्कृत एवं हिन्दी</div></div>
+              <div class="stat-item"><div class="stat-label">पृष्ठ संख्या</div><div class="stat-val">540 पृष्ठ</div></div>
+              <div class="stat-item"><div class="stat-label">कुल शब्द</div><div class="stat-val">1,25,000 शब्द</div></div>
+              <div class="stat-item"><div class="stat-label">मूल्य</div><div class="stat-val">₹151 <span class="price-orig">₹251</span></div></div>
+            </div>
+            <div class="wallet-info-bar">आपका शेष: <strong>₹120.50</strong></div>
+            <div id="panel-intro">
+              <div class="intro-text">इस ग्रंथ में आद्यशक्ति भगवती के दिव्य चरित्र का वर्णन है।</div>
+            </div>
+            <div id="panel-authors">
+              <a class="person-card" href="/sangam/ved_vyas">
+                <img src="uploads/vyas.jpg" />
+                <div class="person-role">मूल रचयिता</div>
+                <div class="person-name">महर्षि वेदव्यास</div>
+                <div class="person-bio">अष्टादश पुराणों के रचयिता</div>
+              </a>
+            </div>
+            <div id="panel-publisher">
+              <div class="pub-banner"><img src="uploads/pub_banner.jpg" /></div>
+              <a class="pub-link-btn" href="/sangam/sanatanam_press"><img src="uploads/pub.jpg" /><span>श्री सनातनम् प्रकाशन</span></a>
+              <div class="meta-row"><span class="meta-key">प्रकाशन वर्ष</span><span class="meta-val">2026</span></div>
+            </div>
+            <div id="panel-khands">
+              <a class="khand-item" href="/granthalay/devi-bhagavat-2">
+                <span class="khand-num">खंड 2</span>
+                <strong>द्वितीय स्कन्ध</strong>
+                <span>₹151</span>
+              </a>
+            </div>
+            <section class="section-card">
+              <h2 class="sec-title">📂 पुराण संग्रह <a href="/granthalay/?cat=puran">सभी देखें →</a></h2>
+              <a class="sug-book-card" href="/granthalay/shiv-puran">
+                <img src="uploads/sp.jpg" />
+                <div class="sug-book-title">शिव महापुराण</div>
+                <span class="sug-read-tag">₹108</span>
+              </a>
+            </section>
+            <script>
+              const MEDIA = [{"type":"image","label":"मुख्य आवरण","src":"uploads/db_cover.jpg"}];
+              const IS_LOGGED_IN = true;
+              const WALLET_BAL_NUM = 120.50;
+              const BOOK_PRICE_NUM = 151;
+            </script>
+        """.trimIndent()
+
+        val detail = GranthalayRepository.parseBookDetailHtml(
+            html = bookPhpHtml,
+            bookUrl = "https://shrisanatanam.com/granthalay/devi-bhagavat"
+        )
+        assertEquals("BK-108", detail.bookCode)
+        assertEquals("✨ दिव्य ग्रंथ", detail.bookTypeLabel)
+        assertEquals("नवरात्रि एवं शक्ति उपासना का महान ग्रंथ", detail.tagline)
+        assertEquals(2, detail.categoryChips.size)
+        assertEquals("संस्कृत एवं हिन्दी", detail.languageLabel)
+        assertEquals("540 पृष्ठ", detail.pageCountText)
+        assertEquals("1,25,000 शब्द", detail.wordCountText)
+        assertEquals("₹151", detail.priceLabel)
+        assertEquals("₹251", detail.originalPriceText)
+        assertEquals("120.50", detail.viewerWalletFormatted)
+        assertFalse(detail.canReadBook)
+        assertEquals(1, detail.contributors.size)
+        assertEquals("महर्षि वेदव्यास", detail.contributors[0].name)
+        assertEquals("श्री सनातनम् प्रकाशन", detail.publisherName)
+        assertEquals(1, detail.metadataRows.size)
+        assertEquals("2026", detail.metadataRows[0].value)
+        assertEquals(1, detail.otherKhands.size)
+        assertEquals("द्वितीय स्कन्ध", detail.otherKhands[0].title)
+        assertEquals(1, detail.endlessCategoryRows.size)
+        assertEquals("शिव महापुराण", detail.endlessCategoryRows[0].books[0].title)
+
+        val purchaseJson = """{"ok": true, "message": "खरीदी सफल", "amount_formatted": "₹151.00", "wallet_balance": 49.0, "wallet_formatted": "₹49.00", "tx_id": "TX99", "read_url": "/granthalay/devi-bhagavat/read/"}"""
+        val purchaseRes = com.example.data.GranthalayParsers.parsePurchaseResponse(purchaseJson)
+        assertTrue(purchaseRes.ok)
+        assertEquals("151.00", purchaseRes.amountFormatted)
+        assertEquals("49.00", purchaseRes.walletFormatted)
+
+        val searchHtml = """
+            <script>
+              const BOOKS_DATA = [
+                {"id": 21, "title": "गीता", "title_en": "Gita", "title_sa": "श्रीमद्भगवद्गीता", "authors": "वेदव्यास", "code": "G-01", "url": "/granthalay/gita", "image": "uploads/g.jpg"}
+              ];
+            </script>
+        """.trimIndent()
+        val searchData = GranthalayRepository.parseSearchPageHtml(searchHtml, "")
+        assertEquals(1, searchData.allBooksCatalog.size)
+        assertEquals("श्रीमद्भगवद्गीता", searchData.allBooksCatalog[0].titleSa)
+        assertEquals("वेदव्यास", searchData.allBooksCatalog[0].authorName)
+    }
 }

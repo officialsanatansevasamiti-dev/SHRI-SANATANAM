@@ -21,6 +21,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.LinearEasing
@@ -92,9 +94,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -130,6 +132,7 @@ import java.util.concurrent.Executors
 fun GranthalaySearchScreen(
     query: String,
     pageData: GranthalaySearchPageData?,
+    fallbackBooks: List<GranthalayBook> = emptyList(),
     isLoading: Boolean,
     errorMessage: String?,
     onQueryChange: (String) -> Unit,
@@ -168,18 +171,24 @@ fun GranthalaySearchScreen(
     }
 
     val trimmed = query.trim()
-    val liveSuggestedBooks = remember(trimmed, pageData) {
-        if (pageData == null) emptyList()
-        else if (trimmed.isBlank()) pageData.allBooksCatalog.take(6)
-        else {
+    val catalogPool = remember(pageData, fallbackBooks) {
+        ((pageData?.allBooksCatalog.orEmpty()) + fallbackBooks)
+            .distinctBy { it.bookUrl.ifBlank { it.slug.ifBlank { it.title } } }
+    }
+    val liveSuggestedBooks = remember(trimmed, pageData, catalogPool) {
+        if (trimmed.isBlank()) {
+            catalogPool.take(8)
+        } else {
             val qLow = trimmed.lowercase()
-            val local = pageData.allBooksCatalog.filter {
+            val local = catalogPool.filter {
                 it.title.lowercase().contains(qLow) ||
                     it.titleEn.lowercase().contains(qLow) ||
+                    it.titleSa.lowercase().contains(qLow) ||
                     it.bookCode.lowercase().contains(qLow) ||
-                    it.searchHay.contains(qLow)
+                    it.authorName.lowercase().contains(qLow) ||
+                    it.searchHay.lowercase().contains(qLow)
             }
-            if (local.isNotEmpty()) local.take(30) else pageData.serverMatchedBooks
+            if (local.isNotEmpty()) local.take(30) else pageData?.serverMatchedBooks.orEmpty()
         }
     }
     val liveMatchedProfiles = remember(trimmed, pageData) {
@@ -188,6 +197,7 @@ fun GranthalaySearchScreen(
             val qLow = trimmed.lowercase()
             val local = pageData.allProfilesCatalog.filter {
                 it.name.lowercase().contains(qLow) ||
+                    it.roleOrTitle.lowercase().contains(qLow) ||
                     it.searchText.lowercase().contains(qLow) ||
                     it.type.lowercase().contains(qLow)
             }
@@ -269,10 +279,15 @@ fun GranthalaySearchScreen(
                         onClick = { onSubmitSearch(query) },
                         colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                         shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        modifier = Modifier.height(54.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 52.dp)
                     ) {
-                        Text("खोजें", color = GlGoldLight, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "खोजें",
+                            color = GlGoldLight,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 20.sp
+                        )
                     }
                 }
 
@@ -508,7 +523,10 @@ fun GranthalaySearchScreen(
                 if (liveSuggestedBooks.isNotEmpty()) {
                     item(key = "popular_books_head") {
                         Spacer(modifier = Modifier.height(4.dp))
-                        GlSectionHeaderWithBadge(title = "📖 प्रमुख पुस्तकें", count = pageData?.allBooksCatalog?.size ?: liveSuggestedBooks.size)
+                        GlSectionHeaderWithBadge(
+                            title = "📖 प्रमुख पुस्तकें",
+                            count = catalogPool.size.coerceAtLeast(liveSuggestedBooks.size)
+                        )
                     }
                     items(liveSuggestedBooks, key = { "pop_" + it.bookUrl + "_" + it.id }) { book ->
                         SearchBookResultRow(book = book, onClick = { onBookClick(book) })
@@ -582,7 +600,7 @@ private fun SearchBookResultRow(book: GranthalayBook, onClick: () -> Unit) {
                 contentDescription = book.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(width = 50.dp, height = 68.dp)
+                    .size(width = 52.dp, height = 72.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(GlCardWarmTint)
             )
@@ -594,15 +612,25 @@ private fun SearchBookResultRow(book: GranthalayBook, onClick: () -> Unit) {
                         fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
                         color = GlInkDark
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (book.titleEn.isNotBlank() && book.titleEn != book.title) {
+                val subtitle = listOf(book.titleEn, book.titleSa)
+                    .filter { it.isNotBlank() && it != book.title }
+                    .distinct()
+                    .joinToString(" • ")
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = book.titleEn,
-                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = GlInkMuted),
+                        text = subtitle,
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = GlInkMuted
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -626,12 +654,37 @@ private fun SearchBookResultRow(book: GranthalayBook, onClick: () -> Unit) {
                     }
                 }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "खोलें",
-                tint = GlMaroonDeep,
-                modifier = Modifier.size(18.dp)
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                onClick = onClick,
+                shape = RoundedCornerShape(50),
+                color = GlMaroonDeep,
+                border = BorderStroke(1.dp, GlGold),
+                modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "देखें",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            color = GlGoldLight
+                        )
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "देखें",
+                        tint = GlGoldLight,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -846,8 +899,16 @@ fun GranthalayQrScannerScreen(
                             val preview = Preview.Builder().build().apply {
                                 surfaceProvider = previewView.surfaceProvider
                             }
+                            val resolutionSelector = ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(960, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
                             val imageAnalysis = ImageAnalysis.Builder()
-                                .setTargetResolution(Size(960, 720))
+                                .setResolutionSelector(resolutionSelector)
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
                             val reader = createZxingQrReader()
