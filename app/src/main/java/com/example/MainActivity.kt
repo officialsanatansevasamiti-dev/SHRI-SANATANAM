@@ -355,6 +355,10 @@ fun ShriSanatanamAppFlow(
                 AppStage.GRANTHALAY -> {
                     GranthalayPortalScreen(
                         walletReturnRefreshTick = granthalayWalletReturnTick,
+                        onWalletUpdated = { newBalance ->
+                            seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
+                            headerProfile = headerProfile.copy(inrWallet = newBalance)
+                        },
                         onOpenSanatanamPortal = {
                             stage = AppStage.HOME
                         },

@@ -252,6 +252,14 @@ class GranthalayRepository(private val context: Context) {
         runCatching { client.newCall(req).execute().close() }
     }
 
+    suspend fun refreshLiveWalletBalance(): Result<InrWalletData> = withContext(Dispatchers.IO) {
+        val walletRepo = InrWalletRepository(context)
+        val cachedBal = SanatanamNetworkClient.loadCachedWallet(context)?.balanceFormatted
+            ?: SanatanamNetworkClient.loadCachedProfile(context)?.inrWallet
+            ?: "0.00"
+        walletRepo.fetchWallet(cachedBal)
+    }
+
     suspend fun fetchBookDetail(
         url: String,
         fallbackTitle: String = "",
@@ -261,14 +269,51 @@ class GranthalayRepository(private val context: Context) {
         if (target.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("पुस्तक का पता अमान्य है।"))
         }
-        fetchHtmlBlocking(target).map { html ->
-            parseBookDetailHtml(
-                html = html,
-                bookUrl = target,
-                fallbackTitle = fallbackTitle,
-                fallbackCover = fallbackCover
+        val htmlRes = fetchHtmlBlocking(target)
+        val initialHtml = htmlRes.getOrNull()
+            ?: return@withContext Result.failure(htmlRes.exceptionOrNull() ?: IllegalStateException("पुस्तक विवरण लोड नहीं हो सका।"))
+
+        var parsed = parseBookDetailHtml(
+            html = initialHtml,
+            bookUrl = target,
+            fallbackTitle = fallbackTitle,
+            fallbackCover = fallbackCover
+        )
+
+        // book.php may render publicly with IS_LOGGED_IN=false if PHP session expired; silently re-auth and re-fetch once
+        if (!parsed.isLoggedIn && SanatanamNetworkClient.isLoggedIn(context)) {
+            if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                fetchHtmlBlocking(target, allowReauth = false).getOrNull()?.let { authedHtml ->
+                    parsed = parseBookDetailHtml(
+                        html = authedHtml,
+                        bookUrl = target,
+                        fallbackTitle = fallbackTitle,
+                        fallbackCover = fallbackCover
+                    )
+                }
+            }
+        }
+
+        // Cross-check with live INR Wallet so book purchase popup & wallet display always reflect the real balance
+        val walletRepo = InrWalletRepository(context)
+        val cachedFallback = SanatanamNetworkClient.loadCachedWallet(context)?.balanceFormatted
+            ?: SanatanamNetworkClient.loadCachedProfile(context)?.inrWallet
+            ?: parsed.viewerWalletFormatted
+        val liveWallet = runCatching { walletRepo.fetchWallet(cachedFallback).getOrNull() }.getOrNull()
+        val effectiveBalance = when {
+            liveWallet != null && liveWallet.isLive -> liveWallet.balanceAmount
+            parsed.viewerWalletBalance > 0.0 -> parsed.viewerWalletBalance
+            else -> SanatanamNetworkClient.loadCachedWallet(context)?.balanceAmount ?: parsed.viewerWalletBalance
+        }
+        val effectiveFormatted = GranthalayParsers.formatCleanAmount(effectiveBalance)
+        if (effectiveBalance != parsed.viewerWalletBalance || parsed.viewerWalletFormatted != effectiveFormatted) {
+            parsed = parsed.copy(
+                viewerWalletBalance = effectiveBalance,
+                viewerWalletFormatted = effectiveFormatted
             )
         }
+
+        Result.success(parsed)
     }
 
     suspend fun buyBook(bookUrl: String): Result<GranthalayPurchaseResult> =
@@ -277,28 +322,84 @@ class GranthalayRepository(private val context: Context) {
             if (target.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("अमान्य पुस्तक लिंक"))
             }
-            val formBody = FormBody.Builder()
-                .add("action", "buy_book")
-                .add("ajax", "1")
-                .build()
-            val request = Request.Builder()
-                .url(target)
-                .post(formBody)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("X-Requested-With", "XMLHttpRequest")
-                .build()
-            runCatching {
-                client.newCall(request).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    val parsed = GranthalayParsers.parsePurchaseResponse(raw)
-                    if (parsed.ok) {
-                        // Invalidate home cache so My Books updates on next load
-                        cachedHome = null
+            buyBookInternal(target, allowReauth = true)
+        }
+
+    private suspend fun buyBookInternal(target: String, allowReauth: Boolean): Result<GranthalayPurchaseResult> {
+        val formBody = FormBody.Builder()
+            .add("action", "buy_book")
+            .add("ajax", "1")
+            .build()
+        val request = Request.Builder()
+            .url(target)
+            .post(formBody)
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Cache-Control", "no-cache, no-store, must-revalidate")
+            .header("Pragma", "no-cache")
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", PortalUrls.BASE_URL)
+            .header("Referer", target)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+
+        return runCatching {
+            client.newCall(request).execute().use { resp ->
+                val finalPath = resp.request.url.encodedPath
+                if (finalPath.contains("login.php", ignoreCase = true)) {
+                    if (allowReauth && SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                        return@runCatching buyBookInternal(target, allowReauth = false).getOrThrow()
                     }
-                    parsed
+                    return@use GranthalayPurchaseResult(
+                        ok = false,
+                        notLoggedIn = true,
+                        message = "आपका सत्र समाप्त हो गया है। कृपया पुनः लॉगिन करें।"
+                    )
                 }
+
+                val raw = resp.body?.string().orEmpty().trim()
+                val looksLikeLoginHtml = !raw.startsWith("{") &&
+                    (raw.contains("login.php", ignoreCase = true) || raw.contains("not_logged_in", ignoreCase = true))
+                var parsed = GranthalayParsers.parsePurchaseResponse(raw)
+
+                if ((parsed.notLoggedIn || looksLikeLoginHtml) && allowReauth) {
+                    if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                        return@runCatching buyBookInternal(target, allowReauth = false).getOrThrow()
+                    }
+                }
+
+                if (parsed.ok) {
+                    cachedHome = null
+                    val cleanFormatted = GranthalayParsers.stripRupeePrefix(parsed.walletFormatted)
+                        .ifBlank { GranthalayParsers.formatCleanAmount(parsed.walletBalance) }
+                    val existingWallet = SanatanamNetworkClient.loadCachedWallet(context)
+                    SanatanamNetworkClient.saveCachedWallet(
+                        context,
+                        (existingWallet ?: InrWalletData()).copy(
+                            balanceAmount = parsed.walletBalance,
+                            balanceFormatted = cleanFormatted,
+                            isLive = true
+                        )
+                    )
+                    SanatanamNetworkClient.loadCachedProfile(context)?.let { prof ->
+                        SanatanamNetworkClient.saveCachedProfile(
+                            context,
+                            prof.copy(inrWallet = cleanFormatted)
+                        )
+                    }
+                    // Refresh live ledger in background synchronously here so Wallet screen shows this purchase right away
+                    runCatching { InrWalletRepository(context).fetchWallet(cleanFormatted) }
+                } else if (parsed.insufficientBalance && parsed.walletBalance > 0.0) {
+                    val cleanFormatted = GranthalayParsers.stripRupeePrefix(parsed.walletFormatted)
+                        .ifBlank { GranthalayParsers.formatCleanAmount(parsed.walletBalance) }
+                    SanatanamNetworkClient.loadCachedProfile(context)?.let { prof ->
+                        SanatanamNetworkClient.saveCachedProfile(context, prof.copy(inrWallet = cleanFormatted))
+                    }
+                }
+
+                parsed
             }
         }
+    }
 
     suspend fun fetchReader(
         readUrl: String,

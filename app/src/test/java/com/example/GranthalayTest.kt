@@ -470,4 +470,54 @@ class GranthalayTest {
         assertEquals("श्रीमद्भगवद्गीता", searchData.allBooksCatalog[0].titleSa)
         assertEquals("वेदव्यास", searchData.allBooksCatalog[0].authorName)
     }
+
+    @Test
+    fun `json rich intro blocks parse EditorJS nested objects and arrays cleanly without raw braces`() {
+        val htmlWithEditorJson = """
+            <h1 class="book-title">श्रीमद्भगवद्गीता</h1>
+            <div id="panel-intro">
+              <p class="intro-short">कर्मयोग, भक्तियोग और ज्ञानयोग का परम शास्त्र।</p>
+              <div class="intro-text">{<br />
+                &quot;blocks&quot;: [<br />
+                  {&quot;type&quot;: &quot;header&quot;, &quot;data&quot;: {&quot;text&quot;: &quot;प्रमुख विषय-वस्तु&quot;, &quot;level&quot;: 2}},<br />
+                  {&quot;type&quot;: &quot;quote&quot;, &quot;data&quot;: {&quot;text&quot;: &quot;कर्मण्येवाधिकारस्ते मा फलेषु कदाचन।&quot;, &quot;caption&quot;: &quot;अध्याय २, श्लोक ४७&quot;}},<br />
+                  {&quot;type&quot;: &quot;list&quot;, &quot;data&quot;: {&quot;items&quot;: [&quot;१८ अध्याय&quot;, &quot;७०० श्लोक&quot;, &quot;सरल हिंदी भावार्थ&quot;]}}<br />
+                ]<br />
+              }</div>
+            </div>
+        """.trimIndent()
+
+        val detail = GranthalayRepository.parseBookDetailHtml(
+            html = htmlWithEditorJson,
+            bookUrl = "https://shrisanatanam.com/granthalay/bhagavad-gita"
+        )
+        assertTrue(detail.introBlocks.any { it.type == "highlight" && it.text.contains("कर्मयोग") })
+        assertTrue(detail.introBlocks.any { it.type == "heading" && it.text == "प्रमुख विषय-वस्तु" })
+        assertTrue(detail.introBlocks.any { it.type == "quote" && it.text.contains("कर्मण्येवाधिकारस्ते") && it.title.contains("अध्याय २") })
+        assertTrue(detail.introBlocks.any { it.type == "list" && it.items.size == 3 && it.items.contains("७०० श्लोक") })
+        assertFalse(detail.description.contains("{"))
+        assertFalse(detail.description.contains("\"blocks\""))
+
+        val kvJson = """
+            {
+              "title": "ग्रंथ विशेषताएँ",
+              "summary": "पावन पठन के लिए प्रामाणिक संस्करण",
+              "भाषा": "संस्कृत एवं हिन्दी",
+              "पठन लाभ": ["शांति प्राप्ति", "धर्म ज्ञान"]
+            }
+        """.trimIndent()
+        val kvBlocks = com.example.data.GranthalayParsers.parseIntroBlocks("", kvJson)
+        assertTrue(kvBlocks.any { it.type == "heading" && it.text == "ग्रंथ विशेषताएँ" })
+        assertTrue(kvBlocks.any { it.type == "highlight" && it.text.contains("प्रामाणिक") })
+        assertTrue(kvBlocks.any { it.type == "key_value" && it.title == "भाषा" && it.text == "संस्कृत एवं हिन्दी" })
+        assertTrue(kvBlocks.any { it.type == "list" && it.items == listOf("शांति प्राप्ति", "धर्म ज्ञान") })
+
+        val insufficientRes = com.example.data.GranthalayParsers.parsePurchaseResponse(
+            """{"ok":false,"insufficient_balance":true,"message":"वॉलेट में पर्याप्त राशि नहीं है","wallet_balance":25.0,"wallet_formatted":"₹25.00"}"""
+        )
+        assertFalse(insufficientRes.ok)
+        assertTrue(insufficientRes.insufficientBalance)
+        assertEquals(25.0, insufficientRes.walletBalance, 0.01)
+        assertEquals("25.00", insufficientRes.walletFormatted)
+    }
 }

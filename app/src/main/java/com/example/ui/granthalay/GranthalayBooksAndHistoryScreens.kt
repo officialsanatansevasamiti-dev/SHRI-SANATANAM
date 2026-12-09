@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -58,7 +57,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -293,7 +291,7 @@ private fun AllBooksScreenContent(
                 ) {
                     GlFilterChip("सभी पुस्तकें", accessFilter == "all") { accessFilter = "all" }
                     GlFilterChip("✓ फ़्री / अनलॉक", accessFilter == "unlocked") { accessFilter = "unlocked" }
-                    GlFilterChip("🔒 फ़ीचर्ड प्रीमियम बुक्स", accessFilter == "locked") { accessFilter = "locked" }
+                    GlFilterChip("⭐ फ़ीचर्ड प्रीमियम बुक्स", accessFilter == "locked") { accessFilter = "locked" }
                 }
             }
         }
@@ -324,7 +322,7 @@ private fun AllBooksScreenContent(
                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = "🔒 फ़ीचर्ड प्रीमियम बुक्स",
+                                    text = "⭐ फ़ीचर्ड प्रीमियम बुक्स",
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontWeight = FontWeight.Bold,
@@ -357,25 +355,8 @@ private fun AllBooksScreenContent(
                                     error = painterResource(id = R.drawable.shri_sanatanam_logo),
                                     contentDescription = book.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(if (!unlocked) Modifier.blur(5.dp) else Modifier)
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                if (!unlocked) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(Color(0x662B1206)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Lock,
-                                            contentDescription = "लॉक",
-                                            tint = GlGoldBright,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
                             }
 
                             Spacer(modifier = Modifier.width(12.dp))
@@ -424,7 +405,7 @@ private fun AllBooksScreenContent(
                                             text = if (unlocked) {
                                                 if (book.isPurchased && !book.isFree) "✓ खरीदी गई" else "✓ निःशुल्क"
                                             } else {
-                                                "🔒 प्रीमियम • ${book.priceText.ifBlank { "खरीदें" }}"
+                                                "⭐ प्रीमियम • ${book.priceText.ifBlank { "खरीदें" }}"
                                             },
                                             style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

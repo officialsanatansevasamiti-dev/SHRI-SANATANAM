@@ -229,6 +229,13 @@ data class GranthalayMetaRow(
     val value: String
 )
 
+data class GranthalayIntroBlock(
+    val type: String = "paragraph",
+    val title: String = "",
+    val text: String = "",
+    val items: List<String> = emptyList()
+)
+
 data class GranthalayBookDetail(
     val title: String,
     val bookUrl: String,
@@ -264,6 +271,7 @@ data class GranthalayBookDetail(
     val isLoggedIn: Boolean = true,
     val shortIntro: String = "",
     val fullIntro: String = "",
+    val introBlocks: List<GranthalayIntroBlock> = emptyList(),
     val deities: List<GranthalayProfileItem> = emptyList(),
     val contributors: List<GranthalayContributor> = emptyList(),
     val publisherName: String = "",

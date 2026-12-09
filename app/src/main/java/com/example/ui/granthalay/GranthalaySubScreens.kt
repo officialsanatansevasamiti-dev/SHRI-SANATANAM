@@ -43,6 +43,7 @@ fun GranthalayPortalScreen(
     onOpenSanatanamPortal: () -> Unit,
     onOpenInrWallet: () -> Unit = onOpenSanatanamPortal,
     walletReturnRefreshTick: Int = 0,
+    onWalletUpdated: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: GranthalayViewModel = viewModel()
 ) {
@@ -360,7 +361,7 @@ fun GranthalayPortalScreen(
                         onOpenPdfOrExternal = showComingSoonForUrl,
                         onOpenBuyModal = { viewModel.openBuyConfirmModal() },
                         onDismissBuyModal = { viewModel.dismissBuyModal() },
-                        onConfirmBuyBook = { viewModel.confirmBuyBook() },
+                        onConfirmBuyBook = { viewModel.confirmBuyBook(onWalletUpdated = onWalletUpdated) },
                         onOpenInrWallet = onOpenInrWallet
                     )
                 }

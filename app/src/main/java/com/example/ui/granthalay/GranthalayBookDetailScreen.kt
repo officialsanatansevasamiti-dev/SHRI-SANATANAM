@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Share
@@ -86,6 +85,7 @@ import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookDetail
 import com.example.data.GranthalayCategoryBlock
 import com.example.data.GranthalayCategoryItem
+import com.example.data.GranthalayIntroBlock
 import com.example.data.GranthalayParsers
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.GranthalayPurchaseResult
@@ -664,10 +664,16 @@ fun GranthalayBookDetailScreen(
                                         color = GlCardWhite,
                                         border = BorderStroke(1.dp, GlGold.copy(alpha = 0.55f))
                                     ) {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                text = detail.description.ifBlank { "इस दिव्य ग्रंथ का डिजिटल संस्करण अब पठन के लिए उपलब्ध है।" },
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, lineHeight = 21.sp, color = GlInkDark)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp)
+                                                .testTag("gl_book_intro_preview"),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            RichIntroBlocksView(
+                                                blocks = detail.introBlocks,
+                                                fallbackText = detail.description
                                             )
                                             if (detail.chapters.isNotEmpty()) {
                                                 HorizontalDivider(color = GlGold.copy(alpha = 0.4f))
@@ -999,6 +1005,8 @@ fun GranthalayBookDetailScreen(
                         step = purchaseStep,
                         bookTitle = detail.title,
                         bookPriceLabel = priceDisplay,
+                        bookPriceNum = detail.priceNum,
+                        walletBalanceNum = detail.viewerWalletBalance,
                         walletFormatted = liveWallet,
                         result = purchaseResult,
                         onDismiss = onDismissBuyModal,
@@ -1077,10 +1085,269 @@ private fun DetailStatCard(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
+private fun RichIntroBlocksView(
+    blocks: List<GranthalayIntroBlock>,
+    fallbackText: String
+) {
+    if (blocks.isEmpty()) {
+        Text(
+            text = fallbackText.ifBlank { "इस दिव्य ग्रंथ का डिजिटल संस्करण अब पठन के लिए उपलब्ध है।" },
+            style = TextStyle(
+                fontFamily = PoppinsFontFamily,
+                fontSize = 13.5.sp,
+                lineHeight = 22.sp,
+                color = GlInkDark
+            )
+        )
+        return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        blocks.forEach { block ->
+            when (block.type) {
+                "heading" -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(18.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(GlMaroonDeep)
+                            )
+                            Text(
+                                text = block.text.ifBlank { block.title },
+                                style = TextStyle(
+                                    fontFamily = TiroDevanagariFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.5.sp,
+                                    lineHeight = 23.sp,
+                                    color = GlMaroonDeep
+                                )
+                            )
+                        }
+                        HorizontalDivider(color = GlGold.copy(alpha = 0.45f), thickness = 1.dp)
+                    }
+                }
+
+                "subheading" -> {
+                    Text(
+                        text = block.text.ifBlank { block.title },
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = GlMaroonWarm
+                        )
+                    )
+                }
+
+                "highlight" -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = GlCardWarmTint,
+                        border = BorderStroke(1.dp, GlGold)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (block.title.isNotBlank()) {
+                                Text(
+                                    text = "✨ ${block.title}",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                        color = GlMaroonDeep
+                                    )
+                                )
+                            }
+                            if (block.text.isNotBlank()) {
+                                Text(
+                                    text = block.text,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 21.sp,
+                                        color = GlInkDark
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "quote" -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFFFF8EC),
+                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.7f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .defaultMinSize(minHeight = 28.dp)
+                                    .background(GlMaroonDeep, RoundedCornerShape(4.dp))
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (block.title.isNotBlank()) {
+                                    Text(
+                                        text = block.title,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = GlMaroonWarm
+                                        )
+                                    )
+                                }
+                                Text(
+                                    text = block.text,
+                                    style = TextStyle(
+                                        fontFamily = TiroDevanagariFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 23.sp,
+                                        color = GlMaroonDark
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "list" -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = GlCreamBg.copy(alpha = 0.6f),
+                        border = BorderStroke(0.8.dp, GlGold.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (block.title.isNotBlank()) {
+                                Text(
+                                    text = block.title,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        color = GlMaroonDeep
+                                    )
+                                )
+                            }
+                            block.items.forEachIndexed { idx, item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = GlMaroonDeep,
+                                        modifier = Modifier.padding(top = 3.dp).size(18.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "${idx + 1}",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 10.sp,
+                                                    color = GlGoldLight
+                                                )
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = item,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontSize = 13.sp,
+                                            lineHeight = 20.sp,
+                                            color = GlInkDark
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "key_value" -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = block.title,
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    color = GlInkMuted
+                                ),
+                                modifier = Modifier.weight(0.42f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = block.text,
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    color = GlInkDark
+                                ),
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(0.58f)
+                            )
+                        }
+                        HorizontalDivider(color = GlGold.copy(alpha = 0.25f))
+                    }
+                }
+
+                else -> {
+                    if (block.text.isNotBlank()) {
+                        Text(
+                            text = block.text,
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontSize = 13.5.sp,
+                                lineHeight = 22.sp,
+                                color = GlInkDark
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PurchaseConfirmDialog(
     step: PurchaseModalStep,
     bookTitle: String,
     bookPriceLabel: String,
+    bookPriceNum: Double,
+    walletBalanceNum: Double,
     walletFormatted: String,
     result: GranthalayPurchaseResult?,
     onDismiss: () -> Unit,
@@ -1091,6 +1358,7 @@ private fun PurchaseConfirmDialog(
     val cleanWallet = remember(walletFormatted) {
         GranthalayParsers.stripRupeePrefix(walletFormatted).ifBlank { "0.00" }
     }
+    val isLikelyLowBalance = bookPriceNum > 0.0 && walletBalanceNum < bookPriceNum
     Dialog(onDismissRequest = { if (step != PurchaseModalStep.LOADING) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1129,15 +1397,28 @@ private fun PurchaseConfirmDialog(
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("आपका वॉलेट शेष", fontSize = 12.5.sp, color = GlInkMuted)
-                                    Text("₹$cleanWallet", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = GlFreeGreen)
+                                    Text(
+                                        text = "₹$cleanWallet",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isLikelyLowBalance) Color(0xFFB3261E) else GlFreeGreen
+                                    )
                                 }
                             }
                         }
-                        Text(
-                            text = "खरीदी के बाद राशि आपके मुख्य वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = GlInkMuted),
-                            textAlign = TextAlign.Center
-                        )
+                        if (isLikelyLowBalance) {
+                            Text(
+                                text = "वॉलेट शेष कम होने पर आप तुरंत '+ पैसे जोड़ें' दबाकर राशि जोड़ सकते हैं या पुष्टि करके आगे बढ़ें।",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = Color(0xFFB3261E)),
+                                textAlign = TextAlign.Center
+                            )
+                        } else {
+                            Text(
+                                text = "खरीदी के बाद राशि आपके मुख्य वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = GlInkMuted),
+                                textAlign = TextAlign.Center
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onDismiss,
@@ -1154,7 +1435,18 @@ private fun PurchaseConfirmDialog(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                                Text("अभी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                            }
+                        }
+                        if (isLikelyLowBalance) {
+                            OutlinedButton(
+                                onClick = onOpenAddMoney,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, GlFreeGreen),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Text("+ पैसे जोड़ें (INR Wallet)", color = GlFreeGreen, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
                             }
                         }
                     }

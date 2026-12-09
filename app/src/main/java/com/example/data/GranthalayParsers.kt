@@ -959,21 +959,33 @@ object GranthalayParsers {
         val introTabHtml = (Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-intro|tab-intro)[\"'][^>]*>").find(html)?.let {
             extractBalancedTagBlock(html, it.range.first, "div")
         }).orEmpty()
-        val shortIntro = stripHtmlTags(
+        val rawShortIntro = extractRawIntroText(
             Regex("(?is)<p\\b[^>]*class=[\"'][^\"']*\\bintro-short\\b[^\"']*[\"'][^>]*>(.*?)</p>")
                 .find(introTabHtml)?.groupValues?.getOrNull(1).orEmpty()
         )
-        val panelIntroText = stripHtmlTags(
+        val rawPanelIntroText = extractRawIntroText(
             Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\b(?:intro-text|full-desc-box)\\b[^\"']*[\"'][^>]*>").find(introTabHtml)?.let {
                 extractBalancedTagBlock(introTabHtml, it.range.first, "div")
             } ?: introTabHtml
         ).removePrefix("विस्तृत ग्रंथ परिचय").trim()
-        val fullIntro = if (panelIntroText.isNotBlank() && panelIntroText != shortIntro) panelIntroText else ""
-        val descFallback = stripHtmlTags(
+        val rawFullIntro = if (rawPanelIntroText.isNotBlank() && rawPanelIntroText != rawShortIntro) rawPanelIntroText else ""
+        val descFallback = extractRawIntroText(
             Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*(?:book-description|book-desc|description|synopsis|about-book)[^\"']*[\"'][^>]*>(.*?)</div>")
                 .find(html)?.groupValues?.getOrNull(1).orEmpty()
         ).ifBlank { ogDesc }
-        val combinedDescription = listOf(shortIntro, fullIntro).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        val introBlocks = parseIntroBlocks(
+            rawShort = rawShortIntro,
+            rawFull = rawFullIntro,
+            fallbackDesc = descFallback
+        )
+        val shortIntro = if (tryParseIntroJsonValue(rawShortIntro) != null) "" else rawShortIntro
+        val fullIntro = if (tryParseIntroJsonValue(rawFullIntro) != null) {
+            introBlocksToPlainText(introBlocks)
+        } else {
+            rawFullIntro
+        }
+        val combinedDescription = introBlocksToPlainText(introBlocks)
+            .ifBlank { listOf(shortIntro, fullIntro).filter { it.isNotBlank() }.distinct().joinToString("\n\n") }
             .ifBlank { descFallback }
 
         // Deities section (.deities-grid / .deity-card)
@@ -1245,6 +1257,7 @@ object GranthalayParsers {
             isLoggedIn = isLoggedIn,
             shortIntro = shortIntro,
             fullIntro = fullIntro,
+            introBlocks = introBlocks,
             deities = deities,
             contributors = contributors,
             publisherName = publisherName,
@@ -1720,5 +1733,404 @@ object GranthalayParsers {
         } else {
             String.format(java.util.Locale.US, "%.2f", value)
         }
+    }
+
+    private fun extractRawIntroText(rawHtml: String): String {
+        if (rawHtml.isBlank()) return ""
+        val noScripts = SCRIPT_STYLE_REGEX.replace(rawHtml, " ")
+        val withBreaks = Regex("(?is)<(?:br\\s*/?|/p|/div|/li|/tr|/h[1-6])>").replace(noScripts, "\n")
+        val noTags = TAG_REGEX.replace(withBreaks, "")
+        return decodeHtmlEntities(noTags)
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .trim()
+    }
+
+    private fun tryParseIntroJsonValue(rawText: String): Any? {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val parsed = SimpleJson.parseValue(trimmed)
+            if (parsed is Map<*, *> || parsed is List<*>) return parsed
+        }
+        if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            val unwrapped = SimpleJson.parseValue(trimmed) as? String
+            if (!unwrapped.isNullOrBlank()) {
+                val inner = unwrapped.trim()
+                if (inner.startsWith("{") || inner.startsWith("[")) {
+                    val parsed = SimpleJson.parseValue(inner)
+                    if (parsed is Map<*, *> || parsed is List<*>) return parsed
+                }
+            }
+        }
+        return null
+    }
+
+    fun parseIntroBlocks(
+        rawShort: String,
+        rawFull: String,
+        fallbackDesc: String = ""
+    ): List<GranthalayIntroBlock> {
+        val out = mutableListOf<GranthalayIntroBlock>()
+        if (rawShort.isNotBlank()) {
+            val shortJson = tryParseIntroJsonValue(rawShort)
+            if (shortJson != null) {
+                convertJsonToIntroBlocks(shortJson, out, defaultAsHighlight = true)
+            } else {
+                val clean = stripHtmlTags(rawShort)
+                if (clean.isNotBlank()) {
+                    out.add(GranthalayIntroBlock(type = "highlight", title = "संक्षिप्त परिचय", text = clean))
+                }
+            }
+        }
+
+        val bodySource = rawFull.ifBlank { if (out.isEmpty()) fallbackDesc else "" }
+        if (bodySource.isNotBlank()) {
+            val bodyJson = tryParseIntroJsonValue(bodySource)
+            if (bodyJson != null) {
+                convertJsonToIntroBlocks(bodyJson, out, defaultAsHighlight = false)
+            } else {
+                appendPlainTextIntroBlocks(bodySource, out)
+            }
+        }
+
+        return out.filter {
+            it.title.isNotBlank() || it.text.isNotBlank() || it.items.isNotEmpty()
+        }
+    }
+
+    private fun appendPlainTextIntroBlocks(rawText: String, out: MutableList<GranthalayIntroBlock>) {
+        val cleanAll = stripHtmlTags(rawText)
+        if (cleanAll.isBlank()) return
+        val chunks = cleanAll.split(Regex("\\n{2,}"))
+        for (chunk in chunks) {
+            val lines = chunk.lines().map { it.trim() }.filter { it.isNotBlank() }
+            if (lines.isEmpty()) continue
+            val bulletLines = lines.filter {
+                it.startsWith("• ") || it.startsWith("- ") || it.startsWith("* ") ||
+                    Regex("^\\d+[.)]\\s+").containsMatchIn(it)
+            }
+            if (bulletLines.size >= 2 && bulletLines.size == lines.size) {
+                out.add(
+                    GranthalayIntroBlock(
+                        type = "list",
+                        items = bulletLines.map { line ->
+                            line.replace(Regex("^(?:[•\\-*]|\\d+[.)])\\s+"), "").trim()
+                        }.filter { it.isNotBlank() }
+                    )
+                )
+            } else {
+                val joined = lines.joinToString("\n")
+                when {
+                    joined.startsWith("## ") -> out.add(GranthalayIntroBlock(type = "subheading", text = joined.removePrefix("## ").trim()))
+                    joined.startsWith("# ") -> out.add(GranthalayIntroBlock(type = "heading", text = joined.removePrefix("# ").trim()))
+                    joined.startsWith("॥") && joined.endsWith("॥") && joined.length <= 240 ->
+                        out.add(GranthalayIntroBlock(type = "quote", text = joined))
+                    else -> out.add(GranthalayIntroBlock(type = "paragraph", text = joined))
+                }
+            }
+        }
+    }
+
+    private fun convertJsonToIntroBlocks(
+        node: Any?,
+        out: MutableList<GranthalayIntroBlock>,
+        defaultAsHighlight: Boolean = false
+    ) {
+        when (node) {
+            is List<*> -> {
+                val nonNull = node.filterNotNull()
+                if (nonNull.isEmpty()) return
+                val allPrimitive = nonNull.all { it is String || it is Number || it is Boolean }
+                if (allPrimitive) {
+                    val items = nonNull.map { cleanJsonScalarText(it) }.filter { it.isNotBlank() }
+                    if (items.isNotEmpty()) {
+                        out.add(GranthalayIntroBlock(type = "list", items = items))
+                    }
+                    return
+                }
+                for (item in nonNull) {
+                    convertJsonToIntroBlocks(item, out, defaultAsHighlight)
+                }
+            }
+
+            is Map<*, *> -> {
+                // Case 1: Editor.js { "blocks": [...] }
+                val blocksAny = node["blocks"] as? List<*>
+                if (blocksAny != null) {
+                    for (b in blocksAny) {
+                        val bMap = b as? Map<*, *> ?: continue
+                        val bType = bMap.str("type").lowercase()
+                        val dataMap = (bMap["data"] as? Map<*, *>) ?: bMap
+                        appendTypedMapBlock(bType, dataMap, out)
+                    }
+                    return
+                }
+
+                // Case 2: Single typed block { "type": "...", ... }
+                val explicitType = node.str("type").ifBlank { node.str("tag").ifBlank { node.str("kind") } }.lowercase()
+                if (explicitType.isNotBlank() &&
+                    (node.containsKey("text") || node.containsKey("content") || node.containsKey("title") ||
+                        node.containsKey("items") || node.containsKey("data") || node.containsKey("body"))
+                ) {
+                    val payload = (node["data"] as? Map<*, *>) ?: node
+                    appendTypedMapBlock(explicitType, payload, out)
+                    return
+                }
+
+                // Case 3: Structured chapter/section/topic object { "heading": "...", "text": "...", "points": [...] }
+                val rootTitle = cleanJsonScalarText(
+                    node["heading"] ?: node["title"] ?: node["name"] ?: node["label"] ?: node["शीर्षक"]
+                )
+                val rootText = cleanJsonScalarText(
+                    node["text"] ?: node["content"] ?: node["description"] ?: node["desc"] ?: node["body"] ?: node["meaning"] ?: node["भावार्थ"]
+                )
+                val rootQuote = cleanJsonScalarText(node["shloka"] ?: node["sloka"] ?: node["quote"] ?: node["mantra"] ?: node["श्लोक"])
+                val handledKeys = mutableSetOf(
+                    "id", "time", "version", "type", "tag", "kind", "style",
+                    "heading", "title", "name", "label", "शीर्षक",
+                    "text", "content", "description", "desc", "body", "meaning", "भावार्थ",
+                    "shloka", "sloka", "quote", "mantra", "श्लोक"
+                )
+
+                if (rootTitle.isNotBlank() && rootText.isNotBlank() && rootText.length <= 70 &&
+                    node.keys.none { it !in handledKeys }
+                ) {
+                    out.add(GranthalayIntroBlock(type = "key_value", title = rootTitle, text = rootText))
+                    return
+                }
+
+                if (rootTitle.isNotBlank()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = if (defaultAsHighlight) "subheading" else "heading",
+                            text = rootTitle
+                        )
+                    )
+                }
+                if (rootQuote.isNotBlank()) {
+                    out.add(GranthalayIntroBlock(type = "quote", text = rootQuote))
+                }
+                if (rootText.isNotBlank()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = if (defaultAsHighlight) "highlight" else "paragraph",
+                            text = rootText
+                        )
+                    )
+                }
+
+                val listContainer = node["sections"] ?: node["chapters"] ?: node["items"] ?: node["points"] ?: node["highlights"] ?: node["list"]
+                if (listContainer != null) {
+                    val containerKey = listOf("sections", "chapters", "items", "points", "highlights", "list")
+                        .firstOrNull { node[it] != null }
+                    if (containerKey != null) handledKeys.add(containerKey)
+                    convertJsonToIntroBlocks(listContainer, out, defaultAsHighlight = false)
+                }
+
+                // Case 4: Remaining arbitrary key-value fields
+                for ((kRaw, vRaw) in node) {
+                    val kStr = kRaw?.toString().orEmpty().trim()
+                    if (kStr.isBlank() || kStr.lowercase() in handledKeys || vRaw == null) continue
+                    val label = prettifyIntroKey(kStr)
+                    when (vRaw) {
+                        is Map<*, *> -> {
+                            out.add(GranthalayIntroBlock(type = "heading", text = label))
+                            convertJsonToIntroBlocks(vRaw, out, defaultAsHighlight = false)
+                        }
+                        is List<*> -> {
+                            out.add(GranthalayIntroBlock(type = "subheading", text = label))
+                            convertJsonToIntroBlocks(vRaw, out, defaultAsHighlight = false)
+                        }
+                        else -> {
+                            val cleanVal = cleanJsonScalarText(vRaw)
+                            if (cleanVal.isBlank()) continue
+                            val kLow = kStr.lowercase()
+                            when {
+                                kLow.contains("summary") || kLow.contains("highlight") || kLow.contains("short") || kLow.contains("सारांश") ->
+                                    out.add(GranthalayIntroBlock(type = "highlight", title = label, text = cleanVal))
+                                kLow.contains("shloka") || kLow.contains("mantra") || kLow.contains("quote") || kLow.contains("verse") || kLow.contains("श्लोक") ->
+                                    out.add(GranthalayIntroBlock(type = "quote", title = label, text = cleanVal))
+                                cleanVal.length <= 72 && !cleanVal.contains('\n') ->
+                                    out.add(GranthalayIntroBlock(type = "key_value", title = label, text = cleanVal))
+                                else -> {
+                                    out.add(GranthalayIntroBlock(type = "subheading", text = label))
+                                    out.add(GranthalayIntroBlock(type = "paragraph", text = cleanVal))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                val scalar = cleanJsonScalarText(node)
+                if (scalar.isNotBlank()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = if (defaultAsHighlight) "highlight" else "paragraph",
+                            text = scalar
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun appendTypedMapBlock(
+        bType: String,
+        dataMap: Map<*, *>,
+        out: MutableList<GranthalayIntroBlock>
+    ) {
+        val headingText = cleanJsonScalarText(
+            dataMap["text"] ?: dataMap["title"] ?: dataMap["heading"] ?: dataMap["label"]
+        )
+        val bodyText = cleanJsonScalarText(
+            dataMap["text"] ?: dataMap["content"] ?: dataMap["body"] ?: dataMap["message"] ?: dataMap["description"]
+        )
+        val caption = cleanJsonScalarText(dataMap["caption"] ?: dataMap["title"] ?: dataMap["label"])
+
+        when (bType) {
+            "header", "heading", "h1", "h2" -> {
+                val lvl = dataMap.intVal("level", 2)
+                if (headingText.isNotBlank()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = if (lvl <= 2 && bType != "h3" && bType != "h4") "heading" else "subheading",
+                            text = headingText
+                        )
+                    )
+                }
+            }
+            "subheading", "h3", "h4" -> {
+                if (headingText.isNotBlank()) out.add(GranthalayIntroBlock(type = "subheading", text = headingText))
+            }
+            "quote", "shloka", "sloka", "mantra", "verse", "blockquote" -> {
+                if (bodyText.isNotBlank()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = "quote",
+                            title = if (caption != bodyText) caption else "",
+                            text = bodyText
+                        )
+                    )
+                }
+            }
+            "highlight", "callout", "warning", "summary", "info" -> {
+                val msg = cleanJsonScalarText(dataMap["message"] ?: dataMap["text"] ?: dataMap["content"] ?: dataMap["description"])
+                val ttl = cleanJsonScalarText(dataMap["title"] ?: dataMap["label"])
+                if (msg.isNotBlank() || ttl.isNotBlank()) {
+                    out.add(GranthalayIntroBlock(type = "highlight", title = ttl, text = msg))
+                }
+            }
+            "list", "checklist", "ul", "ol" -> {
+                val rawItems = (dataMap["items"] as? List<*>) ?: emptyList<Any?>()
+                val items = extractListItemsRecursively(rawItems)
+                if (items.isNotEmpty()) {
+                    out.add(
+                        GranthalayIntroBlock(
+                            type = "list",
+                            title = if (caption.isNotBlank() && caption != items.firstOrNull()) caption else "",
+                            items = items
+                        )
+                    )
+                }
+            }
+            "table" -> {
+                val rows = (dataMap["content"] as? List<*>) ?: emptyList<Any?>()
+                rows.forEach { r ->
+                    val cols = (r as? List<*>)?.map { cleanJsonScalarText(it) }?.filter { it.isNotBlank() }.orEmpty()
+                    if (cols.size == 2) {
+                        out.add(GranthalayIntroBlock(type = "key_value", title = cols[0], text = cols[1]))
+                    } else if (cols.isNotEmpty()) {
+                        out.add(GranthalayIntroBlock(type = "paragraph", text = cols.joinToString(" • ")))
+                    }
+                }
+            }
+            "key_value", "kv", "meta" -> {
+                val k = cleanJsonScalarText(dataMap["key"] ?: dataMap["label"] ?: dataMap["title"])
+                val v = cleanJsonScalarText(dataMap["value"] ?: dataMap["text"] ?: dataMap["content"])
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    out.add(GranthalayIntroBlock(type = "key_value", title = k, text = v))
+                }
+            }
+            "delimiter", "divider", "hr" -> Unit
+            else -> {
+                if (caption.isNotBlank() && bodyText.isNotBlank() && caption != bodyText) {
+                    out.add(GranthalayIntroBlock(type = "subheading", text = caption))
+                }
+                if (bodyText.isNotBlank()) {
+                    out.add(GranthalayIntroBlock(type = "paragraph", text = bodyText))
+                } else {
+                    val rawItems = (dataMap["items"] as? List<*>) ?: emptyList<Any?>()
+                    val items = extractListItemsRecursively(rawItems)
+                    if (items.isNotEmpty()) {
+                        out.add(GranthalayIntroBlock(type = "list", items = items))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractListItemsRecursively(rawItems: List<*>): List<String> {
+        val res = mutableListOf<String>()
+        for (item in rawItems) {
+            when (item) {
+                is Map<*, *> -> {
+                    val txt = cleanJsonScalarText(item["content"] ?: item["text"] ?: item["title"] ?: item["label"])
+                    if (txt.isNotBlank()) res.add(txt)
+                    val sub = item["items"] as? List<*>
+                    if (!sub.isNullOrEmpty()) {
+                        res.addAll(extractListItemsRecursively(sub))
+                    }
+                }
+                else -> {
+                    val txt = cleanJsonScalarText(item)
+                    if (txt.isNotBlank()) res.add(txt)
+                }
+            }
+        }
+        return res
+    }
+
+    private fun cleanJsonScalarText(value: Any?): String {
+        if (value == null) return ""
+        val raw = when (value) {
+            is String -> value
+            is Number, is Boolean -> value.toString()
+            else -> return ""
+        }
+        return stripHtmlTags(raw)
+    }
+
+    private fun prettifyIntroKey(key: String): String {
+        return when (key.trim().lowercase()) {
+            "summary", "short_intro", "saransh" -> "मुख्य सारांश"
+            "intro", "introduction", "parichay", "about" -> "ग्रंथ परिचय"
+            "highlights", "key_points", "features", "visheshta" -> "प्रमुख विशेषताएँ"
+            "topics", "subjects", "vishay", "contents" -> "मुख्य विषय"
+            "benefits", "laabh" -> "पठन लाभ"
+            "audience", "for_whom" -> "किसके लिए उपयोगी"
+            "author_note", "note" -> "विशेष टिप्पणी"
+            "language", "bhasha" -> "भाषा"
+            "chapters", "adhyaya" -> "प्रमुख अध्याय"
+            else -> key.replace('_', ' ').trim().replaceFirstChar { ch ->
+                if (ch.isLowerCase()) ch.titlecase(java.util.Locale.getDefault()) else ch.toString()
+            }
+        }
+    }
+
+    private fun introBlocksToPlainText(blocks: List<GranthalayIntroBlock>): String {
+        if (blocks.isEmpty()) return ""
+        return blocks.mapNotNull { b ->
+            when {
+                b.type == "key_value" && b.title.isNotBlank() -> "${b.title}: ${b.text}"
+                b.type == "list" && b.items.isNotEmpty() -> b.items.joinToString("\n") { "• $it" }
+                b.title.isNotBlank() && b.text.isNotBlank() -> "${b.title}\n${b.text}"
+                b.text.isNotBlank() -> b.text
+                b.title.isNotBlank() -> b.title
+                else -> null
+            }
+        }.joinToString("\n\n").trim()
     }
 }
