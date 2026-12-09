@@ -306,10 +306,38 @@ class GranthalayRepository(private val context: Context) {
             else -> SanatanamNetworkClient.loadCachedWallet(context)?.balanceAmount ?: parsed.viewerWalletBalance
         }
         val effectiveFormatted = GranthalayParsers.formatCleanAmount(effectiveBalance)
-        if (effectiveBalance != parsed.viewerWalletBalance || parsed.viewerWalletFormatted != effectiveFormatted) {
+
+        // Check approved debit entry [BOOK_ID:...] / [BOOK_CODE:...] in INR wallet ledger if available
+        val approvedBookDebitInWallet = liveWallet?.transactions.orEmpty().any { tx ->
+            !tx.isCredit &&
+                tx.status == WalletTxStatus.APPROVED &&
+                (
+                    (parsed.bookId > 0 && tx.customLabel.contains("[BOOK_ID:${parsed.bookId}]", ignoreCase = true)) ||
+                        (parsed.bookCode.isNotBlank() && tx.customLabel.contains("[BOOK_CODE:${parsed.bookCode}]", ignoreCase = true))
+                    )
+        }
+        val profile = SanatanamNetworkClient.loadCachedProfile(context)
+        val freeViaMembership = profile != null &&
+            profile.membershipStatus.equals("active", ignoreCase = true) &&
+            profile.currentPlanCode.isNotBlank() &&
+            parsed.freePlanCodes.any { it.equals(profile.currentPlanCode.trim(), ignoreCase = true) }
+
+        val mergedFreeForUser = parsed.isFreeForUser || parsed.isFree || freeViaMembership
+        val mergedPurchased = parsed.isPurchased || approvedBookDebitInWallet
+        val mergedCanRead = parsed.canReadBook || mergedFreeForUser || mergedPurchased
+
+        if (effectiveBalance != parsed.viewerWalletBalance ||
+            parsed.viewerWalletFormatted != effectiveFormatted ||
+            mergedFreeForUser != parsed.isFreeForUser ||
+            mergedPurchased != parsed.isPurchased ||
+            mergedCanRead != parsed.canReadBook
+        ) {
             parsed = parsed.copy(
                 viewerWalletBalance = effectiveBalance,
-                viewerWalletFormatted = effectiveFormatted
+                viewerWalletFormatted = effectiveFormatted,
+                isFreeForUser = mergedFreeForUser,
+                isPurchased = mergedPurchased,
+                canReadBook = mergedCanRead
             )
         }
 

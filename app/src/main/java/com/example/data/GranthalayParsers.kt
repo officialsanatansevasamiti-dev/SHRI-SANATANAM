@@ -888,6 +888,23 @@ object GranthalayParsers {
             ?: formatCleanAmount(walletBalNum)
         val bookPriceJs = SimpleJson.extractJsAssignment(html, "BOOK_PRICE_NUM")
             ?.trim()?.toDoubleOrNull()
+        val priceOfferJs = SimpleJson.extractJsAssignment(html, "PRICE_OFFER")
+            ?.trim()?.toDoubleOrNull()
+        val priceOriginalJs = SimpleJson.extractJsAssignment(html, "PRICE_ORIGINAL")
+            ?.trim()?.toDoubleOrNull()
+        val jsBookId = SimpleJson.extractJsAssignment(html, "BOOK_ID")
+            ?.trim()?.toIntOrNull()
+            ?: Regex("(?is)data-book-id\\s*=\\s*[\"'](\\d+)[\"']").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: 0
+        val jsCanReadBook = SimpleJson.extractJsAssignment(html, "CAN_READ_BOOK")
+            ?.trim()?.lowercase()?.let { if (it == "true") true else if (it == "false") false else null }
+        val jsIsFreeForUser = SimpleJson.extractJsAssignment(html, "IS_FREE_FOR_USER")
+            ?.trim()?.lowercase()?.let { if (it == "true") true else if (it == "false") false else null }
+        val jsHasPurchasedBook = SimpleJson.extractJsAssignment(html, "HAS_PURCHASED_BOOK")
+            ?.trim()?.lowercase()?.let { if (it == "true") true else if (it == "false") false else null }
+        val freePlanCodes = SimpleJson.extractJsAssignment(html, "FREE_PLAN_CODES")?.let { raw ->
+            SimpleJson.parseArray(raw).mapNotNull { it?.toString()?.trim()?.takeIf { c -> c.isNotBlank() } }
+        } ?: emptyList()
 
         // Category chips (.cat-chip from book.php OR .cat-tag legacy)
         val categoryChips = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\b(?:cat-chip|cat-tag)\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
@@ -944,16 +961,37 @@ object GranthalayParsers {
             )
         }
         val priceText = normalizeRupeeText(rawPriceText)
-        val lowerHtml = html.lowercase()
-        val parsedPriceNum = bookPriceJs ?: Regex("[\\d,.]+").find(priceText)?.value?.replace(",", "")?.toDoubleOrNull() ?: 0.0
-        val isFree = priceText.contains("निःशुल्क") || priceText.contains("free", ignoreCase = true) ||
-            (bookPriceJs != null && bookPriceJs <= 0.0)
-        val hasBuyBtn = lowerHtml.contains("openbuyconfirmmodal") || lowerHtml.contains("पुस्तक खरीदें")
-        val hasReadNowBtn = lowerHtml.contains("read now") || lowerHtml.contains("अभी पढ़ें") ||
-            lowerHtml.contains("पढ़ना शुरू करें")
-        val isPurchased = isFree || lowerHtml.contains("already purchased") || lowerHtml.contains("खरीदी गई") ||
-            (!hasBuyBtn && hasReadNowBtn)
-        val canReadBook = isFree || isPurchased
+        val effectiveJsPrice = when {
+            priceOfferJs != null && priceOfferJs > 0.0 -> priceOfferJs
+            bookPriceJs != null -> bookPriceJs
+            priceOriginalJs != null -> priceOriginalJs
+            else -> null
+        }
+        val parsedPriceNum = effectiveJsPrice ?: Regex("[\\d,.]+").find(priceText)?.value?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+        val isFreeByPrice = parsedPriceNum <= 0.0 || priceText.contains("निःशुल्क") || priceText.contains("free", ignoreCase = true)
+
+        // Exclude <script>, <style>, and endless suggestion sections before scanning hero Buy/Read CTA buttons
+        val withoutScripts = SCRIPT_STYLE_REGEX.replace(html, " ")
+        val withoutSections = Regex("(?is)<section\\b[^>]*class=[\"'][^\"']*\\b(?:section-card|endless-sec)\\b[^\"']*[\"'][^>]*>.*?</section>")
+            .replace(withoutScripts, " ")
+        val ctaHtml = Regex("(?is)<div\\b[^>]*id=[\"'](?:buyModal|purchaseModal|buyConfirmModal)[\"'][^>]*>.*?</div>")
+            .replace(withoutSections, " ")
+        val lowerCtaHtml = ctaHtml.lowercase()
+
+        val hasBuyBtn = Regex("(?is)(?:openbuyconfirmmodal|id=[\"']buybookbtn[\"']|class=[\"'][^\"']*\\bbtn-buy\\b|पुस्तक खरीदें)")
+            .containsMatchIn(lowerCtaHtml)
+        val hasReadNowBtn = Regex("(?is)<(?:a|button)\\b[^>]*(?:href=[\"'][^\"']*/read[^\"']*[\"']|class=[\"'][^\"']*\\b(?:btn-read|read-btn)\\b[^\"']*[\"'])[^>]*>.*?(?:अभी पढ़ें|read now|पढ़ना शुरू करें).*?</(?:a|button)>")
+            .containsMatchIn(lowerCtaHtml) ||
+            Regex("(?is)>(?:\\s*📖)?\\s*(?:अभी पढ़ें|read now)\\s*(?:\\(read now\\))?\\s*<")
+                .containsMatchIn(lowerCtaHtml)
+        val hasAlreadyPurchasedBadge = lowerCtaHtml.contains("already purchased") ||
+            lowerCtaHtml.contains("खरीदी गई") ||
+            lowerCtaHtml.contains("पहले ही खरीद")
+
+        val isFreeForUser = jsIsFreeForUser ?: isFreeByPrice
+        val isPurchased = jsHasPurchasedBook ?: (hasAlreadyPurchasedBadge || (!hasBuyBtn && hasReadNowBtn && !isFreeForUser))
+        val canReadBook = jsCanReadBook ?: (isFreeForUser || isPurchased || (!hasBuyBtn && hasReadNowBtn))
+        val isFree = isFreeByPrice
 
         // Intro tab (#panel-intro from book.php OR #tab-intro legacy)
         val introTabHtml = (Regex("(?is)<div\\b[^>]*id=[\"'](?:panel-intro|tab-intro)[\"'][^>]*>").find(html)?.let {
@@ -1241,6 +1279,7 @@ object GranthalayParsers {
             readActionUrl = readActionUrl,
             pdfUrl = pdfUrl,
             relatedBooks = related,
+            bookId = jsBookId,
             bookCode = bookCode,
             bookTypeLabel = bookTypeLabel,
             tagline = tagline,
@@ -1252,6 +1291,8 @@ object GranthalayParsers {
             originalPriceText = normalizeRupeeText(originalPriceText),
             priceNum = parsedPriceNum,
             canReadBook = canReadBook,
+            isFreeForUser = isFreeForUser,
+            freePlanCodes = freePlanCodes,
             viewerWalletBalance = walletBalNum,
             viewerWalletFormatted = walletBalFormattedClean,
             isLoggedIn = isLoggedIn,

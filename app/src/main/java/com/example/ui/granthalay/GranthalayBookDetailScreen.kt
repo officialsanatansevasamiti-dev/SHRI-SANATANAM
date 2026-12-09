@@ -5,6 +5,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -94,6 +99,7 @@ import com.example.data.SanatanamNetworkClient
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -119,7 +125,8 @@ fun GranthalayBookDetailScreen(
     onOpenBuyModal: () -> Unit,
     onDismissBuyModal: () -> Unit,
     onConfirmBuyBook: () -> Unit,
-    onOpenInrWallet: () -> Unit
+    onOpenInrWallet: () -> Unit,
+    onRequireLogin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1015,6 +1022,10 @@ fun GranthalayBookDetailScreen(
                             onDismissBuyModal()
                             onOpenInrWallet()
                         },
+                        onRequireLogin = {
+                            onDismissBuyModal()
+                            onRequireLogin()
+                        },
                         onStartReading = {
                             onDismissBuyModal()
                             val targetRead = purchaseResult?.readUrl?.ifBlank { readUrlResolved } ?: readUrlResolved
@@ -1353,6 +1364,7 @@ private fun PurchaseConfirmDialog(
     onDismiss: () -> Unit,
     onConfirmBuy: () -> Unit,
     onOpenAddMoney: () -> Unit,
+    onRequireLogin: () -> Unit,
     onStartReading: () -> Unit
 ) {
     val cleanWallet = remember(walletFormatted) {
@@ -1406,19 +1418,20 @@ private fun PurchaseConfirmDialog(
                                 }
                             }
                         }
-                        if (isLikelyLowBalance) {
-                            Text(
-                                text = "वॉलेट शेष कम होने पर आप तुरंत '+ पैसे जोड़ें' दबाकर राशि जोड़ सकते हैं या पुष्टि करके आगे बढ़ें।",
-                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = Color(0xFFB3261E)),
-                                textAlign = TextAlign.Center
-                            )
-                        } else {
-                            Text(
-                                text = "खरीदी के बाद राशि आपके मुख्य वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।",
-                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, lineHeight = 17.sp, color = GlInkMuted),
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        Text(
+                            text = if (isLikelyLowBalance) {
+                                "वॉलेट शेष कम दिख रहा है — आप '+ पैसे जोड़ें' दबाकर राशि जोड़ सकते हैं या 'फिर भी खरीदें' से लाइव जाँच कर सकते हैं।"
+                            } else {
+                                "खरीदी के बाद राशि आपके मुख्य INR वॉलेट से कट जाएगी और पुस्तक तुरंत अनलॉक हो जाएगी।"
+                            },
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontSize = 11.5.sp,
+                                lineHeight = 17.sp,
+                                color = if (isLikelyLowBalance) Color(0xFFB3261E) else GlInkMuted
+                            ),
+                            textAlign = TextAlign.Center
+                        )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onDismiss,
@@ -1435,7 +1448,7 @@ private fun PurchaseConfirmDialog(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("अभी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
                             }
                         }
                         if (isLikelyLowBalance) {
@@ -1458,31 +1471,42 @@ private fun PurchaseConfirmDialog(
                             style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 22.sp, color = GlInkDark)
                         )
                         Text(
-                            text = "कृपया प्रतीक्षा करें, आपका वॉलेट सत्यापित हो रहा है।",
+                            text = "कृपया प्रतीक्षा करें, आपका मुख्य वॉलेट सत्यापित हो रहा है।",
                             style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.sp, lineHeight = 17.sp, color = GlInkMuted),
                             textAlign = TextAlign.Center
                         )
                     }
 
                     PurchaseModalStep.FAILED -> {
+                        val needsLogin = result?.notLoggedIn == true
+                        val lowBal = result?.insufficientBalance == true
                         Surface(shape = CircleShape, color = Color(0xFFFFEAEA), modifier = Modifier.size(58.dp)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Color(0xFFB3261E), modifier = Modifier.size(34.dp))
                             }
                         }
                         Text(
-                            text = if (result?.insufficientBalance == true) "वॉलेट में अपर्याप्त शेष" else "खरीदी असफल रही",
+                            text = when {
+                                needsLogin -> "लॉगिन आवश्यक है"
+                                lowBal -> "वॉलेट में अपर्याप्त शेष"
+                                else -> "खरीदी असफल रही"
+                            },
                             style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp, color = Color(0xFFB3261E))
                         )
                         Text(
-                            text = result?.message?.ifBlank { "आपके वॉलेट में पर्याप्त राशि नहीं है।" } ?: "असफल",
+                            text = result?.message?.ifBlank {
+                                if (needsLogin) "खरीदी जारी रखने के लिए कृपया पुनः लॉगिन करें।"
+                                else "आपके वॉलेट में पर्याप्त राशि नहीं है।"
+                            } ?: "असफल",
                             style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, lineHeight = 19.sp, color = GlInkDark),
                             textAlign = TextAlign.Center
                         )
-                        Text(
-                            text = "वर्तमान शेष: ₹$cleanWallet",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFB3261E))
-                        )
+                        if (!needsLogin) {
+                            Text(
+                                text = "वर्तमान शेष: ₹$cleanWallet",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFB3261E))
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = onDismiss,
@@ -1492,7 +1516,17 @@ private fun PurchaseConfirmDialog(
                             ) {
                                 Text("बंद करें", color = GlInkDark, lineHeight = 18.sp)
                             }
-                            if (result?.insufficientBalance == true) {
+                            if (needsLogin) {
+                                Button(
+                                    onClick = onRequireLogin,
+                                    colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("लॉगिन करें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                                }
+                            } else if (lowBal) {
                                 Button(
                                     onClick = onOpenAddMoney,
                                     colors = ButtonDefaults.buttonColors(containerColor = GlFreeGreen),
@@ -1509,9 +1543,30 @@ private fun PurchaseConfirmDialog(
                     PurchaseModalStep.SUCCESS -> {
                         val paidAmount = result?.amountFormatted?.let { GranthalayParsers.stripRupeePrefix(it) }.orEmpty()
                         val txId = result?.txId.orEmpty()
-                        Surface(shape = CircleShape, color = Color(0xFFE6F6ED), modifier = Modifier.size(62.dp)) {
+                        val badgeScale = remember { Animatable(0.35f) }
+                        LaunchedEffect(txId, paidAmount) {
+                            badgeScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessLow
+                                )
+                            )
+                            delay(1450L)
+                            onStartReading()
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFE6F6ED),
+                            modifier = Modifier
+                                .size(66.dp)
+                                .graphicsLayer {
+                                    scaleX = badgeScale.value
+                                    scaleY = badgeScale.value
+                                }
+                        ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = GlFreeGreen, modifier = Modifier.size(38.dp))
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = GlFreeGreen, modifier = Modifier.size(40.dp))
                             }
                         }
                         Text(
@@ -1521,8 +1576,9 @@ private fun PurchaseConfirmDialog(
                         )
                         if (paidAmount.isNotBlank()) {
                             Text(
-                                text = "भुगतान: ₹$paidAmount",
-                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 21.sp, color = GlInkDark)
+                                text = "भुगतान: ₹$paidAmount • नया शेष: ₹$cleanWallet",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp, color = GlInkDark),
+                                textAlign = TextAlign.Center
                             )
                         }
                         if (txId.isNotBlank()) {
@@ -1540,7 +1596,7 @@ private fun PurchaseConfirmDialog(
                         ) {
                             Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("📖 अभी पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
+                            Text("📖 अभी पढ़ना शुरू करें...", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
                         }
                     }
 

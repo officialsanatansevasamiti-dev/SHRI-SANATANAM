@@ -359,6 +359,9 @@ fun ShriSanatanamAppFlow(
                             seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
                             headerProfile = headerProfile.copy(inrWallet = newBalance)
                         },
+                        onRequireLogin = {
+                            stage = AppStage.LOGIN
+                        },
                         onOpenSanatanamPortal = {
                             stage = AppStage.HOME
                         },

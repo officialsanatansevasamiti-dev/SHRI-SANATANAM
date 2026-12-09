@@ -520,4 +520,61 @@ class GranthalayTest {
         assertEquals(25.0, insufficientRes.walletBalance, 0.01)
         assertEquals("25.00", insufficientRes.walletFormatted)
     }
+
+    @Test
+    fun `access and buy visibility rules ignore script functions and endless suggestions while honoring offer price and free plans`() {
+        val paidBookWithSuggestionsAndScript = """
+            <h1 class="book-title">वेदान्त दर्शन</h1>
+            <div class="stat-item"><div class="stat-label">मूल्य</div><div class="stat-val">₹108 <span class="price-orig">₹200</span></div></div>
+            <div class="action-box">
+              <button class="btn-buy" onclick="openBuyConfirmModal()">पुस्तक खरीदें — ₹108</button>
+            </div>
+            <section class="section-card">
+              <h2 class="sec-title">अन्य पुस्तकें</h2>
+              <a class="sug-book-card" href="/granthalay/free-gita">
+                <img src="uploads/fg.jpg" />
+                <div class="sug-book-title">सरल गीता</div>
+                <span class="sug-read-tag">अभी पढ़ें</span>
+              </a>
+            </section>
+            <script>
+              const BOOK_ID = 42;
+              const PRICE_ORIGINAL = 200;
+              const PRICE_OFFER = 108;
+              const BOOK_PRICE_NUM = 108;
+              const IS_FREE_FOR_USER = false;
+              const HAS_PURCHASED_BOOK = false;
+              const CAN_READ_BOOK = false;
+              const FREE_PLAN_CODES = ["SANATAN_GOLD", "VIP_SADAK"];
+              function openBuyConfirmModal() { return true; }
+            </script>
+        """.trimIndent()
+
+        val paidDetail = GranthalayRepository.parseBookDetailHtml(
+            html = paidBookWithSuggestionsAndScript,
+            bookUrl = "https://shrisanatanam.com/granthalay/vedant"
+        )
+        assertEquals(42, paidDetail.bookId)
+        assertEquals(108.0, paidDetail.priceNum, 0.01)
+        assertFalse(paidDetail.canReadBook)
+        assertFalse(paidDetail.isFreeForUser)
+        assertFalse(paidDetail.isPurchased)
+        assertEquals(listOf("SANATAN_GOLD", "VIP_SADAK"), paidDetail.freePlanCodes)
+
+        val membershipFreeHtml = paidBookWithSuggestionsAndScript
+            .replace("const IS_FREE_FOR_USER = false;", "const IS_FREE_FOR_USER = true;")
+            .replace("const CAN_READ_BOOK = false;", "const CAN_READ_BOOK = true;")
+        val freeDetail = GranthalayRepository.parseBookDetailHtml(
+            html = membershipFreeHtml,
+            bookUrl = "https://shrisanatanam.com/granthalay/vedant"
+        )
+        assertTrue(freeDetail.isFreeForUser)
+        assertTrue(freeDetail.canReadBook)
+
+        val notLoggedInRes = com.example.data.GranthalayParsers.parsePurchaseResponse(
+            """{"ok":false,"not_logged_in":true,"message":"कृपया लॉगिन करें"}"""
+        )
+        assertFalse(notLoggedInRes.ok)
+        assertTrue(notLoggedInRes.notLoggedIn)
+    }
 }

@@ -266,6 +266,8 @@ data class GranthalayBookDetail(
     val originalPriceText: String = "",
     val priceNum: Double = 0.0,
     val canReadBook: Boolean = false,
+    val isFreeForUser: Boolean = false,
+    val freePlanCodes: List<String> = emptyList(),
     val viewerWalletBalance: Double = 0.0,
     val viewerWalletFormatted: String = "0.00",
     val isLoggedIn: Boolean = true,

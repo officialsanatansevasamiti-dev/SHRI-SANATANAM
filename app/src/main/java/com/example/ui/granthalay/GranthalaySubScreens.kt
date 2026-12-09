@@ -42,6 +42,7 @@ import com.example.ui.theme.TiroDevanagariFontFamily
 fun GranthalayPortalScreen(
     onOpenSanatanamPortal: () -> Unit,
     onOpenInrWallet: () -> Unit = onOpenSanatanamPortal,
+    onRequireLogin: () -> Unit = {},
     walletReturnRefreshTick: Int = 0,
     onWalletUpdated: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -362,7 +363,8 @@ fun GranthalayPortalScreen(
                         onOpenBuyModal = { viewModel.openBuyConfirmModal() },
                         onDismissBuyModal = { viewModel.dismissBuyModal() },
                         onConfirmBuyBook = { viewModel.confirmBuyBook(onWalletUpdated = onWalletUpdated) },
-                        onOpenInrWallet = onOpenInrWallet
+                        onOpenInrWallet = onOpenInrWallet,
+                        onRequireLogin = onRequireLogin
                     )
                 }
 
