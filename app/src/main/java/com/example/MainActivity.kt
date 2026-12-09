@@ -27,6 +27,7 @@ import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.ImperialDharmaShell
 import com.example.ui.components.ImperialNavTab
 import com.example.ui.dashboard.DashboardScreen
+import com.example.ui.granthalay.GranthalayPortalScreen
 import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.registration.RegistrationPortalScreen
@@ -63,7 +64,8 @@ private enum class AppStage {
     REGISTER_SANATANAM,
     REGISTER_RECEIPT,
     DASHBOARD,
-    INR_WALLET
+    INR_WALLET,
+    GRANTHALAY
 }
 
 @Composable
@@ -97,6 +99,9 @@ fun ShriSanatanamAppFlow(
                     QrAndCardHelper.openExternalUrl(context, PortalUrls.EDIT_PROFILE)
                 }
             },
+            onOpenGranthalay = {
+                stage = AppStage.GRANTHALAY
+            },
             modifier = modifier.fillMaxSize()
         ) {
             AnimatedContent(
@@ -114,6 +119,9 @@ fun ShriSanatanamAppFlow(
                             seedProfile = seedProfile,
                             onOpenInrWallet = {
                                 stage = AppStage.INR_WALLET
+                            },
+                            onOpenGranthalay = {
+                                stage = AppStage.GRANTHALAY
                             },
                             onProfileSynced = { synced ->
                                 headerProfile = synced
@@ -291,6 +299,14 @@ fun ShriSanatanamAppFlow(
                     } else {
                         stage = AppStage.LOGIN
                     }
+                }
+
+                AppStage.GRANTHALAY -> {
+                    GranthalayPortalScreen(
+                        onOpenSanatanamPortal = {
+                            stage = AppStage.DASHBOARD
+                        }
+                    )
                 }
 
                 else -> Unit

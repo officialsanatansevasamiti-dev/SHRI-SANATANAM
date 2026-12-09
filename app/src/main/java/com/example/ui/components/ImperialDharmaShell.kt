@@ -203,6 +203,7 @@ fun ImperialDharmaShell(
     onHomeClick: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenGranthalay: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -215,7 +216,14 @@ fun ImperialDharmaShell(
 
     val openPortalLink: (String) -> Unit = { url ->
         isMenuOpen = false
-        QrAndCardHelper.openExternalUrl(context, url)
+        if (url == PortalUrls.GRANTHALAY_DASHBOARD ||
+            url == PortalUrls.GRANTHALAY ||
+            url == PortalUrls.GRANTHALAY_INDEX
+        ) {
+            onOpenGranthalay()
+        } else {
+            QrAndCardHelper.openExternalUrl(context, url)
+        }
     }
 
     BoxWithConstraints(

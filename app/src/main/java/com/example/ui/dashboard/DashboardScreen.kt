@@ -87,6 +87,7 @@ fun DashboardScreen(
     seedProfile: DashboardProfile?,
     onLoggedOut: () -> Unit,
     onOpenInrWallet: () -> Unit = {},
+    onOpenGranthalay: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -125,7 +126,7 @@ fun DashboardScreen(
                 },
                 onGranthalayClick = {
                     scope.launch { drawerState.close() }
-                    QrAndCardHelper.openExternalUrl(context, PortalUrls.GRANTHALAY)
+                    onOpenGranthalay()
                 },
                 onSangamClick = {
                     scope.launch { drawerState.close() }
@@ -736,7 +737,16 @@ fun DashboardScreen(
     if (showSearchDialog) {
         PortalSearchDialog(
             onDismiss = { showSearchDialog = false },
-            onOpenUrl = { url -> QrAndCardHelper.openExternalUrl(context, url) }
+            onOpenUrl = { url ->
+                if (url == PortalUrls.GRANTHALAY ||
+                    url == PortalUrls.GRANTHALAY_DASHBOARD ||
+                    url == PortalUrls.GRANTHALAY_INDEX
+                ) {
+                    onOpenGranthalay()
+                } else {
+                    QrAndCardHelper.openExternalUrl(context, url)
+                }
+            }
         )
     }
 
