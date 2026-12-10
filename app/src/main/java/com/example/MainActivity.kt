@@ -41,7 +41,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.BookPinLaunchTarget
 import com.example.data.DashboardProfile
+import com.example.data.EffectiveBrandingState
 import com.example.data.GranthalayPinStore
+import com.example.data.MembershipPersonalizationPolicy
+import com.example.data.PersonalizedLogoRepository
+import com.example.data.PersonalizedLogoStore
 import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
 import com.example.data.SanatanamNetworkClient
@@ -65,10 +69,14 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import com.example.widget.GranthalayShortcutHelper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
     private val deepLinkTargetFlow = MutableStateFlow<BookPinLaunchTarget?>(null)
+    private val appHomeDeepLinkFlow = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,9 +88,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             ShriSanatanamTheme {
                 val deepLinkTarget by deepLinkTargetFlow.collectAsStateWithLifecycle()
+                val appHomeDeepLink by appHomeDeepLinkFlow.collectAsStateWithLifecycle()
                 ShriSanatanamAppFlow(
                     deepLinkBookTarget = deepLinkTarget,
-                    onConsumeDeepLinkBookTarget = { deepLinkTargetFlow.value = null }
+                    onConsumeDeepLinkBookTarget = { deepLinkTargetFlow.value = null },
+                    appHomeDeepLink = appHomeDeepLink,
+                    onConsumeAppHomeDeepLink = { appHomeDeepLinkFlow.value = false }
                 )
             }
         }
@@ -98,6 +109,10 @@ class MainActivity : ComponentActivity() {
         val target = GranthalayPinStore.extractBookTargetFromIntent(intent)
         if (target != null) {
             deepLinkTargetFlow.value = target
+            return
+        }
+        if (GranthalayPinStore.extractAppHomeDeepLink(intent)) {
+            appHomeDeepLinkFlow.value = true
         }
     }
 }
@@ -120,9 +135,12 @@ private enum class AppStage {
 fun ShriSanatanamAppFlow(
     deepLinkBookTarget: BookPinLaunchTarget? = null,
     onConsumeDeepLinkBookTarget: () -> Unit = {},
+    appHomeDeepLink: Boolean = false,
+    onConsumeAppHomeDeepLink: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
@@ -134,15 +152,33 @@ fun ShriSanatanamAppFlow(
     var headerProfile by remember {
         mutableStateOf(SanatanamNetworkClient.loadCachedProfile(context) ?: DashboardProfile())
     }
+    var effectiveBranding by remember {
+        mutableStateOf(
+            PersonalizedLogoStore.resolveCurrentBranding(
+                context = context,
+                profile = SanatanamNetworkClient.loadCachedProfile(context),
+                isLoggedIn = SanatanamNetworkClient.isLoggedIn(context)
+            )
+        )
+    }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
 
-    LaunchedEffect(deepLinkBookTarget, stage) {
+    LaunchedEffect(Unit) {
+        val synced = PersonalizedLogoRepository(context).syncFromServerAndResolve()
+        effectiveBranding = synced
+        GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, synced)
+    }
+
+    LaunchedEffect(deepLinkBookTarget, appHomeDeepLink, stage) {
         if (deepLinkBookTarget != null && stage != AppStage.SPLASH) {
             pendingGranthalayUrl = deepLinkBookTarget.url
             lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
             stage = AppStage.GRANTHALAY
             onConsumeDeepLinkBookTarget()
+        } else if (appHomeDeepLink && stage != AppStage.SPLASH) {
+            stage = if (SanatanamNetworkClient.isLoggedIn(context)) AppStage.HOME else AppStage.WELCOME
+            onConsumeAppHomeDeepLink()
         }
     }
 
@@ -172,6 +208,7 @@ fun ShriSanatanamAppFlow(
             profile = syncedProfile,
             language = activeLanguage,
             activeTab = ImperialNavTab.HOME,
+            effectiveBranding = effectiveBranding,
             onHomeClick = {
                 stage = AppStage.HOME
             },
@@ -223,10 +260,31 @@ fun ShriSanatanamAppFlow(
                                     "hi" -> activeLanguage = AppLanguage.HI
                                     "en" -> activeLanguage = AppLanguage.EN
                                 }
+                                val resolved = PersonalizedLogoStore.resolveCurrentBranding(
+                                    context = context,
+                                    profile = synced,
+                                    isLoggedIn = true
+                                )
+                                effectiveBranding = resolved
+                                scope.launch {
+                                    GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, resolved)
+                                }
+                            },
+                            onBrandingUpdated = { updatedBranding ->
+                                effectiveBranding = updatedBranding
+                                scope.launch {
+                                    GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, updatedBranding)
+                                }
                             },
                             onLoggedOut = {
                                 seedProfile = null
                                 headerProfile = DashboardProfile()
+                                val defaultBrand = MembershipPersonalizationPolicy.resolveEffectiveBranding(
+                                    profile = DashboardProfile(),
+                                    savedDeityCodeOrUrl = null,
+                                    isLoggedIn = false
+                                )
+                                effectiveBranding = defaultBrand
                                 stage = AppStage.LOGIN
                             }
                         )
@@ -283,6 +341,7 @@ fun ShriSanatanamAppFlow(
                                     onConsumeDeepLinkBookTarget()
                                     stage = AppStage.GRANTHALAY
                                 } else {
+                                    if (appHomeDeepLink) onConsumeAppHomeDeepLink()
                                     stage = AppStage.HOME
                                 }
                             } else if (deepLinkBookTarget != null) {
@@ -293,6 +352,7 @@ fun ShriSanatanamAppFlow(
                                 onConsumeDeepLinkBookTarget()
                                 stage = AppStage.GRANTHALAY
                             } else {
+                                if (appHomeDeepLink) onConsumeAppHomeDeepLink()
                                 stage = AppStage.WELCOME
                             }
                         }
@@ -328,6 +388,11 @@ fun ShriSanatanamAppFlow(
                             seedProfile = profile
                             if (profile != null) {
                                 headerProfile = profile
+                            }
+                            scope.launch {
+                                val resolved = PersonalizedLogoRepository(context).syncFromServerAndResolve(profile)
+                                effectiveBranding = resolved
+                                GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, resolved)
                             }
                             if (returnToGranthalayAfterLogin) {
                                 returnToGranthalayAfterLogin = false

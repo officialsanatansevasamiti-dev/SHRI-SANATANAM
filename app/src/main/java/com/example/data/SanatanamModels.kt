@@ -52,9 +52,11 @@ object PortalUrls {
     const val HEADER_LOGO = "$BASE_URL/shrisanatanam-logo.png"
     const val FALLBACK_LOGO = "$BASE_URL/shri-sanatanam-logo.png"
     const val SAMITI_LOGO = "$BASE_URL/sanatansevasamiti/sanatansevasamiti.png"
+    const val GRANTHALAY_APP_ICON = "$BASE_URL/granthalay/granthalay.png"
+    const val PERSONALIZED_LOGO_API = "$BASE_URL/app/personalized_logo_api.php"
 
     fun resolveAssetUrl(raw: String, fallback: String = FALLBACK_LOGO): String {
-        val clean = raw.trim()
+        val clean = IshtDevtaOption.normalizeBrandDomainUrl(raw)
         if (clean.isEmpty() || clean.equals("null", ignoreCase = true)) return fallback
         return when {
             clean.startsWith("http://", ignoreCase = true) ||
@@ -120,7 +122,12 @@ data class DashboardProfile(
     val referralCodeUpper: String = "SNMP-000000",
     val referralLink: String = "${PortalUrls.REGISTER_REFERRAL}SNMP-000000",
     val preferredLanguage: String = "",
-    val isServerSynced: Boolean = false
+    val isServerSynced: Boolean = false,
+    val membershipExpiresAt: String = "",
+    val selectedDeityCode: String = "",
+    val selectedDeityLogoUrl: String = "",
+    val logoActivatedAt: String = "",
+    val granthalayShortcutEnabled: Boolean = false
 ) {
     val orgLogo: String
         get() = orgPhoto

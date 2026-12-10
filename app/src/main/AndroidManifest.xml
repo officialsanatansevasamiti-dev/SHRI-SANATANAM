@@ -35,6 +35,9 @@
                 <data
                     android:host="granthalay"
                     android:scheme="sanatanam" />
+                <data
+                    android:host="app"
+                    android:scheme="sanatanam" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

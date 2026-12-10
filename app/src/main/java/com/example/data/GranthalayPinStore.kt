@@ -97,7 +97,11 @@ object GranthalayPinStore {
     private const val KEY_PENDING_WIDGET_PIN = "pending_widget_pin_json"
 
     const val SHORTCUT_ID_PREFIX = "sanatanam_book_"
+    const val SHORTCUT_ID_SANATANAM_APP = "sanatanam_personalized_app"
+    const val SHORTCUT_ID_GRANTHALAY_APP = "sanatanam_granthalay_app"
     const val ACTION_OPEN_BOOK_FROM_PIN = "com.example.action.OPEN_BOOK_FROM_PIN"
+    const val ACTION_OPEN_SANATANAM_APP_FROM_PIN = "com.example.action.OPEN_SANATANAM_APP_FROM_PIN"
+    const val ACTION_OPEN_GRANTHALAY_FROM_PIN = "com.example.action.OPEN_GRANTHALAY_FROM_PIN"
     const val EXTRA_BOOK_STABLE_ID = "extra_book_stable_id"
     const val EXTRA_BOOK_ID = "extra_book_id"
     const val EXTRA_BOOK_SLUG = "extra_book_slug"
@@ -284,8 +288,46 @@ object GranthalayPinStore {
         }
     }
 
+    fun buildLaunchSanatanamAppIntent(context: Context): Intent {
+        return Intent(Intent.ACTION_VIEW, Uri.parse("sanatanam://app/home")).apply {
+            setClassName(context.packageName, "com.example.MainActivity")
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            action = ACTION_OPEN_SANATANAM_APP_FROM_PIN
+        }
+    }
+
+    fun buildLaunchGranthalayAppIntent(context: Context): Intent {
+        return Intent(Intent.ACTION_VIEW, Uri.parse("sanatanam://granthalay/dashboard")).apply {
+            setClassName(context.packageName, "com.example.MainActivity")
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            action = ACTION_OPEN_GRANTHALAY_FROM_PIN
+        }
+    }
+
+    fun extractAppHomeDeepLink(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.action == ACTION_OPEN_SANATANAM_APP_FROM_PIN) return true
+        val uri = intent.data ?: return false
+        return uri.scheme.equals("sanatanam", ignoreCase = true) &&
+            uri.host.equals("app", ignoreCase = true)
+    }
+
     fun extractBookTargetFromIntent(intent: Intent?): BookPinLaunchTarget? {
         if (intent == null) return null
+        if (intent.action == ACTION_OPEN_GRANTHALAY_FROM_PIN) {
+            return BookPinLaunchTarget(
+                url = PortalUrls.GRANTHALAY_DASHBOARD,
+                fallbackTitle = "SANATANAM Granthalay"
+            )
+        }
         val extraBookUrl = intent.getStringExtra(EXTRA_BOOK_URL)?.trim().orEmpty()
         val extraReadUrl = intent.getStringExtra(EXTRA_BOOK_READ_URL)?.trim().orEmpty()
         val extraTitle = intent.getStringExtra(EXTRA_BOOK_TITLE)?.trim().orEmpty()
@@ -299,6 +341,13 @@ object GranthalayPinStore {
             val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
             val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
             if (scheme == "sanatanam" && host == "granthalay") {
+                val pathClean = uri.path.orEmpty().trim('/').lowercase(Locale.ROOT)
+                if (pathClean == "dashboard" && extraBookUrl.isBlank() && extraSlug.isBlank() && extraBookId <= 0) {
+                    return BookPinLaunchTarget(
+                        url = PortalUrls.GRANTHALAY_DASHBOARD,
+                        fallbackTitle = "SANATANAM Granthalay"
+                    )
+                }
                 val qUrl = uri.getQueryParameter("url")?.trim().orEmpty()
                 val qReadUrl = uri.getQueryParameter("read_url")?.trim().orEmpty()
                 val qSlug = uri.getQueryParameter("slug")?.trim().orEmpty()
@@ -421,6 +470,17 @@ object GranthalayPinStore {
         } else {
             getPinnedShortcutRecords(context).any { it.stableId == stableId }
         }
+    }
+
+    fun isSanatanamAppShortcutPinned(context: Context): Boolean {
+        val liveIds = getLiveLauncherPinnedShortcutIds(context)
+        return liveIds?.contains(SHORTCUT_ID_SANATANAM_APP) == true
+    }
+
+    fun isGranthalayAppShortcutPinned(context: Context): Boolean {
+        val liveIds = getLiveLauncherPinnedShortcutIds(context)
+        if (liveIds != null && liveIds.contains(SHORTCUT_ID_GRANTHALAY_APP)) return true
+        return PersonalizedLogoStore.isGranthalayShortcutMarkedAdded(context)
     }
 
     // ---- Widget Bindings (AppWidgetId -> PinnedBookEntry) ----
