@@ -44,6 +44,8 @@ fun GranthalayPortalScreen(
     onOpenInrWallet: () -> Unit = onOpenSanatanamPortal,
     onRequireLogin: () -> Unit = {},
     walletReturnRefreshTick: Int = 0,
+    initialOpenUrl: String? = null,
+    onInitialUrlConsumed: () -> Unit = {},
     onWalletUpdated: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: GranthalayViewModel = viewModel()
@@ -72,14 +74,36 @@ fun GranthalayPortalScreen(
         }
     }
 
-    val showComingSoonForUrl: (String) -> Unit = { url ->
+    val showNonSangamComingSoon: (String) -> Unit = { url ->
         val lower = url.lowercase()
         comingSoonFeature = when {
             lower.contains("abooks") || lower.contains("shruti") -> "ऑडियो बुक्स (Audio Books)"
             lower.contains("vbooks") || lower.contains("drishyam") -> "वीडियो बुक्स (Video Books)"
-            lower.contains("sangam") -> "संगम प्रोफ़ाइल (Sangam)"
             lower.contains(".pdf") -> "PDF डाउनलोड सुविधा"
             else -> "यह सुविधा"
+        }
+    }
+
+    val handleExternalOrSangamUrl: (String) -> Unit = { url ->
+        val lower = url.lowercase()
+        if (lower.contains("sangam")) {
+            viewModel.handleGranthalayLink(
+                url = url,
+                onExternalPortalUrl = showNonSangamComingSoon
+            )
+        } else {
+            showNonSangamComingSoon(url)
+        }
+    }
+
+    LaunchedEffect(initialOpenUrl) {
+        val url = initialOpenUrl?.trim().orEmpty()
+        if (url.isNotBlank()) {
+            viewModel.handleGranthalayLink(
+                url = url,
+                onExternalPortalUrl = showNonSangamComingSoon
+            )
+            onInitialUrlConsumed()
         }
     }
 
@@ -94,10 +118,10 @@ fun GranthalayPortalScreen(
                 onGranthalayUrlDetected = { url ->
                     viewModel.handleGranthalayLink(
                         url = url,
-                        onExternalPortalUrl = showComingSoonForUrl
+                        onExternalPortalUrl = handleExternalOrSangamUrl
                     )
                 },
-                onExternalUrlDetected = showComingSoonForUrl,
+                onExternalUrlDetected = handleExternalOrSangamUrl,
                 onBookCodeDetected = { code ->
                     viewModel.openSearch(code)
                 }
@@ -172,7 +196,7 @@ fun GranthalayPortalScreen(
         onOpenAbout = { viewModel.navigateTo(GranthalayDestination.About) },
         onOpenDeities = { viewModel.openDeitiesFromMenu() },
         onOpenQrScanner = { viewModel.openQrScanner() },
-        onOpenExternalPortal = showComingSoonForUrl,
+        onOpenExternalPortal = handleExternalOrSangamUrl,
         onDismissPreview = { viewModel.dismissProfilePreview() },
         modifier = modifier
     ) {
@@ -199,8 +223,8 @@ fun GranthalayPortalScreen(
                                 url = PortalUrls.GRANTHALAY_EBOOKS
                             )
                         },
-                        onOpenAudioBooks = { showComingSoonForUrl(PortalUrls.SHRUTI_ABOOKS) },
-                        onOpenVideoBooks = { showComingSoonForUrl(PortalUrls.DRISHYAM_VBOOKS) },
+                        onOpenAudioBooks = { showNonSangamComingSoon(PortalUrls.SHRUTI_ABOOKS) },
+                        onOpenVideoBooks = { showNonSangamComingSoon(PortalUrls.DRISHYAM_VBOOKS) },
                         onOpenAllBooks = { seeAllUrl ->
                             viewModel.openCollection(
                                 kind = GranthalayCollectionKind.ALL_BOOKS,
@@ -230,7 +254,7 @@ fun GranthalayPortalScreen(
                                 url = url,
                                 fallbackTitle = title,
                                 fallbackCover = cover,
-                                onExternalPortalUrl = showComingSoonForUrl
+                                onExternalPortalUrl = handleExternalOrSangamUrl
                             )
                         },
                         onOpenProfilePreview = { target ->
@@ -359,12 +383,41 @@ fun GranthalayPortalScreen(
                         onOpenRelatedBook = { book ->
                             viewModel.openBookDetail(book.bookUrl, book.title, book.coverUrl)
                         },
-                        onOpenPdfOrExternal = showComingSoonForUrl,
+                        onOpenPdfOrExternal = handleExternalOrSangamUrl,
                         onOpenBuyModal = { viewModel.openBuyConfirmModal() },
                         onDismissBuyModal = { viewModel.dismissBuyModal() },
                         onConfirmBuyBook = { viewModel.confirmBuyBook(onWalletUpdated = onWalletUpdated) },
                         onOpenInrWallet = onOpenInrWallet,
                         onRequireLogin = onRequireLogin
+                    )
+                }
+
+                is GranthalayDestination.SangamProfile -> {
+                    GranthalaySangamProfileScreen(
+                        profile = uiState.sangamProfile,
+                        fallbackUrl = destination.profileUrl,
+                        fallbackName = destination.fallbackName,
+                        fallbackRole = destination.fallbackRole,
+                        fallbackPhoto = destination.fallbackPhoto,
+                        isLoading = uiState.isSangamProfileLoading,
+                        errorMessage = uiState.sangamProfileError,
+                        onRefresh = { viewModel.refreshCurrent() },
+                        onBackClick = {
+                            if (!viewModel.navigateBack()) onOpenSanatanamPortal()
+                        },
+                        onOpenBook = { book ->
+                            viewModel.openBookDetail(
+                                url = book.detailUrl.ifBlank { book.bookUrl },
+                                fallbackTitle = book.title,
+                                fallbackCover = book.coverUrl
+                            )
+                        },
+                        onOpenUrlInGranthalay = { url ->
+                            viewModel.handleGranthalayLink(
+                                url = url,
+                                onExternalPortalUrl = handleExternalOrSangamUrl
+                            )
+                        }
                     )
                 }
 

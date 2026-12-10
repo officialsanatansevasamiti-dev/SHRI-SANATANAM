@@ -340,3 +340,25 @@ data class GranthalayPreviewTarget(
     val photoUrl: String = "",
     val profileUrl: String = ""
 )
+
+data class SangamProfileStat(
+    val label: String,
+    val value: String
+)
+
+data class SangamProfileData(
+    val profileUrl: String,
+    val username: String = "",
+    val name: String,
+    val roleOrBadge: String = "",
+    val bio: String = "",
+    val photoUrl: String = "",
+    val coverUrl: String = "",
+    val locationText: String = "",
+    val isVerified: Boolean = false,
+    val stats: List<SangamProfileStat> = emptyList(),
+    val infoRows: List<GranthalayMetaRow> = emptyList(),
+    val books: List<GranthalayBook> = emptyList(),
+    val rawHtmlAvailable: Boolean = false
+)
+

@@ -344,23 +344,47 @@ class GranthalayRepository(private val context: Context) {
         Result.success(parsed)
     }
 
-    suspend fun buyBook(bookUrl: String): Result<GranthalayPurchaseResult> =
+    suspend fun buyBook(
+        bookUrl: String,
+        slug: String = "",
+        bookId: Int = 0
+    ): Result<GranthalayPurchaseResult> =
         withContext(Dispatchers.IO) {
-            val target = resolveGranthalayPageUrl(bookUrl)
-            if (target.isBlank()) {
+            val rawTarget = resolveGranthalayPageUrl(bookUrl)
+            if (rawTarget.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("अमान्य पुस्तक लिंक"))
             }
-            buyBookInternal(target, allowReauth = true)
+            val cleanTarget = if (!rawTarget.contains("book.php", ignoreCase = true) && rawTarget.endsWith("/")) {
+                rawTarget.trimEnd('/')
+            } else {
+                rawTarget
+            }
+            val effectiveSlug = slug.trim().ifBlank { GranthalayParsers.extractSlugFromBookUrl(cleanTarget) }
+            buyBookInternal(
+                target = cleanTarget,
+                slugHint = effectiveSlug,
+                bookIdHint = bookId,
+                allowReauth = true,
+                allowPhpFallback = true
+            )
         }
 
-    private suspend fun buyBookInternal(target: String, allowReauth: Boolean): Result<GranthalayPurchaseResult> {
-        val formBody = FormBody.Builder()
+    private suspend fun buyBookInternal(
+        target: String,
+        slugHint: String,
+        bookIdHint: Int,
+        allowReauth: Boolean,
+        allowPhpFallback: Boolean
+    ): Result<GranthalayPurchaseResult> {
+        val bodyBuilder = FormBody.Builder()
             .add("action", "buy_book")
             .add("ajax", "1")
-            .build()
+        if (slugHint.isNotBlank()) bodyBuilder.add("slug", slugHint)
+        if (bookIdHint > 0) bodyBuilder.add("book_id", bookIdHint.toString())
+
         val request = Request.Builder()
             .url(target)
-            .post(formBody)
+            .post(bodyBuilder.build())
             .cacheControl(CacheControl.FORCE_NETWORK)
             .header("Cache-Control", "no-cache, no-store, must-revalidate")
             .header("Pragma", "no-cache")
@@ -375,7 +399,7 @@ class GranthalayRepository(private val context: Context) {
                 val finalPath = resp.request.url.encodedPath
                 if (finalPath.contains("login.php", ignoreCase = true)) {
                     if (allowReauth && SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
-                        return@runCatching buyBookInternal(target, allowReauth = false).getOrThrow()
+                        return@runCatching buyBookInternal(target, slugHint, bookIdHint, allowReauth = false, allowPhpFallback = allowPhpFallback).getOrThrow()
                     }
                     return@use GranthalayPurchaseResult(
                         ok = false,
@@ -385,13 +409,39 @@ class GranthalayRepository(private val context: Context) {
                 }
 
                 val raw = resp.body?.string().orEmpty().trim()
-                val looksLikeLoginHtml = !raw.startsWith("{") &&
+                val hasJsonShape = raw.contains("{") && raw.contains("\"ok\"")
+                val looksLikeLoginHtml = !hasJsonShape &&
                     (raw.contains("login.php", ignoreCase = true) || raw.contains("not_logged_in", ignoreCase = true))
-                var parsed = GranthalayParsers.parsePurchaseResponse(raw)
 
-                if ((parsed.notLoggedIn || looksLikeLoginHtml) && allowReauth) {
+                if (looksLikeLoginHtml && allowReauth) {
                     if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
-                        return@runCatching buyBookInternal(target, allowReauth = false).getOrThrow()
+                        return@runCatching buyBookInternal(target, slugHint, bookIdHint, allowReauth = false, allowPhpFallback = allowPhpFallback).getOrThrow()
+                    }
+                }
+
+                // If rewrite rule caused a redirect (POST -> GET) or returned non-JSON HTML, retry directly against book.php?slug=...
+                if (allowPhpFallback && !hasJsonShape && !target.contains("book.php", ignoreCase = true)) {
+                    val fallbackPhpUrl = when {
+                        slugHint.isNotBlank() -> "${PortalUrls.BASE_URL}/granthalay/book.php?slug=${URLEncoder.encode(slugHint, "UTF-8")}"
+                        bookIdHint > 0 -> "${PortalUrls.BASE_URL}/granthalay/book.php?id=$bookIdHint"
+                        else -> ""
+                    }
+                    if (fallbackPhpUrl.isNotBlank()) {
+                        return@runCatching buyBookInternal(
+                            target = fallbackPhpUrl,
+                            slugHint = slugHint,
+                            bookIdHint = bookIdHint,
+                            allowReauth = allowReauth,
+                            allowPhpFallback = false
+                        ).getOrThrow()
+                    }
+                }
+
+                val parsed = GranthalayParsers.parsePurchaseResponse(raw)
+
+                if (parsed.notLoggedIn && allowReauth) {
+                    if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                        return@runCatching buyBookInternal(target, slugHint, bookIdHint, allowReauth = false, allowPhpFallback = allowPhpFallback).getOrThrow()
                     }
                 }
 
@@ -414,7 +464,7 @@ class GranthalayRepository(private val context: Context) {
                             prof.copy(inrWallet = cleanFormatted)
                         )
                     }
-                    // Refresh live ledger in background synchronously here so Wallet screen shows this purchase right away
+                    // Refresh live ledger synchronously so Wallet screen reflects purchase immediately
                     runCatching { InrWalletRepository(context).fetchWallet(cleanFormatted) }
                 } else if (parsed.insufficientBalance && parsed.walletBalance > 0.0) {
                     val cleanFormatted = GranthalayParsers.stripRupeePrefix(parsed.walletFormatted)
@@ -426,6 +476,25 @@ class GranthalayRepository(private val context: Context) {
 
                 parsed
             }
+        }
+    }
+
+    suspend fun fetchSangamProfile(
+        profileUrl: String,
+        fallbackName: String = "",
+        fallbackRole: String = "",
+        fallbackPhoto: String = ""
+    ): Result<SangamProfileData> = withContext(Dispatchers.IO) {
+        val target = resolveGranthalayPageUrl(profileUrl).ifBlank { PortalUrls.SANGAM }
+        val res = fetchHtmlBlocking(target)
+        res.map { html ->
+            parseSangamProfileHtml(
+                html = html,
+                profileUrl = target,
+                fallbackName = fallbackName,
+                fallbackRole = fallbackRole,
+                fallbackPhoto = fallbackPhoto
+            )
         }
     }
 
@@ -596,5 +665,18 @@ class GranthalayRepository(private val context: Context) {
             fallbackDetailUrl: String = ""
         ): GranthalayReaderData = GranthalayParsers.parseReaderHtml(html, readUrl, fallbackTitle, fallbackCover, fallbackDetailUrl)
         fun extractReaderParagraphs(html: String): List<String> = GranthalayParsers.extractReaderParagraphs(html)
+        fun parseSangamProfileHtml(
+            html: String,
+            profileUrl: String,
+            fallbackName: String = "",
+            fallbackRole: String = "",
+            fallbackPhoto: String = ""
+        ): SangamProfileData = GranthalayParsers.parseSangamProfileHtml(
+            html = html,
+            profileUrl = profileUrl,
+            fallbackName = fallbackName,
+            fallbackRole = fallbackRole,
+            fallbackPhoto = fallbackPhoto
+        )
     }
 }

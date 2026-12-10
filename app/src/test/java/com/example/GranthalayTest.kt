@@ -577,4 +577,148 @@ class GranthalayTest {
         assertFalse(notLoggedInRes.ok)
         assertTrue(notLoggedInRes.notLoggedIn)
     }
+
+    @Test
+    fun `real book php section tags separate deities from authors clean publisher name and parse buy state and sangam profile`() {
+        val realBookPhpHtml = """
+            <h1 class="book-title">श्री हनुमान चालीसा भाष्य</h1>
+            <div class="cta-box">
+              <form id="buyBookForm" method="post">
+                <input type="hidden" name="slug" value="hanuman-chalisa-bhashya" />
+                <input type="hidden" name="book_id" value="77" />
+                <button type="button" class="btn-buy-now" onclick="openBuyModal()">पुस्तक खरीदें — ₹51</button>
+              </form>
+              <a class="btn-locked-read" href="#buyConfirmModal">लॉक — पहले खरीदें</a>
+              <div id="buyConfirmModal" style="display:none">
+                <a class="btn-read-now" href="/granthalay/hanuman-chalisa-bhashya/read/">अभी पढ़ें</a>
+              </div>
+            </div>
+            <div class="wallet-info-bar">मुख्य वॉलेट शेष: <strong>₹150.00</strong></div>
+
+            <div class="deity-grid">
+              <a class="deity-card" href="/sangam/lord_hanuman">
+                <img src="uploads/hanuman.jpg" />
+                <div class="deity-name">श्री हनुमान जी</div>
+              </a>
+              <a class="deity-card" href="/sangam/lord_ram">
+                <img src="uploads/ram.jpg" />
+                <div class="deity-name">प्रभु श्रीराम</div>
+              </a>
+            </div>
+
+            <section class="section-card tab-panel" id="panel-intro">
+              <p class="intro-short">संकटमोचन श्री हनुमान जी की महिमा का सरल भाष्य।</p>
+            </section>
+
+            <section class="section-card tab-panel" id="panel-authors">
+              <a class="person-card" href="/sangam/acharya_sharma">
+                <img src="uploads/acharya.jpg" />
+                <div class="person-role">टीकाकार एवं लेखक</div>
+                <div class="person-name">आचार्य राघवेन्द्र शर्मा</div>
+                <div class="person-bio">वैदिक वाङ्मय के विद्वान लेखक</div>
+              </a>
+            </section>
+
+            <section class="section-card tab-panel" id="panel-publisher">
+              <div class="pub-banner">
+                <div>
+                  <div style="font-size:11px">प्रकाशक संस्था</div>
+                  <div style="font-weight:700">सनातन धर्म ग्रंथालय ट्रस्ट</div>
+                </div>
+                <a class="pub-link-btn" href="/sangam/sanatan_trust">संस्था प्रोफ़ाइल →</a>
+              </div>
+              <div class="meta-row"><span class="meta-key">संस्करण</span><span class="meta-val">तृतीय संस्करण</span></div>
+            </section>
+
+            <section class="section-card tab-panel" id="panel-khands">
+              <a class="khand-item" href="/granthalay/hanuman-bahuk">
+                <span class="khand-num">खंड 2</span>
+                <strong>हनुमान बाहुक</strong>
+              </a>
+            </section>
+
+            <script>
+              const BOOK_ID = 77;
+              const BOOK_SLUG = "hanuman-chalisa-bhashya";
+              const IS_LOGGED_IN = true;
+            </script>
+        """.trimIndent()
+
+        val paidDetail = GranthalayRepository.parseBookDetailHtml(
+            html = realBookPhpHtml,
+            bookUrl = "https://shrisanatanam.com/granthalay/hanuman-chalisa-bhashya"
+        )
+        assertEquals(77, paidDetail.bookId)
+        assertEquals("hanuman-chalisa-bhashya", paidDetail.slug)
+        assertFalse("Locked book with btn-buy-now should not be readable yet", paidDetail.canReadBook)
+        assertEquals(2, paidDetail.deities.size)
+        assertEquals("श्री हनुमान जी", paidDetail.deities[0].name)
+        assertEquals(1, paidDetail.contributors.size)
+        assertEquals("आचार्य राघवेन्द्र शर्मा", paidDetail.contributors[0].name)
+        assertEquals("आचार्य राघवेन्द्र शर्मा", paidDetail.authorName)
+        assertFalse("Deity name must never leak into authorName", paidDetail.authorName.contains("हनुमान"))
+        assertEquals("https://shrisanatanam.com/sangam/acharya_sharma", paidDetail.authorProfileUrl)
+        assertEquals("सनातन धर्म ग्रंथालय ट्रस्ट", paidDetail.publisherName)
+        assertEquals("https://shrisanatanam.com/sangam/sanatan_trust", paidDetail.publisherProfileUrl)
+        assertEquals(1, paidDetail.otherKhands.size)
+
+        val unlockedHtml = """
+            <h1 class="book-title">श्री हनुमान चालीसा भाष्य</h1>
+            <div class="cta-box">
+              <a class="btn-read-now" href="/granthalay/hanuman-chalisa-bhashya/read/">अभी पढ़ें (Read Now)</a>
+            </div>
+            <script>
+              const BOOK_ID = 77;
+              const CAN_READ_BOOK = true;
+            </script>
+        """.trimIndent()
+        val unlockedDetail = GranthalayRepository.parseBookDetailHtml(
+            html = unlockedHtml,
+            bookUrl = "https://shrisanatanam.com/granthalay/hanuman-chalisa-bhashya"
+        )
+        assertTrue(unlockedDetail.canReadBook)
+
+        val wrappedJson = """
+            <br/><b>Warning</b>: test notice
+            {"ok":true,"message":"क्रय सफल","amount":51,"amount_formatted":"₹51.00","wallet_balance":99.0,"wallet_formatted":"₹99.00","tx_id":"GLTX-77","read_url":"/granthalay/hanuman-chalisa-bhashya/read/"}
+        """.trimIndent()
+        val parsedBuy = com.example.data.GranthalayParsers.parsePurchaseResponse(wrappedJson)
+        assertTrue(parsedBuy.ok)
+        assertEquals("51.00", parsedBuy.amountFormatted)
+        assertEquals("99.00", parsedBuy.walletFormatted)
+        assertEquals("GLTX-77", parsedBuy.txId)
+        assertEquals("https://shrisanatanam.com/granthalay/hanuman-chalisa-bhashya/read/", parsedBuy.readUrl)
+
+        val sangamHtml = """
+            <meta property="og:description" content="सनातन धर्म के प्रचार-प्रसार को समर्पित संस्था।" />
+            <div class="profile-cover"><img src="uploads/trust_cover.jpg" /></div>
+            <img class="profile-avatar" src="uploads/trust_logo.jpg" />
+            <h1 class="profile-name">सनातन धर्म ग्रंथालय ट्रस्ट <span class="verified-badge">✓</span></h1>
+            <div class="profile-handle">@sanatan_trust</div>
+            <span class="role-badge">प्रकाशक संस्था</span>
+            <div class="profile-location">अयोध्या धाम, उत्तर प्रदेश</div>
+            <p class="profile-bio">पावन वैदिक साहित्य का विश्वसनीय डिजिटल प्रकाशन।</p>
+            <div class="stat-item"><div class="stat-val">42</div><div class="stat-label">ग्रंथ</div></div>
+            <div class="stat-item"><div class="stat-val">10,800</div><div class="stat-label">पाठक</div></div>
+            <div class="meta-row"><span class="meta-key">स्थापना</span><span class="meta-val">2022</span></div>
+            <a class="featured-card" href="/granthalay/hanuman-chalisa-bhashya">
+              <img src="uploads/hc.jpg" />
+              <div class="featured-card-title">श्री हनुमान चालीसा भाष्य</div>
+              <span class="price-tag">₹51</span>
+            </a>
+        """.trimIndent()
+        val sangam = GranthalayRepository.parseSangamProfileHtml(
+            html = sangamHtml,
+            profileUrl = "https://shrisanatanam.com/sangam/sanatan_trust"
+        )
+        assertEquals("सनातन धर्म ग्रंथालय ट्रस्ट", sangam.name)
+        assertEquals("sanatan_trust", sangam.username)
+        assertEquals("प्रकाशक संस्था", sangam.roleOrBadge)
+        assertTrue(sangam.isVerified)
+        assertEquals("अयोध्या धाम, उत्तर प्रदेश", sangam.locationText)
+        assertEquals(2, sangam.stats.size)
+        assertEquals(1, sangam.infoRows.size)
+        assertEquals(1, sangam.books.size)
+        assertEquals("श्री हनुमान चालीसा भाष्य", sangam.books[0].title)
+    }
 }

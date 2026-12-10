@@ -249,8 +249,9 @@ fun GranthalayHomeScreen(
                                 onOpenProfilePreview(
                                     GranthalayPreviewTarget(
                                         name = "प्रमुख देव (Male Deities)",
-                                        roleOrType = "संगम प्रोफ़ाइल अगले अपडेट में",
-                                        photoUrl = homeData.maleDeities.firstOrNull()?.photoUrl.orEmpty()
+                                        roleOrType = "देव संगम सूची",
+                                        photoUrl = homeData.maleDeities.firstOrNull()?.photoUrl.orEmpty(),
+                                        profileUrl = homeData.maleDeitiesSeeAllUrl.ifBlank { PortalUrls.SANGAM }
                                     )
                                 )
                             },
@@ -279,8 +280,9 @@ fun GranthalayHomeScreen(
                                 onOpenProfilePreview(
                                     GranthalayPreviewTarget(
                                         name = "प्रमुख देवी (Female Deities)",
-                                        roleOrType = "संगम प्रोफ़ाइल अगले अपडेट में",
-                                        photoUrl = homeData.femaleDeities.firstOrNull()?.photoUrl.orEmpty()
+                                        roleOrType = "देवी संगम सूची",
+                                        photoUrl = homeData.femaleDeities.firstOrNull()?.photoUrl.orEmpty(),
+                                        profileUrl = homeData.femaleDeitiesSeeAllUrl.ifBlank { PortalUrls.SANGAM }
                                     )
                                 )
                             },
@@ -352,7 +354,7 @@ fun GranthalayHomeScreen(
                                         name = author.name,
                                         roleOrType = author.role.ifBlank { "लेखक संगम प्रोफ़ाइल" },
                                         photoUrl = author.photoUrl,
-                                        profileUrl = author.profileUrl
+                                        profileUrl = author.profileUrl.ifBlank { PortalUrls.SANGAM }
                                     )
                                 )
                             },

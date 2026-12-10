@@ -67,6 +67,13 @@ class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJa
     }
 
     @Synchronized
+    fun snapshotCookies(): List<Cookie> {
+        ensureLoaded()
+        val now = System.currentTimeMillis()
+        return memoryCookies.filter { !it.persistent || it.expiresAt >= now }
+    }
+
+    @Synchronized
     fun clear() {
         memoryCookies.clear()
         loaded = true
@@ -215,6 +222,29 @@ object SanatanamNetworkClient {
     fun cookieJar(context: Context): PersistentCookieJar {
         return cookieJarInstance ?: synchronized(this) {
             cookieJarInstance ?: PersistentCookieJar(prefs(context)).also { cookieJarInstance = it }
+        }
+    }
+
+    fun syncCookiesToWebView(context: Context) {
+        runCatching {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            val cookies = cookieJar(context).snapshotCookies()
+            for (c in cookies) {
+                val scheme = if (c.secure) "https://" else "http://"
+                val domainClean = c.domain.trimStart('.')
+                val targetUrl = "$scheme$domainClean${c.path}"
+                val header = buildString {
+                    append(c.name).append('=').append(c.value)
+                    append("; Path=").append(c.path)
+                    if (!c.hostOnly) append("; Domain=").append(c.domain)
+                    if (c.secure) append("; Secure")
+                    if (c.httpOnly) append("; HttpOnly")
+                }
+                cm.setCookie(targetUrl, header)
+                cm.setCookie(PortalUrls.BASE_URL, header)
+            }
+            cm.flush()
         }
     }
 

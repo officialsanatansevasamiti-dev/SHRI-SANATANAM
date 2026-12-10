@@ -98,6 +98,7 @@ fun ShriSanatanamAppFlow(
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
+    var pendingGranthalayUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
     var headerProfile by remember {
@@ -169,6 +170,11 @@ fun ShriSanatanamAppFlow(
                                 stage = AppStage.INR_WALLET
                             },
                             onOpenGranthalay = {
+                                pendingGranthalayUrl = null
+                                stage = AppStage.GRANTHALAY
+                            },
+                            onOpenGranthalayUrl = { url ->
+                                pendingGranthalayUrl = url
                                 stage = AppStage.GRANTHALAY
                             },
                             onProfileSynced = { synced ->
@@ -355,6 +361,8 @@ fun ShriSanatanamAppFlow(
                 AppStage.GRANTHALAY -> {
                     GranthalayPortalScreen(
                         walletReturnRefreshTick = granthalayWalletReturnTick,
+                        initialOpenUrl = pendingGranthalayUrl,
+                        onInitialUrlConsumed = { pendingGranthalayUrl = null },
                         onWalletUpdated = { newBalance ->
                             seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
                             headerProfile = headerProfile.copy(inrWallet = newBalance)

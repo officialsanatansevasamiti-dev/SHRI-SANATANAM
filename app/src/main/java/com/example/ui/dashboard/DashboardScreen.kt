@@ -75,10 +75,12 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.DashboardProfile
+import com.example.data.GranthalayPreviewTarget
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.components.SanatanamComingSoonDialog
+import com.example.ui.granthalay.SangamProfileModalDialog
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.util.QrAndCardHelper
 import kotlinx.coroutines.launch
@@ -89,6 +91,7 @@ fun DashboardScreen(
     onLoggedOut: () -> Unit,
     onOpenInrWallet: () -> Unit = {},
     onOpenGranthalay: () -> Unit = {},
+    onOpenGranthalayUrl: (String) -> Unit = { onOpenGranthalay() },
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -104,6 +107,7 @@ fun DashboardScreen(
     var showSearchDialog by remember { mutableStateOf(false) }
     var showIdCardDialog by remember { mutableStateOf(false) }
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
+    var activeSangamTarget by remember { mutableStateOf<GranthalayPreviewTarget?>(null) }
 
     LaunchedEffect(seedProfile) {
         dashboardViewModel.seedAndRefresh(seedProfile)
@@ -132,7 +136,11 @@ fun DashboardScreen(
                 },
                 onSangamClick = {
                     scope.launch { drawerState.close() }
-                    comingSoonFeature = "संगम (Sangam)"
+                    activeSangamTarget = GranthalayPreviewTarget(
+                        name = "श्री सनातनम् संगम",
+                        roleOrType = "आध्यात्मिक संगम",
+                        profileUrl = PortalUrls.SANGAM
+                    )
                 },
                 onDrishyamClick = {
                     scope.launch { drawerState.close() }
@@ -581,7 +589,14 @@ fun DashboardScreen(
 
                     // Organization Card
                     Surface(
-                        onClick = { comingSoonFeature = profile.orgName.ifBlank { "सनातन सेवा समिति" } },
+                        onClick = {
+                            activeSangamTarget = GranthalayPreviewTarget(
+                                name = profile.orgName.ifBlank { "सनातन सेवा समिति" },
+                                roleOrType = profile.orgTagline.ifBlank { "संस्था प्रोफ़ाइल" },
+                                photoUrl = profile.orgPhoto,
+                                profileUrl = profile.orgLink.ifBlank { PortalUrls.SAMITI_PROFILE }
+                            )
+                        },
                         shape = RoundedCornerShape(18.dp),
                         color = Color.White,
                         shadowElevation = 3.dp,
@@ -745,10 +760,17 @@ fun DashboardScreen(
                     url == PortalUrls.GRANTHALAY_INDEX
                 ) {
                     onOpenGranthalay()
+                } else if (url.contains("granthalay", ignoreCase = true)) {
+                    onOpenGranthalayUrl(url)
+                } else if (url.contains("sangam", ignoreCase = true)) {
+                    activeSangamTarget = GranthalayPreviewTarget(
+                        name = "संगम प्रोफ़ाइल",
+                        roleOrType = "श्री सनातनम् संगम",
+                        profileUrl = url
+                    )
                 } else {
                     comingSoonFeature = when {
                         url.contains("drishyam", ignoreCase = true) -> "दृश्यम (Drishyam)"
-                        url.contains("sangam", ignoreCase = true) -> "संगम (Sangam)"
                         else -> "पोर्टल खोज"
                     }
                 }
@@ -774,6 +796,20 @@ fun DashboardScreen(
                         Toast.LENGTH_SHORT
                     ).show()
                 }
+            }
+        )
+    }
+
+    activeSangamTarget?.let { target ->
+        SangamProfileModalDialog(
+            profileUrl = target.profileUrl.ifBlank { PortalUrls.SANGAM },
+            fallbackName = target.name,
+            fallbackRole = target.roleOrType,
+            fallbackPhoto = target.photoUrl,
+            onDismiss = { activeSangamTarget = null },
+            onOpenGranthalayUrl = { bookOrGlUrl ->
+                activeSangamTarget = null
+                onOpenGranthalayUrl(bookOrGlUrl)
             }
         )
     }

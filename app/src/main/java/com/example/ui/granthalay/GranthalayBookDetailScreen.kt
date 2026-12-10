@@ -401,6 +401,55 @@ fun GranthalayBookDetailScreen(
                                         style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, color = GlInkMuted, lineHeight = 19.sp)
                                     )
                                 }
+                                val heroContributor = detail.contributors.firstOrNull()
+                                val heroAuthorName = detail.authorName.ifBlank { heroContributor?.name.orEmpty() }
+                                if (heroAuthorName.isNotBlank()) {
+                                    Surface(
+                                        onClick = {
+                                            onProfilePreview(
+                                                GranthalayPreviewTarget(
+                                                    name = heroContributor?.name?.ifBlank { heroAuthorName } ?: heroAuthorName,
+                                                    roleOrType = heroContributor?.role?.ifBlank { "लेखक एवं योगदानकर्ता" } ?: "लेखक",
+                                                    photoUrl = heroContributor?.photoUrl.orEmpty(),
+                                                    profileUrl = heroContributor?.profileUrl?.ifBlank { detail.authorProfileUrl }
+                                                        ?: detail.authorProfileUrl
+                                                )
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = GlCardWarmTint,
+                                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.85f)),
+                                        modifier = Modifier.testTag("gl_book_hero_author")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "✍️ लेखक: $heroAuthorName",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp,
+                                                    color = GlMaroonDeep
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Text(
+                                                text = "प्रोफ़ाइल →",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp,
+                                                    color = GlMaroonWarm
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                                 if (detail.categoryChips.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -715,7 +764,10 @@ fun GranthalayBookDetailScreen(
                                             Text("लेखक जानकारी उपलब्ध नहीं है।", modifier = Modifier.fillMaxWidth().padding(16.dp), color = GlInkMuted)
                                         }
                                     } else {
-                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Column(
+                                            modifier = Modifier.testTag("gl_book_authors_panel"),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
                                             val list = detail.contributors.ifEmpty {
                                                 listOf(com.example.data.GranthalayContributor(name = detail.authorName, role = "लेखक", profileUrl = detail.authorProfileUrl))
                                             }
@@ -735,7 +787,13 @@ fun GranthalayBookDetailScreen(
                                                     color = GlCardWhite,
                                                     border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
                                                 ) {
-                                                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .defaultMinSize(minHeight = 64.dp)
+                                                            .padding(12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
                                                         AsyncImage(
                                                             model = ImageRequest.Builder(context).data(c.photoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
                                                             imageLoader = SanatanamNetworkClient.imageLoader(context),
@@ -745,7 +803,7 @@ fun GranthalayBookDetailScreen(
                                                             modifier = Modifier.size(54.dp).clip(CircleShape).border(1.2.dp, GlGoldBrush, CircleShape)
                                                         )
                                                         Spacer(modifier = Modifier.width(12.dp))
-                                                        Column(modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                             if (c.role.isNotBlank()) {
                                                                 Text(c.role, fontSize = 11.sp, color = GlMaroonWarm, fontWeight = FontWeight.SemiBold)
                                                             }
@@ -753,6 +811,15 @@ fun GranthalayBookDetailScreen(
                                                             if (c.bio.isNotBlank()) {
                                                                 Text(c.bio, fontSize = 12.sp, color = GlInkMuted, lineHeight = 17.sp)
                                                             }
+                                                            Text(
+                                                                text = "संगम प्रोफ़ाइल देखें →",
+                                                                style = TextStyle(
+                                                                    fontFamily = PoppinsFontFamily,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    fontSize = 11.sp,
+                                                                    color = GlMaroonDeep
+                                                                )
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -766,36 +833,82 @@ fun GranthalayBookDetailScreen(
                                         color = GlCardWhite,
                                         border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
                                     ) {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            if (detail.publisherName.isNotBlank()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp)
+                                                .testTag("gl_book_publisher_panel"),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (detail.publisherBannerUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = ImageRequest.Builder(context).data(detail.publisherBannerUrl).crossfade(true).build(),
+                                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                    contentDescription = detail.publisherName.ifBlank { "प्रकाशक संस्था" },
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(110.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .border(1.dp, GlGold, RoundedCornerShape(12.dp))
+                                                )
+                                            }
+                                            if (detail.publisherName.isNotBlank() || detail.publisherProfileUrl.isNotBlank()) {
+                                                val effectivePubName = detail.publisherName.ifBlank { "श्री सनातनम् प्रकाशन" }
+                                                val effectivePubRole = detail.publisherRole.ifBlank { "प्रकाशक संस्था" }
+                                                val openSansthaProfile: () -> Unit = {
+                                                    onProfilePreview(
+                                                        GranthalayPreviewTarget(
+                                                            name = effectivePubName,
+                                                            roleOrType = effectivePubRole,
+                                                            photoUrl = detail.publisherPhotoUrl.ifBlank { detail.publisherBannerUrl },
+                                                            profileUrl = detail.publisherProfileUrl.ifBlank { PortalUrls.SAMITI_PROFILE }
+                                                        )
+                                                    )
+                                                }
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable {
-                                                            onProfilePreview(
-                                                                GranthalayPreviewTarget(
-                                                                    name = detail.publisherName,
-                                                                    roleOrType = detail.publisherRole.ifBlank { "प्रकाशक एवं संस्था" },
-                                                                    photoUrl = detail.publisherPhotoUrl,
-                                                                    profileUrl = detail.publisherProfileUrl
-                                                                )
-                                                            )
-                                                        },
+                                                        .clickable(onClick = openSansthaProfile),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     AsyncImage(
-                                                        model = ImageRequest.Builder(context).data(detail.publisherPhotoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }).crossfade(true).build(),
+                                                        model = ImageRequest.Builder(context)
+                                                            .data(detail.publisherPhotoUrl.ifBlank { detail.publisherBannerUrl }.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                                            .crossfade(true)
+                                                            .build(),
                                                         imageLoader = SanatanamNetworkClient.imageLoader(context),
                                                         error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                                        contentDescription = detail.publisherName,
+                                                        contentDescription = effectivePubName,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.size(48.dp).clip(CircleShape).border(1.2.dp, GlGoldBrush, CircleShape)
                                                     )
                                                     Spacer(modifier = Modifier.width(12.dp))
-                                                    Column {
-                                                        Text(detail.publisherRole.ifBlank { "प्रकाशक" }, fontSize = 11.sp, color = GlInkMuted)
-                                                        Text(detail.publisherName, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GlMaroonDeep)
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(effectivePubRole, fontSize = 11.sp, color = GlInkMuted)
+                                                        Text(effectivePubName, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = GlMaroonDeep)
                                                     }
+                                                }
+                                                OutlinedButton(
+                                                    onClick = openSansthaProfile,
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, GlMaroonDeep),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("gl_publisher_profile_btn")
+                                                ) {
+                                                    Text(
+                                                        text = "संस्था प्रोफ़ाइल देखें →",
+                                                        style = TextStyle(
+                                                            fontFamily = PoppinsFontFamily,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 13.sp,
+                                                            color = GlMaroonDeep
+                                                        )
+                                                    )
                                                 }
                                             }
                                             if (detail.metadataRows.isNotEmpty()) {
@@ -809,7 +922,7 @@ fun GranthalayBookDetailScreen(
                                                         Text(row.value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GlInkDark, textAlign = TextAlign.End, modifier = Modifier.weight(0.55f))
                                                     }
                                                 }
-                                            } else if (detail.publisherName.isBlank()) {
+                                            } else if (detail.publisherName.isBlank() && detail.publisherProfileUrl.isBlank()) {
                                                 Text("श्री सनातनम् प्रकाशन द्वारा डिजिटल संस्करण।", fontSize = 13.sp, color = GlInkMuted)
                                             }
                                         }
@@ -1448,7 +1561,12 @@ private fun PurchaseConfirmDialog(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("फिर भी खरीदें", color = GlGoldLight, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
+                                Text(
+                                    text = if (isLikelyLowBalance) "फिर भी खरीदें" else "हाँ, खरीदें",
+                                    color = GlGoldLight,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 18.sp
+                                )
                             }
                         }
                         if (isLikelyLowBalance) {

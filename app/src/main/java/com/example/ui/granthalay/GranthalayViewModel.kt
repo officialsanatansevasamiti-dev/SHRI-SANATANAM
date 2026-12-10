@@ -18,6 +18,7 @@ import com.example.data.GranthalayReaderData
 import com.example.data.GranthalayRepository
 import com.example.data.GranthalaySearchPageData
 import com.example.data.PortalUrls
+import com.example.data.SangamProfileData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +50,13 @@ sealed class GranthalayDestination {
         val detailUrl: String = "",
         val fallbackTitle: String = "",
         val fallbackCover: String = ""
+    ) : GranthalayDestination()
+
+    data class SangamProfile(
+        val profileUrl: String,
+        val fallbackName: String = "",
+        val fallbackRole: String = "",
+        val fallbackPhoto: String = ""
     ) : GranthalayDestination()
 
     data object About : GranthalayDestination()
@@ -89,6 +97,9 @@ data class GranthalayUiState(
     val readerError: String? = null,
     val aboutText: String = GranthalayRepository.DEFAULT_GRANTHALAY_ABOUT,
     val isAboutLoading: Boolean = false,
+    val sangamProfile: SangamProfileData? = null,
+    val isSangamProfileLoading: Boolean = false,
+    val sangamProfileError: String? = null,
     val previewTarget: GranthalayPreviewTarget? = null,
     val scrollToDeitiesTick: Int = 0
 ) {
@@ -213,6 +224,14 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
             }
             is GranthalayDestination.History -> {
                 loadHistory()
+            }
+            is GranthalayDestination.SangamProfile -> {
+                loadSangamProfile(
+                    profileUrl = top.profileUrl,
+                    fallbackName = top.fallbackName,
+                    fallbackRole = top.fallbackRole,
+                    fallbackPhoto = top.fallbackPhoto
+                )
             }
             else -> Unit
         }
@@ -398,7 +417,11 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
         val detail = _uiState.value.bookDetail ?: return
         _uiState.update { it.copy(purchaseModalStep = PurchaseModalStep.LOADING) }
         viewModelScope.launch {
-            repository.buyBook(detail.bookUrl).onSuccess { res ->
+            repository.buyBook(
+                bookUrl = detail.bookUrl,
+                slug = detail.slug,
+                bookId = detail.bookId
+            ).onSuccess { res ->
                 if (res.ok) {
                     val cleanWalletFormatted = GranthalayParsers.stripRupeePrefix(res.walletFormatted).ifBlank {
                         GranthalayParsers.formatCleanAmount(res.walletBalance)
@@ -576,7 +599,17 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun showProfilePreview(target: GranthalayPreviewTarget) {
-        _uiState.update { it.copy(previewTarget = target) }
+        val resolvedUrl = GranthalayRepository.resolveGranthalayPageUrl(target.profileUrl)
+            .ifBlank { PortalUrls.SANGAM }
+        _uiState.update { it.copy(previewTarget = null) }
+        navigateTo(
+            GranthalayDestination.SangamProfile(
+                profileUrl = resolvedUrl,
+                fallbackName = target.name,
+                fallbackRole = target.roleOrType,
+                fallbackPhoto = target.photoUrl
+            )
+        )
     }
 
     fun dismissProfilePreview() {
@@ -592,7 +625,8 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
             showProfilePreview(
                 GranthalayPreviewTarget(
                     name = "देवी-देवता संगम",
-                    roleOrType = "आध्यात्मिक संगम प्रोफ़ाइल"
+                    roleOrType = "आध्यात्मिक संगम प्रोफ़ाइल",
+                    profileUrl = PortalUrls.SANGAM
                 )
             )
         }
@@ -606,6 +640,7 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
             is GranthalayDestination.History -> loadHistory()
             is GranthalayDestination.BookDetail -> loadBookDetail(dest.bookUrl, dest.fallbackTitle, dest.fallbackCover)
             is GranthalayDestination.Reader -> loadReader(dest.readUrl, dest.detailUrl, dest.fallbackTitle, dest.fallbackCover)
+            is GranthalayDestination.SangamProfile -> loadSangamProfile(dest.profileUrl, dest.fallbackName, dest.fallbackRole, dest.fallbackPhoto)
             is GranthalayDestination.About -> loadAbout()
             is GranthalayDestination.QrScanner -> Unit
         }
@@ -630,8 +665,52 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                 destination.fallbackTitle,
                 destination.fallbackCover
             )
+            is GranthalayDestination.SangamProfile -> loadSangamProfile(
+                destination.profileUrl,
+                destination.fallbackName,
+                destination.fallbackRole,
+                destination.fallbackPhoto
+            )
             is GranthalayDestination.About -> loadAbout()
             is GranthalayDestination.QrScanner -> Unit
+        }
+    }
+
+    private fun loadSangamProfile(
+        profileUrl: String,
+        fallbackName: String,
+        fallbackRole: String,
+        fallbackPhoto: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSangamProfileLoading = true,
+                    sangamProfileError = null,
+                    sangamProfile = if (it.sangamProfile?.profileUrl == profileUrl) it.sangamProfile else null
+                )
+            }
+            repository.fetchSangamProfile(
+                profileUrl = profileUrl,
+                fallbackName = fallbackName,
+                fallbackRole = fallbackRole,
+                fallbackPhoto = fallbackPhoto
+            ).onSuccess { data ->
+                _uiState.update {
+                    it.copy(
+                        sangamProfile = data,
+                        isSangamProfileLoading = false,
+                        sangamProfileError = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSangamProfileLoading = false,
+                        sangamProfileError = err.message ?: "संगम प्रोफ़ाइल लोड नहीं हो सकी।"
+                    )
+                }
+            }
         }
     }
 

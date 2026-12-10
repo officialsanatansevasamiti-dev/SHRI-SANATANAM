@@ -349,13 +349,6 @@ fun GranthalayShell(
             }
         }
     }
-
-    if (previewTarget != null) {
-        GranthalayProfilePreviewDialog(
-            target = previewTarget,
-            onDismiss = onDismissPreview
-        )
-    }
 }
 
 @Composable
@@ -1023,99 +1016,5 @@ private fun GlDrawerItem(
             unselectedTextColor = GlInkDark
         ),
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-    )
-}
-
-@Composable
-private fun GranthalayProfilePreviewDialog(
-    target: GranthalayPreviewTarget,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = GlCreamBg,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .border(2.dp, GlGoldBrush, CircleShape)
-                        .background(GlCardWarmTint),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (target.photoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(target.photoUrl)
-                                .crossfade(true)
-                                .build(),
-                            imageLoader = SanatanamNetworkClient.imageLoader(context),
-                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                            contentDescription = target.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.TempleHindu,
-                            contentDescription = target.name,
-                            tint = GlMaroonDeep
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = target.name,
-                        style = TextStyle(
-                            fontFamily = PoppinsFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = GlInkDark
-                        )
-                    )
-                    Text(
-                        text = target.roleOrType,
-                        style = TextStyle(
-                            fontFamily = PoppinsFontFamily,
-                            fontSize = 12.sp,
-                            color = GlInkMuted
-                        )
-                    )
-                }
-            }
-        },
-        text = {
-            Text(
-                text = "संगम प्रोफ़ाइल पृष्ठ अगले अपडेट में जोड़ा जाएगा। अभी आप ग्रंथालय में सभी पुस्तकें, श्रेणियाँ और पठन सामग्री देख व पढ़ सकते हैं।",
-                style = TextStyle(
-                    fontFamily = PoppinsFontFamily,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
-                    color = GlInkDark
-                )
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
-                shape = RoundedCornerShape(50)
-            ) {
-                Text(
-                    text = "ठीक है",
-                    style = TextStyle(
-                        fontFamily = PoppinsFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = GlGoldLight
-                    )
-                )
-            }
-        }
     )
 }
