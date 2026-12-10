@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -160,6 +161,7 @@ fun GranthalayShell(
     onOpenAbout: () -> Unit,
     onOpenDeities: () -> Unit,
     onOpenQrScanner: () -> Unit = {},
+    onOpenHomePinManager: () -> Unit = {},
     onOpenExternalPortal: (String) -> Unit,
     onDismissPreview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -252,6 +254,10 @@ fun GranthalayShell(
                 onQrScanner = {
                     scope.launch { drawerState.close() }
                     onOpenQrScanner()
+                },
+                onHomePinManager = {
+                    scope.launch { drawerState.close() }
+                    onOpenHomePinManager()
                 }
             )
         },
@@ -904,7 +910,8 @@ private fun GranthalayDrawerSheet(
     onAudioBooks: () -> Unit,
     onVideoBooks: () -> Unit,
     onDeitiesSangam: () -> Unit,
-    onQrScanner: () -> Unit
+    onQrScanner: () -> Unit,
+    onHomePinManager: () -> Unit
 ) {
     ModalDrawerSheet(
         drawerContainerColor = GlCreamBg,
@@ -967,6 +974,7 @@ private fun GranthalayDrawerSheet(
             GlDrawerItem("📚 सभी पुस्तकें", Icons.AutoMirrored.Rounded.MenuBook, onAllBooks)
             GlDrawerItem("🕘 Reading History", Icons.Rounded.History, onReadingHistory)
             GlDrawerItem("🛒 Purchased Books", Icons.Rounded.ShoppingBag, onPurchasedBooks)
+            GlDrawerItem("📱 होम स्क्रीन और विजेट", Icons.AutoMirrored.Rounded.AddToHomeScreen, onHomePinManager)
 
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

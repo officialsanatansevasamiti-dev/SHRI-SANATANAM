@@ -15,4 +15,15 @@
     <string name="cd_verified_badge">Verified member</string>
     <string name="cd_referral_qr">Referral QR code</string>
     <string name="cd_close">Close</string>
+    <string name="widget_granthalay_label">SANATANAM पुस्तक विजेट</string>
+    <string name="widget_granthalay_description">अपनी पसंदीदा सनातन ग्रंथालय पुस्तक को होम स्क्रीन पर रखें और एक टैप में पढ़ें</string>
+    <string name="widget_brand_short">सनातनम् ग्रंथालय</string>
+    <string name="widget_brand_full">॥ श्री सनातनम् ग्रंथालय ॥</string>
+    <string name="widget_badge_granth">ग्रंथ</string>
+    <string name="widget_default_book_title">पसंदीदा ग्रंथ चुनें</string>
+    <string name="widget_default_author">श्री सनातनम् ग्रंथालय</string>
+    <string name="widget_open_cta">📖 अभी पढ़ें</string>
+    <string name="widget_cover_cd">Book cover artwork</string>
+    <string name="widget_preview_title">श्रीमद्भगवद्गीता / श्रीरामचरितमानस</string>
+    <string name="widget_preview_subtitle">टैप करके किसी भी पुस्तक को जोड़ें</string>
 </resources>

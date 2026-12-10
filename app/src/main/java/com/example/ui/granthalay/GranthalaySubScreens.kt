@@ -196,6 +196,7 @@ fun GranthalayPortalScreen(
         onOpenAbout = { viewModel.navigateTo(GranthalayDestination.About) },
         onOpenDeities = { viewModel.openDeitiesFromMenu() },
         onOpenQrScanner = { viewModel.openQrScanner() },
+        onOpenHomePinManager = { viewModel.navigateTo(GranthalayDestination.HomePinManager) },
         onOpenExternalPortal = handleExternalOrSangamUrl,
         onDismissPreview = { viewModel.dismissProfilePreview() },
         modifier = modifier
@@ -388,7 +389,8 @@ fun GranthalayPortalScreen(
                         onDismissBuyModal = { viewModel.dismissBuyModal() },
                         onConfirmBuyBook = { viewModel.confirmBuyBook(onWalletUpdated = onWalletUpdated) },
                         onOpenInrWallet = onOpenInrWallet,
-                        onRequireLogin = onRequireLogin
+                        onRequireLogin = onRequireLogin,
+                        onOpenHomePinsManager = { viewModel.navigateTo(GranthalayDestination.HomePinManager) }
                     )
                 }
 
@@ -425,6 +427,29 @@ fun GranthalayPortalScreen(
                     GranthalayAboutScreen(
                         aboutText = uiState.aboutText,
                         isLoading = uiState.isAboutLoading
+                    )
+                }
+
+                is GranthalayDestination.HomePinManager -> {
+                    val allBooks = remember(
+                        uiState.searchPageData,
+                        uiState.homeData,
+                        uiState.collectionResult
+                    ) {
+                        viewModel.getAllPinCatalogBooks()
+                    }
+                    GranthalayHomePinManagerScreen(
+                        books = allBooks,
+                        isLoadingCatalog = uiState.isPinCatalogLoading,
+                        isWidgetPickerMode = false,
+                        onRefreshCatalog = { viewModel.ensurePinCatalogLoaded(forceRefresh = true) },
+                        onOpenBookDetail = { book ->
+                            viewModel.openBookDetail(
+                                url = book.detailUrl.ifBlank { book.bookUrl },
+                                fallbackTitle = book.title,
+                                fallbackCover = book.coverUrl
+                            )
+                        }
                     )
                 }
 

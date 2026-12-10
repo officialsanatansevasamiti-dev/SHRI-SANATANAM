@@ -19,13 +19,62 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.MyApplication">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="granthalay"
+                    android:scheme="sanatanam" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="shrisanatanam.com"
+                    android:pathPrefix="/granthalay"
+                    android:scheme="https" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name="com.example.widget.GranthalayWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_granthalay_label"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name="com.example.widget.GranthalayBookWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_granthalay_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/granthalay_book_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name="com.example.widget.GranthalayPinReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

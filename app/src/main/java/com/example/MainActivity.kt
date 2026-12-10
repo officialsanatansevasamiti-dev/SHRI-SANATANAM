@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.BookPinLaunchTarget
 import com.example.data.DashboardProfile
+import com.example.data.GranthalayPinStore
 import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
 import com.example.data.SanatanamNetworkClient
@@ -60,18 +65,39 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+    private val deepLinkTargetFlow = MutableStateFlow<BookPinLaunchTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         setContent {
             ShriSanatanamTheme {
-                ShriSanatanamAppFlow()
+                val deepLinkTarget by deepLinkTargetFlow.collectAsStateWithLifecycle()
+                ShriSanatanamAppFlow(
+                    deepLinkBookTarget = deepLinkTarget,
+                    onConsumeDeepLinkBookTarget = { deepLinkTargetFlow.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val target = GranthalayPinStore.extractBookTargetFromIntent(intent)
+        if (target != null) {
+            deepLinkTargetFlow.value = target
         }
     }
 }
@@ -92,6 +118,8 @@ private enum class AppStage {
 
 @Composable
 fun ShriSanatanamAppFlow(
+    deepLinkBookTarget: BookPinLaunchTarget? = null,
+    onConsumeDeepLinkBookTarget: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -99,6 +127,8 @@ fun ShriSanatanamAppFlow(
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
     var pendingGranthalayUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnToGranthalayAfterLogin by rememberSaveable { mutableStateOf(false) }
+    var lastOpenedGranthalayTargetUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
     var headerProfile by remember {
@@ -106,6 +136,15 @@ fun ShriSanatanamAppFlow(
     }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
+
+    LaunchedEffect(deepLinkBookTarget, stage) {
+        if (deepLinkBookTarget != null && stage != AppStage.SPLASH) {
+            pendingGranthalayUrl = deepLinkBookTarget.url
+            lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
+            stage = AppStage.GRANTHALAY
+            onConsumeDeepLinkBookTarget()
+        }
+    }
 
     if (showEditProfileComingSoon) {
         SanatanamComingSoonDialog(
@@ -238,7 +277,21 @@ fun ShriSanatanamAppFlow(
                                         "en" -> activeLanguage = AppLanguage.EN
                                     }
                                 }
-                                stage = AppStage.HOME
+                                if (deepLinkBookTarget != null) {
+                                    pendingGranthalayUrl = deepLinkBookTarget.url
+                                    lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
+                                    onConsumeDeepLinkBookTarget()
+                                    stage = AppStage.GRANTHALAY
+                                } else {
+                                    stage = AppStage.HOME
+                                }
+                            } else if (deepLinkBookTarget != null) {
+                                // Allow opening public books from Home Screen shortcut/widget even before login;
+                                // private/paid books retain backend auth/purchase enforcement.
+                                pendingGranthalayUrl = deepLinkBookTarget.url
+                                lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
+                                onConsumeDeepLinkBookTarget()
+                                stage = AppStage.GRANTHALAY
                             } else {
                                 stage = AppStage.WELCOME
                             }
@@ -259,7 +312,12 @@ fun ShriSanatanamAppFlow(
                     LoginScreen(
                         initialLanguage = activeLanguage,
                         onBackClick = {
-                            stage = AppStage.WELCOME
+                            if (returnToGranthalayAfterLogin) {
+                                returnToGranthalayAfterLogin = false
+                                stage = AppStage.GRANTHALAY
+                            } else {
+                                stage = AppStage.WELCOME
+                            }
                         },
                         onLoginSuccess = { lang, profile ->
                             activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
@@ -271,7 +329,15 @@ fun ShriSanatanamAppFlow(
                             if (profile != null) {
                                 headerProfile = profile
                             }
-                            stage = AppStage.HOME
+                            if (returnToGranthalayAfterLogin) {
+                                returnToGranthalayAfterLogin = false
+                                if (pendingGranthalayUrl.isNullOrBlank() && !lastOpenedGranthalayTargetUrl.isNullOrBlank()) {
+                                    pendingGranthalayUrl = lastOpenedGranthalayTargetUrl
+                                }
+                                stage = AppStage.GRANTHALAY
+                            } else {
+                                stage = AppStage.HOME
+                            }
                         },
                         onRegisterClick = {
                             stage = AppStage.REGISTER_HUB
@@ -368,14 +434,24 @@ fun ShriSanatanamAppFlow(
                             headerProfile = headerProfile.copy(inrWallet = newBalance)
                         },
                         onRequireLogin = {
+                            returnToGranthalayAfterLogin = true
                             stage = AppStage.LOGIN
                         },
                         onOpenSanatanamPortal = {
-                            stage = AppStage.HOME
+                            if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                stage = AppStage.HOME
+                            } else {
+                                stage = AppStage.WELCOME
+                            }
                         },
                         onOpenInrWallet = {
-                            inrWalletReturnStage = AppStage.GRANTHALAY
-                            stage = AppStage.INR_WALLET
+                            if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                inrWalletReturnStage = AppStage.GRANTHALAY
+                                stage = AppStage.INR_WALLET
+                            } else {
+                                returnToGranthalayAfterLogin = true
+                                stage = AppStage.LOGIN
+                            }
                         }
                     )
                 }

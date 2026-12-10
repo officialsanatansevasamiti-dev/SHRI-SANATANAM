@@ -90,7 +90,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests "com.example.InrWalletTest" --tests "com.example.ExampleUnitTest" --tests "com.example.RegistrationTest" --tests "com.example.GranthalayTest" --no-daemon
+          ./gradlew :app:testDebugUnitTest --tests "com.example.InrWalletTest" --tests "com.example.ExampleUnitTest" --tests "com.example.RegistrationTest" --tests "com.example.GranthalayTest" --tests "com.example.GranthalayHomePinUnitTest" --tests "com.example.GranthalayHomePinRobolectricTest" --no-daemon
           ./gradlew :app:assembleRelease --no-daemon
 
           APK_SRC="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
@@ -119,16 +119,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="v1.9-release"
+          TAG_NAME="v2.0-release"
           APK_FILE="$GITHUB_WORKSPACE/shrisanatanam.apk"
-          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 1.9). Download shrisanatanam.apk directly from the assets below."
+          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 2.0). Download shrisanatanam.apk directly from the assets below."
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_FILE" --clobber
-            gh release edit "$TAG_NAME" --title "Shri Sanatanam v1.9 Release APK" --notes "$NOTES" --latest
+            gh release edit "$TAG_NAME" --title "Shri Sanatanam v2.0 Release APK" --notes "$NOTES" --latest
           else
             gh release create "$TAG_NAME" "$APK_FILE" \
               --target "${{ github.sha }}" \
-              --title "Shri Sanatanam v1.9 Release APK" \
+              --title "Shri Sanatanam v2.0 Release APK" \
               --notes "$NOTES" \
               --latest
           fi

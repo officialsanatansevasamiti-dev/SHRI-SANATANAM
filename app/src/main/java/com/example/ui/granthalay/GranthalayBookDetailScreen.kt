@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoStories
@@ -126,13 +127,15 @@ fun GranthalayBookDetailScreen(
     onDismissBuyModal: () -> Unit,
     onConfirmBuyBook: () -> Unit,
     onOpenInrWallet: () -> Unit,
-    onRequireLogin: () -> Unit = {}
+    onRequireLogin: () -> Unit = {},
+    onOpenHomePinsManager: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var activeMediaIndex by remember(detail?.bookUrl) { mutableIntStateOf(0) }
     var activeTabIndex by remember(detail?.bookUrl) { mutableIntStateOf(0) }
     var lightboxImageUrl by remember { mutableStateOf<String?>(null) }
+    var showHomePinDialog by remember(detail?.bookUrl) { mutableStateOf(false) }
 
     val shareBook: () -> Unit = {
         if (detail != null) {
@@ -622,6 +625,27 @@ fun GranthalayBookDetailScreen(
                                                 Text("PDF खोलें", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
                                             }
                                         }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { showHomePinDialog = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.2.dp, GlGold),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("gl_add_to_home_btn")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "📱 होम स्क्रीन पर जोड़ें (Shortcut / Widget)",
+                                            color = GlMaroonDeep,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp
+                                        )
                                     }
                                 }
                             }
@@ -1143,6 +1167,17 @@ fun GranthalayBookDetailScreen(
                             onDismissBuyModal()
                             val targetRead = purchaseResult?.readUrl?.ifBlank { readUrlResolved } ?: readUrlResolved
                             onOpenReader(targetRead, detail.bookUrl, detail.title, detail.coverUrl)
+                        }
+                    )
+                }
+
+                if (showHomePinDialog) {
+                    BookHomePinOptionsDialog(
+                        detail = detail,
+                        onDismiss = { showHomePinDialog = false },
+                        onOpenAllPinsManager = {
+                            showHomePinDialog = false
+                            onOpenHomePinsManager()
                         }
                     )
                 }

@@ -12,6 +12,7 @@ import com.example.data.GranthalayHistoryEntry
 import com.example.data.GranthalayHomeData
 import com.example.data.GranthalayNavTab
 import com.example.data.GranthalayParsers
+import com.example.data.GranthalayPinStore
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.GranthalayPurchaseResult
 import com.example.data.GranthalayReaderData
@@ -19,6 +20,8 @@ import com.example.data.GranthalayRepository
 import com.example.data.GranthalaySearchPageData
 import com.example.data.PortalUrls
 import com.example.data.SangamProfileData
+import com.example.widget.GranthalayBookWidgetProvider
+import com.example.widget.GranthalayShortcutHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +63,7 @@ sealed class GranthalayDestination {
     ) : GranthalayDestination()
 
     data object About : GranthalayDestination()
+    data object HomePinManager : GranthalayDestination()
 }
 
 enum class PurchaseModalStep {
@@ -101,7 +105,8 @@ data class GranthalayUiState(
     val isSangamProfileLoading: Boolean = false,
     val sangamProfileError: String? = null,
     val previewTarget: GranthalayPreviewTarget? = null,
-    val scrollToDeitiesTick: Int = 0
+    val scrollToDeitiesTick: Int = 0,
+    val isPinCatalogLoading: Boolean = false
 ) {
     val currentDestination: GranthalayDestination
         get() = backStack.lastOrNull() ?: GranthalayDestination.Home
@@ -443,6 +448,7 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                             purchaseModalStep = PurchaseModalStep.SUCCESS
                         )
                     }
+                    _uiState.value.bookDetail?.let { syncBookWithPinsAndWidgets(it) }
                     onWalletUpdated(cleanWalletFormatted)
                 } else {
                     _uiState.update { state ->
@@ -646,6 +652,7 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
             is GranthalayDestination.Reader -> loadReader(dest.readUrl, dest.detailUrl, dest.fallbackTitle, dest.fallbackCover)
             is GranthalayDestination.SangamProfile -> loadSangamProfile(dest.profileUrl, dest.fallbackName, dest.fallbackRole, dest.fallbackPhoto)
             is GranthalayDestination.About -> loadAbout()
+            is GranthalayDestination.HomePinManager -> ensurePinCatalogLoaded(forceRefresh = true)
             is GranthalayDestination.QrScanner -> Unit
         }
     }
@@ -676,6 +683,7 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                 destination.fallbackPhoto
             )
             is GranthalayDestination.About -> loadAbout()
+            is GranthalayDestination.HomePinManager -> ensurePinCatalogLoaded(forceRefresh = false)
             is GranthalayDestination.QrScanner -> Unit
         }
     }
@@ -790,6 +798,7 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                         bookDetailError = null
                     )
                 }
+                syncBookWithPinsAndWidgets(detail)
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -953,6 +962,56 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
         return (topicMatched + allPool)
             .distinctBy { normalizeBookKey(it.detailUrl.ifBlank { it.bookUrl }) }
             .take(8)
+    }
+
+    fun ensurePinCatalogLoaded(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPinCatalogLoading = true) }
+            repository.fetchSearchPage("", forceRefresh = forceRefresh).onSuccess { pageData ->
+                _uiState.update { state ->
+                    state.copy(searchPageData = pageData)
+                }
+            }
+            if (!_uiState.value.homeData.hasAnyContent() || forceRefresh) {
+                repository.fetchHome(forceRefresh = forceRefresh).onSuccess { data ->
+                    _uiState.update { it.copy(homeData = data) }
+                }
+            }
+            if (_uiState.value.collectionResult == null || forceRefresh) {
+                repository.fetchBookCollection(PortalUrls.GRANTHALAY_BOOKS, "सभी पुस्तकें").onSuccess { col ->
+                    _uiState.update { state ->
+                        if (state.collectionResult == null || forceRefresh) state.copy(collectionResult = col) else state
+                    }
+                }
+            }
+            _uiState.update { it.copy(isPinCatalogLoading = false) }
+        }
+    }
+
+    fun getAllPinCatalogBooks(): List<GranthalayBook> {
+        val state = _uiState.value
+        val combined = buildList {
+            state.searchPageData?.allBooksCatalog?.let { addAll(it) }
+            addAll(getHomeCatalogFallbackBooks())
+        }
+        return combined
+            .filter { it.title.isNotBlank() && it.bookUrl.isNotBlank() }
+            .distinctBy { GranthalayPinStore.entryFromBook(it).stableId }
+    }
+
+    private fun syncBookWithPinsAndWidgets(detail: GranthalayBookDetail) {
+        val appContext = getApplication<Application>().applicationContext
+        val entry = GranthalayPinStore.entryFromDetail(detail)
+        val syncResult = GranthalayPinStore.syncUpdatedBookMetadata(appContext, entry)
+        if (!syncResult.shortcutNeedsRefresh && syncResult.affectedWidgetIds.isEmpty()) return
+        viewModelScope.launch {
+            if (syncResult.shortcutNeedsRefresh) {
+                GranthalayShortcutHelper.refreshPinnedShortcutIfExists(appContext, entry)
+            }
+            if (syncResult.affectedWidgetIds.isNotEmpty()) {
+                GranthalayBookWidgetProvider.updateWidgetsForBook(appContext, syncResult.affectedWidgetIds)
+            }
+        }
     }
 
     private fun normalizeBookKey(url: String): String {
