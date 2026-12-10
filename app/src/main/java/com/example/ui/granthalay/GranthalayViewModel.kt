@@ -408,13 +408,16 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun dismissBuyModal() {
+        if (_uiState.value.purchaseModalStep == PurchaseModalStep.LOADING) return
         _uiState.update {
             it.copy(purchaseModalStep = PurchaseModalStep.NONE)
         }
     }
 
     fun confirmBuyBook(onWalletUpdated: (String) -> Unit = {}) {
+        if (_uiState.value.purchaseModalStep == PurchaseModalStep.LOADING) return
         val detail = _uiState.value.bookDetail ?: return
+        if (detail.canReadBook) return
         _uiState.update { it.copy(purchaseModalStep = PurchaseModalStep.LOADING) }
         viewModelScope.launch {
             repository.buyBook(
@@ -443,11 +446,12 @@ class GranthalayViewModel(application: Application) : AndroidViewModel(applicati
                     onWalletUpdated(cleanWalletFormatted)
                 } else {
                     _uiState.update { state ->
-                        val updatedDetail = if (res.walletBalance > 0 || res.insufficientBalance) {
+                        val updatedDetail = if (res.hasWalletBalance || (res.insufficientBalance && res.walletBalance > 0.0)) {
+                            val cleanBal = GranthalayParsers.stripRupeePrefix(res.walletFormatted)
+                                .ifBlank { GranthalayParsers.formatCleanAmount(res.walletBalance) }
                             state.bookDetail?.copy(
                                 viewerWalletBalance = res.walletBalance,
-                                viewerWalletFormatted = GranthalayParsers.stripRupeePrefix(res.walletFormatted)
-                                    .ifBlank { state.bookDetail.viewerWalletFormatted }
+                                viewerWalletFormatted = cleanBal
                             )
                         } else state.bookDetail
                         state.copy(

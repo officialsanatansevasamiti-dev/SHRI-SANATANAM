@@ -299,7 +299,8 @@ data class GranthalayPurchaseResult(
     val walletBalance: Double = 0.0,
     val walletFormatted: String = "",
     val txId: String = "",
-    val readUrl: String = ""
+    val readUrl: String = "",
+    val hasWalletBalance: Boolean = false
 )
 
 data class GranthalayReaderBlock(

@@ -881,19 +881,15 @@ object GranthalayParsers {
         val walletBarText = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bwallet-info-bar\\b[^\"']*[\"'][^>]*>.*?<strong>(.*?)</strong>")
             .find(html)?.groupValues?.getOrNull(1)?.let(::stripInlineHtml).orEmpty()
         val walletBalFromBar = Regex("[\\d,.]+").find(walletBarText)?.value?.replace(",", "")?.toDoubleOrNull()
-        val walletBalNum = SimpleJson.extractJsAssignment(html, "WALLET_BAL_NUM")
-            ?.trim()?.toDoubleOrNull() ?: walletBalFromBar ?: 0.0
+        val walletBalNum = parseJsNumber(SimpleJson.extractJsAssignment(html, "WALLET_BAL_NUM"))
+            ?: walletBalFromBar ?: 0.0
         val walletBalFormattedClean = walletBarText.replace("₹", "").trim()
             .takeIf { it.isNotBlank() && Regex("\\d").containsMatchIn(it) }
             ?: formatCleanAmount(walletBalNum)
-        val bookPriceJs = SimpleJson.extractJsAssignment(html, "BOOK_PRICE_NUM")
-            ?.trim()?.toDoubleOrNull()
-        val priceOfferJs = SimpleJson.extractJsAssignment(html, "PRICE_OFFER")
-            ?.trim()?.toDoubleOrNull()
-        val priceOriginalJs = SimpleJson.extractJsAssignment(html, "PRICE_ORIGINAL")
-            ?.trim()?.toDoubleOrNull()
-        val jsBookId = SimpleJson.extractJsAssignment(html, "BOOK_ID")
-            ?.trim()?.toIntOrNull()
+        val bookPriceJs = parseJsNumber(SimpleJson.extractJsAssignment(html, "BOOK_PRICE_NUM"))
+        val priceOfferJs = parseJsNumber(SimpleJson.extractJsAssignment(html, "PRICE_OFFER"))
+        val priceOriginalJs = parseJsNumber(SimpleJson.extractJsAssignment(html, "PRICE_ORIGINAL"))
+        val jsBookId = parseJsNumber(SimpleJson.extractJsAssignment(html, "BOOK_ID"))?.toInt()
             ?: Regex("(?is)data-book-id\\s*=\\s*[\"'](\\d+)[\"']").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: Regex("(?is)<input\\b[^>]*name\\s*=\\s*[\"']book_id[\"'][^>]*value\\s*=\\s*[\"'](\\d+)[\"']").find(html)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: 0
@@ -1624,16 +1620,86 @@ object GranthalayParsers {
         if (map.isEmpty()) {
             return GranthalayPurchaseResult(ok = false, message = "सर्वर से अमान्य प्रतिक्रिया प्राप्त हुई।")
         }
+
+        val statusStr = map.str("status")
+        val ok = map.boolVal("ok") ||
+            map.boolVal("success") ||
+            statusStr.equals("ok", ignoreCase = true) ||
+            statusStr.equals("success", ignoreCase = true)
+
+        val rawMessage = listOf("message", "msg", "error", "error_msg")
+            .firstNotNullOfOrNull { key -> map.str(key).trim().takeIf { it.isNotEmpty() } }
+            .orEmpty()
+
+        val redirectStr = map.str("redirect")
+        val loggedInExplicitFalse = ("loggedIn" in map && !map.boolVal("loggedIn")) ||
+            ("logged_in" in map && !map.boolVal("logged_in"))
+        val msgIndicatesLogin = !ok && (
+            rawMessage.contains("login first", ignoreCase = true) ||
+                rawMessage.contains("please login", ignoreCase = true) ||
+                rawMessage.contains("not logged", ignoreCase = true) ||
+                rawMessage.contains("session expired", ignoreCase = true) ||
+                rawMessage.contains("लॉगिन", ignoreCase = true)
+            )
+        val notLoggedIn = map.boolVal("not_logged_in") ||
+            map.boolVal("notLoggedIn") ||
+            loggedInExplicitFalse ||
+            (!ok && redirectStr.contains("login.php", ignoreCase = true)) ||
+            msgIndicatesLogin
+
+        val explicitInsufficient = map.boolVal("insufficient_balance") ||
+            map.boolVal("insufficientBalance") ||
+            map.boolVal("low_balance")
+        val msgIndicatesInsufficient = !ok && !notLoggedIn && (
+            rawMessage.contains("insufficient", ignoreCase = true) ||
+                rawMessage.contains("not enough balance", ignoreCase = true) ||
+                rawMessage.contains("low balance", ignoreCase = true) ||
+                rawMessage.contains("अपर्याप्त", ignoreCase = true) ||
+                rawMessage.contains("पर्याप्त राशि नहीं", ignoreCase = true) ||
+                rawMessage.contains("बैलेंस कम", ignoreCase = true)
+            )
+        val insufficientBalance = explicitInsufficient || msgIndicatesInsufficient
+
+        val balanceKeys = listOf("wallet_balance", "new_balance", "wallet_bal", "balance", "inr_balance", "inr_wallet")
+        val matchedBalanceKey = balanceKeys.firstOrNull { key -> map.containsKey(key) && map[key] != null }
+        val walletBalance = matchedBalanceKey?.let { parseMoneyDouble(map[it]) } ?: 0.0
+        val hasWalletBalance = matchedBalanceKey != null && parseMoneyDouble(map[matchedBalanceKey]) != null
+
+        val rawWalletFormatted = listOf("wallet_formatted", "balance_formatted", "new_balance_formatted")
+            .firstNotNullOfOrNull { key -> map.str(key).trim().takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        val walletFormatted = stripRupeePrefix(rawWalletFormatted).ifBlank {
+            if (hasWalletBalance) formatCleanAmount(walletBalance) else ""
+        }
+
+        val rawAmountFormatted = listOf("amount_formatted", "paid_formatted", "amount", "paid_amount", "price")
+            .firstNotNullOfOrNull { key -> map.str(key).trim().takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        val txId = listOf("tx_id", "txId", "transaction_id", "txn_id")
+            .firstNotNullOfOrNull { key -> map.str(key).trim().takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        val rawReadUrl = listOf("read_url", "readUrl")
+            .firstNotNullOfOrNull { key -> map.str(key).trim().takeIf { it.isNotEmpty() } }
+            .orEmpty()
+            .ifBlank { if (ok) map.str("redirect_url") else "" }
+
+        val finalMessage = when {
+            notLoggedIn && (rawMessage.isBlank() || rawMessage.equals("Please login first", ignoreCase = true)) ->
+                "आपका सत्र समाप्त हो गया है। कृपया पुनः लॉगिन करें।"
+            else -> rawMessage
+        }
+
         return GranthalayPurchaseResult(
-            ok = map.boolVal("ok"),
-            insufficientBalance = map.boolVal("insufficient_balance"),
-            notLoggedIn = map.boolVal("not_logged_in"),
-            message = map.str("message"),
-            amountFormatted = stripRupeePrefix(map.str("amount_formatted").ifBlank { map.str("amount") }),
-            walletBalance = map.doubleVal("wallet_balance"),
-            walletFormatted = stripRupeePrefix(map.str("wallet_formatted")),
-            txId = map.str("tx_id"),
-            readUrl = resolveGranthalayPageUrl(map.str("read_url"))
+            ok = ok,
+            insufficientBalance = insufficientBalance,
+            notLoggedIn = notLoggedIn,
+            message = finalMessage,
+            amountFormatted = stripRupeePrefix(rawAmountFormatted),
+            walletBalance = walletBalance,
+            walletFormatted = walletFormatted,
+            txId = txId,
+            readUrl = resolveGranthalayPageUrl(rawReadUrl),
+            hasWalletBalance = hasWalletBalance
         )
     }
 
@@ -2031,6 +2097,32 @@ object GranthalayParsers {
             value.toLong().toString()
         } else {
             String.format(java.util.Locale.US, "%.2f", value)
+        }
+    }
+
+    fun hasSufficientBalance(walletBalance: Double, bookPrice: Double): Boolean {
+        if (bookPrice <= 0.0) return true
+        val walletPaise = kotlin.math.round(walletBalance * 100.0).toLong()
+        val pricePaise = kotlin.math.round(bookPrice * 100.0).toLong()
+        return walletPaise >= pricePaise
+    }
+
+    private fun parseJsNumber(raw: String?): Double? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw.trim()
+            .trim('"', '\'')
+            .replace("₹", "")
+            .replace(",", "")
+            .replace(Regex("(?i)(rs\\.?|inr)"), "")
+            .trim()
+        return cleaned.toDoubleOrNull()
+    }
+
+    private fun parseMoneyDouble(raw: Any?): Double? {
+        return when (raw) {
+            is Number -> raw.toDouble()
+            is String -> parseJsNumber(raw)
+            else -> null
         }
     }
 

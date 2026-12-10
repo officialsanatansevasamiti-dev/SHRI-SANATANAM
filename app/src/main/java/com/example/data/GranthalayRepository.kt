@@ -409,11 +409,13 @@ class GranthalayRepository(private val context: Context) {
                 }
 
                 val raw = resp.body?.string().orEmpty().trim()
-                val hasJsonShape = raw.contains("{") && raw.contains("\"ok\"")
+                val hasJsonShape = raw.contains("{") && (raw.contains("\"ok\"") || raw.contains("\"success\"") || raw.contains("\"status\""))
                 val looksLikeLoginHtml = !hasJsonShape &&
-                    (raw.contains("login.php", ignoreCase = true) || raw.contains("not_logged_in", ignoreCase = true))
+                    (raw.contains("login.php", ignoreCase = true) ||
+                        raw.contains("not_logged_in", ignoreCase = true) ||
+                        raw.contains("\"loggedIn\":false", ignoreCase = true))
 
-                if (looksLikeLoginHtml && allowReauth) {
+                if ((resp.code == 401 || looksLikeLoginHtml) && allowReauth) {
                     if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
                         return@runCatching buyBookInternal(target, slugHint, bookIdHint, allowReauth = false, allowPhpFallback = allowPhpFallback).getOrThrow()
                     }
@@ -437,12 +439,24 @@ class GranthalayRepository(private val context: Context) {
                     }
                 }
 
-                val parsed = GranthalayParsers.parsePurchaseResponse(raw)
+                var parsed = GranthalayParsers.parsePurchaseResponse(raw)
 
                 if (parsed.notLoggedIn && allowReauth) {
                     if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
                         return@runCatching buyBookInternal(target, slugHint, bookIdHint, allowReauth = false, allowPhpFallback = allowPhpFallback).getOrThrow()
                     }
+                }
+
+                if (resp.code == 401 && !parsed.ok) {
+                    parsed = parsed.copy(
+                        notLoggedIn = true,
+                        insufficientBalance = false,
+                        message = parsed.message.ifBlank { "आपका सत्र समाप्त हो गया है। कृपया पुनः लॉगिन करें।" }
+                    )
+                } else if (!resp.isSuccessful && !parsed.ok && !hasJsonShape) {
+                    parsed = parsed.copy(
+                        message = parsed.message.ifBlank { "सर्वर त्रुटि (${resp.code})। कृपया पुनः प्रयास करें।" }
+                    )
                 }
 
                 if (parsed.ok) {
@@ -466,9 +480,18 @@ class GranthalayRepository(private val context: Context) {
                     }
                     // Refresh live ledger synchronously so Wallet screen reflects purchase immediately
                     runCatching { InrWalletRepository(context).fetchWallet(cleanFormatted) }
-                } else if (parsed.insufficientBalance && parsed.walletBalance > 0.0) {
+                } else if (parsed.insufficientBalance && parsed.hasWalletBalance) {
                     val cleanFormatted = GranthalayParsers.stripRupeePrefix(parsed.walletFormatted)
                         .ifBlank { GranthalayParsers.formatCleanAmount(parsed.walletBalance) }
+                    val existingWallet = SanatanamNetworkClient.loadCachedWallet(context)
+                    SanatanamNetworkClient.saveCachedWallet(
+                        context,
+                        (existingWallet ?: InrWalletData()).copy(
+                            balanceAmount = parsed.walletBalance,
+                            balanceFormatted = cleanFormatted,
+                            isLive = true
+                        )
+                    )
                     SanatanamNetworkClient.loadCachedProfile(context)?.let { prof ->
                         SanatanamNetworkClient.saveCachedProfile(context, prof.copy(inrWallet = cleanFormatted))
                     }

@@ -1483,7 +1483,7 @@ private fun PurchaseConfirmDialog(
     val cleanWallet = remember(walletFormatted) {
         GranthalayParsers.stripRupeePrefix(walletFormatted).ifBlank { "0.00" }
     }
-    val isLikelyLowBalance = bookPriceNum > 0.0 && walletBalanceNum < bookPriceNum
+    val isLikelyLowBalance = !GranthalayParsers.hasSufficientBalance(walletBalanceNum, bookPriceNum)
     Dialog(onDismissRequest = { if (step != PurchaseModalStep.LOADING) onDismiss() }) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1613,13 +1613,16 @@ private fun PurchaseConfirmDialog(
                         )
                         Text(
                             text = result?.message?.ifBlank {
-                                if (needsLogin) "खरीदी जारी रखने के लिए कृपया पुनः लॉगिन करें।"
-                                else "आपके वॉलेट में पर्याप्त राशि नहीं है।"
+                                when {
+                                    needsLogin -> "खरीदी जारी रखने के लिए कृपया पुनः लॉगिन करें।"
+                                    lowBal -> "आपके वॉलेट में पर्याप्त राशि नहीं है।"
+                                    else -> "खरीदी पूरी नहीं हो सकी। कृपया पुनः प्रयास करें।"
+                                }
                             } ?: "असफल",
                             style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.sp, lineHeight = 19.sp, color = GlInkDark),
                             textAlign = TextAlign.Center
                         )
-                        if (!needsLogin) {
+                        if (!needsLogin && lowBal) {
                             Text(
                                 text = "वर्तमान शेष: ₹$cleanWallet",
                                 style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFB3261E))

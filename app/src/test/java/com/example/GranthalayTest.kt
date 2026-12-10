@@ -721,4 +721,69 @@ class GranthalayTest {
         assertEquals(1, sangam.books.size)
         assertEquals("श्री हनुमान चालीसा भाष्य", sangam.books[0].title)
     }
+
+    @Test
+    fun `wallet balance validation matrix and book php purchase json response variants behave accurately`() {
+        // Required balance validation matrix for ₹2 book
+        assertTrue("₹10010 >= ₹2 must succeed", com.example.data.GranthalayParsers.hasSufficientBalance(10010.0, 2.0))
+        assertTrue("₹10 >= ₹2 must succeed", com.example.data.GranthalayParsers.hasSufficientBalance(10.0, 2.0))
+        assertTrue("₹2 >= ₹2 exact equality must succeed", com.example.data.GranthalayParsers.hasSufficientBalance(2.0, 2.0))
+        assertFalse("₹1 < ₹2 must flag insufficient balance", com.example.data.GranthalayParsers.hasSufficientBalance(1.0, 2.0))
+        assertFalse("₹0 < ₹2 must flag insufficient balance", com.example.data.GranthalayParsers.hasSufficientBalance(0.0, 2.0))
+
+        // Live book.php unauthenticated 401 JSON uses loggedIn:false + msg (must NOT look like insufficient balance!)
+        val live401 = com.example.data.GranthalayParsers.parsePurchaseResponse(
+            """{"ok":false,"loggedIn":false,"msg":"Please login first","redirect":"\/login.php?redirect=%2Fgranthalay%2Fbook.php%3Fslug%3Dshri-hanuman-chalisa"}"""
+        )
+        assertFalse(live401.ok)
+        assertTrue(live401.notLoggedIn)
+        assertFalse(live401.insufficientBalance)
+        assertFalse(live401.hasWalletBalance)
+        assertTrue(live401.message.isNotBlank())
+
+        // Successful ₹2 purchase with ₹10010.00 balance -> ₹10008.00 remaining
+        val successJson = """{"ok":true,"msg":"पुस्तक क्रय सफल","amount":2,"new_balance":"₹10,008.00","tx_id":"TX10008","read_url":"/granthalay/test/read/"}"""
+        val successRes = com.example.data.GranthalayParsers.parsePurchaseResponse(successJson)
+        assertTrue(successRes.ok)
+        assertFalse(successRes.insufficientBalance)
+        assertFalse(successRes.notLoggedIn)
+        assertTrue(successRes.hasWalletBalance)
+        assertEquals(10008.0, successRes.walletBalance, 0.01)
+        assertEquals("10008", successRes.walletFormatted)
+        assertEquals("2", successRes.amountFormatted)
+
+        val formattedSuccessJson = """{"ok":true,"msg":"खरीदी सफल","amount":2,"wallet_balance":10008.0,"wallet_formatted":"₹10,008.00"}"""
+        val formattedSuccessRes = com.example.data.GranthalayParsers.parsePurchaseResponse(formattedSuccessJson)
+        assertTrue(formattedSuccessRes.ok)
+        assertEquals("10,008.00", formattedSuccessRes.walletFormatted)
+
+        // Insufficient balance with explicit 0.00 balance and msg field
+        val zeroBalJson = """{"ok":false,"insufficient_balance":true,"msg":"आपके वॉलेट में पर्याप्त राशि नहीं है","wallet_balance":0}"""
+        val zeroBalRes = com.example.data.GranthalayParsers.parsePurchaseResponse(zeroBalJson)
+        assertFalse(zeroBalRes.ok)
+        assertTrue(zeroBalRes.insufficientBalance)
+        assertFalse(zeroBalRes.notLoggedIn)
+        assertTrue(zeroBalRes.hasWalletBalance)
+        assertEquals(0.0, zeroBalRes.walletBalance, 0.001)
+        assertEquals("0", zeroBalRes.walletFormatted)
+
+        // Quoted JS WALLET_BAL_NUM and comma formatting in book.php
+        val bookWithCommas = """
+            <h1 class="book-title">हनुमान चालीसा</h1>
+            <div class="stat-item"><div class="stat-label">मूल्य</div><div class="stat-val">₹2</div></div>
+            <div class="wallet-info-bar">आपका शेष: <strong>₹10,010.00</strong></div>
+            <div class="cta-box"><button class="btn-buy">पुस्तक खरीदें — ₹2</button></div>
+            <script>
+              const BOOK_ID = "88";
+              const WALLET_BAL_NUM = "10,010.00";
+              const BOOK_PRICE_NUM = "2";
+              const IS_LOGGED_IN = true;
+            </script>
+        """.trimIndent()
+        val parsedBook = GranthalayRepository.parseBookDetailHtml(bookWithCommas, "https://shrisanatanam.com/granthalay/hanuman-chalisa")
+        assertEquals(88, parsedBook.bookId)
+        assertEquals(10010.0, parsedBook.viewerWalletBalance, 0.01)
+        assertEquals(2.0, parsedBook.priceNum, 0.01)
+        assertTrue(com.example.data.GranthalayParsers.hasSufficientBalance(parsedBook.viewerWalletBalance, parsedBook.priceNum))
+    }
 }
