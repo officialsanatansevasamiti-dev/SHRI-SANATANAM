@@ -730,6 +730,7 @@ private fun BrandHeaderPill() {
             RemoteCircleImage(
                 url = OnboardingAssets.CIRCULAR_LOGO_URL,
                 contentDescription = stringResource(R.string.cd_sanatanam_logo),
+                fallbackRes = R.drawable.shri_sanatanam_logo,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)

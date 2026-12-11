@@ -64,8 +64,8 @@ fun GranthalayPortalScreen(
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
     var showFirstTimeGranthalayPrompt by remember {
         mutableStateOf(
-            !com.example.data.PersonalizedLogoStore.hasRespondedToGranthalayPrompt(context) &&
-                !com.example.data.GranthalayPinStore.isGranthalayAppShortcutPinned(context)
+            !GranthalayPinStore.hasRespondedToGranthalayPrompt(context) &&
+                !GranthalayPinStore.isGranthalayAppShortcutPinned(context)
         )
     }
 
@@ -78,11 +78,11 @@ fun GranthalayPortalScreen(
     if (showFirstTimeGranthalayPrompt) {
         GranthalayFirstTimeShortcutPromptDialog(
             onDismiss = {
-                com.example.data.PersonalizedLogoStore.markGranthalayPromptResponded(context, false)
+                GranthalayPinStore.markGranthalayPromptResponded(context, false)
                 showFirstTimeGranthalayPrompt = false
             },
             onAcceptAddShortcut = {
-                com.example.data.PersonalizedLogoStore.markGranthalayPromptResponded(context, true)
+                GranthalayPinStore.markGranthalayPromptResponded(context, true)
                 showFirstTimeGranthalayPrompt = false
                 scope.launch {
                     val res = GranthalayShortcutHelper.pinOrUpdateGranthalayAppShortcut(context)

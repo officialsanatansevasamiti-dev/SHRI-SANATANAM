@@ -477,10 +477,40 @@ object GranthalayPinStore {
         return liveIds?.contains(SHORTCUT_ID_SANATANAM_APP) == true
     }
 
+    private fun legacyBrandingPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences("sanatanam_personalized_branding_v1", Context.MODE_PRIVATE)
+
+    fun hasRespondedToGranthalayPrompt(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.contains("granthalay_first_prompt_done")) {
+            return p.getBoolean("granthalay_first_prompt_done", false)
+        }
+        return legacyBrandingPrefs(context).getBoolean("granthalay_first_prompt_done", false)
+    }
+
+    fun markGranthalayPromptResponded(context: Context, accepted: Boolean) {
+        prefs(context).edit()
+            .putBoolean("granthalay_first_prompt_done", true)
+            .putBoolean("granthalay_first_prompt_accepted", accepted)
+            .apply()
+    }
+
+    fun isGranthalayShortcutMarkedAdded(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.contains("granthalay_shortcut_added")) {
+            return p.getBoolean("granthalay_shortcut_added", false)
+        }
+        return legacyBrandingPrefs(context).getBoolean("granthalay_shortcut_added", false)
+    }
+
+    fun setGranthalayShortcutAdded(context: Context, added: Boolean) {
+        prefs(context).edit().putBoolean("granthalay_shortcut_added", added).apply()
+    }
+
     fun isGranthalayAppShortcutPinned(context: Context): Boolean {
         val liveIds = getLiveLauncherPinnedShortcutIds(context)
         if (liveIds != null && liveIds.contains(SHORTCUT_ID_GRANTHALAY_APP)) return true
-        return PersonalizedLogoStore.isGranthalayShortcutMarkedAdded(context)
+        return isGranthalayShortcutMarkedAdded(context)
     }
 
     // ---- Widget Bindings (AppWidgetId -> PinnedBookEntry) ----

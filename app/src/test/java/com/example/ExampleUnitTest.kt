@@ -45,4 +45,14 @@ class ExampleUnitTest {
         assertEquals("विशिष्ट सदस्य", resolveImperialMemberCaption(active, isHindi = true))
         assertEquals("ROYAL MEMBER", resolveImperialMemberCaption(active, isHindi = false))
     }
+
+    @Test
+    fun officialBrandLogo_isUnifiedAcrossApp() {
+        val expected = "https://shrisanatanam.com/shri-sanatanam-logo.png"
+        assertEquals(expected, PortalUrls.OFFICIAL_LOGO)
+        assertEquals(expected, PortalUrls.HEADER_LOGO)
+        assertEquals(expected, PortalUrls.FALLBACK_LOGO)
+        assertEquals(expected, com.example.ui.onboarding.OnboardingAssets.CIRCULAR_LOGO_URL)
+        assertEquals(expected, com.example.ui.onboarding.OnboardingAssets.SQUARE_LOGO_URL)
+    }
 }

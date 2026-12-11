@@ -858,8 +858,9 @@ private fun LoginCrestHeader(isHindi: Boolean) {
             }
 
             CrestLogoCircle(
-                url = PortalUrls.FALLBACK_LOGO,
-                contentDescription = stringResource(R.string.cd_sanatanam_logo)
+                url = PortalUrls.OFFICIAL_LOGO,
+                contentDescription = stringResource(R.string.cd_sanatanam_logo),
+                fallbackRes = R.drawable.shri_sanatanam_logo
             )
         }
 
@@ -916,7 +917,11 @@ private fun LoginCrestHeader(isHindi: Boolean) {
 }
 
 @Composable
-private fun CrestLogoCircle(url: String, contentDescription: String) {
+private fun CrestLogoCircle(
+    url: String,
+    contentDescription: String,
+    fallbackRes: Int? = null
+) {
     Box(
         modifier = Modifier
             .size(64.dp)
@@ -932,6 +937,7 @@ private fun CrestLogoCircle(url: String, contentDescription: String) {
         RemoteCircleImage(
             url = url,
             contentDescription = contentDescription,
+            fallbackRes = fallbackRes,
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)

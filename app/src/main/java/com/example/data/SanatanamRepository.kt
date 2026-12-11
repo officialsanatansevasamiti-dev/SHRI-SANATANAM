@@ -348,9 +348,6 @@ object SanatanamNetworkClient {
             put("preferredLanguage", profile.preferredLanguage)
             put("isServerSynced", profile.isServerSynced)
             put("membershipExpiresAt", profile.membershipExpiresAt)
-            put("selectedDeityCode", profile.selectedDeityCode)
-            put("selectedDeityLogoUrl", profile.selectedDeityLogoUrl)
-            put("logoActivatedAt", profile.logoActivatedAt)
             put("granthalayShortcutEnabled", profile.granthalayShortcutEnabled)
         }
         prefs(context).edit().putString("cached_profile_json", json.toString()).apply()
@@ -395,9 +392,6 @@ object SanatanamNetworkClient {
                 preferredLanguage = j.optString("preferredLanguage"),
                 isServerSynced = j.optBoolean("isServerSynced", false),
                 membershipExpiresAt = j.optString("membershipExpiresAt"),
-                selectedDeityCode = j.optString("selectedDeityCode"),
-                selectedDeityLogoUrl = j.optString("selectedDeityLogoUrl"),
-                logoActivatedAt = j.optString("logoActivatedAt"),
                 granthalayShortcutEnabled = j.optBoolean("granthalayShortcutEnabled", false)
             ).also { cachedProfile = it }
         }.getOrNull()
@@ -726,16 +720,6 @@ class SanatanamRepository(private val context: Context) {
         }
         cookieJar.clear()
         SanatanamNetworkClient.clearSessionCache(context)
-        PersonalizedLogoStore.clearActiveSessionBranding(context)
-        val defaultBranding = MembershipPersonalizationPolicy.resolveEffectiveBranding(
-            profile = DashboardProfile(),
-            savedDeityCodeOrUrl = null,
-            isLoggedIn = false
-        )
-        com.example.widget.GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(
-            context = context,
-            branding = defaultBranding
-        )
     }
 
     private fun isLoginHtmlPage(html: String): Boolean {
@@ -953,25 +937,6 @@ class SanatanamRepository(private val context: Context) {
                 obj.optString("expires_at"),
                 base.membershipExpiresAt
             ),
-            selectedDeityCode = firstNonEmpty(
-                obj.optString("selected_deity"),
-                obj.optString("selectedDeity"),
-                obj.optString("selected_deity_code"),
-                base.selectedDeityCode
-            ),
-            selectedDeityLogoUrl = resolveUrl(
-                firstNonEmpty(
-                    obj.optString("selected_logo"),
-                    obj.optString("selectedLogo"),
-                    obj.optString("selected_deity_logo_url")
-                ),
-                base.selectedDeityLogoUrl
-            ),
-            logoActivatedAt = firstNonEmpty(
-                obj.optString("logo_activated_at"),
-                obj.optString("logoActivatedAt"),
-                base.logoActivatedAt
-            ),
             granthalayShortcutEnabled = parseFlexibleBoolean(obj, "granthalay_shortcut_enabled") ||
                 parseFlexibleBoolean(obj, "granthalayShortcutEnabled") ||
                 base.granthalayShortcutEnabled
@@ -1147,18 +1112,6 @@ class SanatanamRepository(private val context: Context) {
             membershipExpiresAt = firstNonEmpty(
                 extractJsVar("membership_expires_at", "membershipExpiresAt", "membership_expiry", "plan_expires_at", "expires_at"),
                 base.membershipExpiresAt
-            ),
-            selectedDeityCode = firstNonEmpty(
-                extractJsVar("selected_deity", "selectedDeity", "selected_deity_code"),
-                base.selectedDeityCode
-            ),
-            selectedDeityLogoUrl = resolveUrl(
-                extractJsVar("selected_logo", "selectedLogo", "selected_deity_logo_url"),
-                base.selectedDeityLogoUrl
-            ),
-            logoActivatedAt = firstNonEmpty(
-                extractJsVar("logo_activated_at", "logoActivatedAt"),
-                base.logoActivatedAt
             ),
             granthalayShortcutEnabled = extractJsBool("granthalay_shortcut_enabled", "granthalayShortcutEnabled") ||
                 base.granthalayShortcutEnabled

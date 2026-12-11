@@ -96,7 +96,6 @@ fun DashboardScreen(
     onOpenGranthalay: () -> Unit = {},
     onOpenGranthalayUrl: (String) -> Unit = { onOpenGranthalay() },
     onProfileSynced: (DashboardProfile) -> Unit = {},
-    onBrandingUpdated: (com.example.data.EffectiveBrandingState) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
 ) {
@@ -110,20 +109,11 @@ fun DashboardScreen(
     var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showIdCardDialog by remember { mutableStateOf(false) }
-    var showIshtDialog by remember { mutableStateOf(false) }
-    var effectiveBranding by remember {
-        mutableStateOf(
-            com.example.data.PersonalizedLogoStore.resolveCurrentBranding(context, profile, true)
-        )
-    }
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
     var activeSangamTarget by remember { mutableStateOf<GranthalayPreviewTarget?>(null) }
 
     LaunchedEffect(profile) {
         onProfileSynced(profile)
-        val resolved = com.example.data.PersonalizedLogoRepository(context).syncFromServerAndResolve(profile)
-        effectiveBranding = resolved
-        onBrandingUpdated(resolved)
     }
 
     ModalNavigationDrawer(
@@ -327,99 +317,6 @@ fun DashboardScreen(
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.Start
                 ) {
-                    // 1.5) Isht Devta Logo Personalization Entry Card
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        onClick = { showIshtDialog = true },
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.2.dp, DashGold),
-                        shadowElevation = 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("open_isht_picker_card")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(DashSurfaceCream)
-                                    .border(1.5.dp, DashBhagwa, CircleShape)
-                                    .padding(2.dp)
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(effectiveBranding.logoUrl)
-                                        .crossfade(true)
-                                        .build(),
-                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                    contentDescription = "Isht Devta Logo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = run {
-                                        val opt = effectiveBranding.selectedOption
-                                        if (effectiveBranding.isPersonalizedActive && opt != null) {
-                                            "इष्ट देव Logo: ${opt.hindiName}"
-                                        } else {
-                                            "इष्ट देव Logo चुनें (Personalized Edition)"
-                                        }
-                                    },
-                                    style = TextStyle(
-                                        fontFamily = TiroDevanagariFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.5.sp,
-                                        color = DashInkDark
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (effectiveBranding.isPersonalizedActive) {
-                                        "Verified Plan सक्रिय — टैप करके बदलें"
-                                    } else {
-                                        "पात्र Verified Membership के लिए इष्ट देव चुनें"
-                                    },
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontSize = 11.sp,
-                                        color = DashDarkBhagwa
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = DashTintBhagwa,
-                                modifier = Modifier.padding(2.dp)
-                            ) {
-                                Text(
-                                    text = if (effectiveBranding.isPersonalizedActive) "Active" else "Select",
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = DashBhagwa
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // 2) Identity Section
@@ -852,18 +749,6 @@ fun DashboardScreen(
             imageUrl = url,
             contentDescription = stringResource(R.string.cd_cover_photo),
             onDismiss = { fullScreenImageUrl = null }
-        )
-    }
-
-    if (showIshtDialog) {
-        PersonalizedLogoDialog(
-            profile = profile,
-            effectiveBranding = effectiveBranding,
-            onDismiss = { showIshtDialog = false },
-            onBrandingUpdated = { updated ->
-                effectiveBranding = updated
-                onBrandingUpdated(updated)
-            }
         )
     }
 

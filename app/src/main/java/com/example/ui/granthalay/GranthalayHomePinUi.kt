@@ -215,13 +215,13 @@ fun BookHomePinOptionsDialog(
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(8.dp))
                                 )
-                                val effectiveLogo = com.example.data.PersonalizedLogoStore.resolveCurrentBranding(context).logoUrl
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
-                                        .data(effectiveLogo)
-                                        .crossfade(true)
+                                        .data(com.example.data.PortalUrls.OFFICIAL_LOGO)
+                                        .crossfade(false)
                                         .build(),
                                     imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
                                     contentDescription = "SANATANAM Badge",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier

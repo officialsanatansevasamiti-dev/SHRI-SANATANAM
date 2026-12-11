@@ -17,10 +17,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.example.R
-import com.example.data.EffectiveBrandingState
 import com.example.data.GranthalayPinStore
-import com.example.data.IshtDevtaOption
-import com.example.data.PersonalizedLogoStore
 import com.example.data.PinnedBookEntry
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
@@ -252,10 +249,10 @@ object GranthalayShortcutHelper {
         rawUrl: String,
         maxDimension: Int = 256
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val cleanUrl = IshtDevtaOption.normalizeBrandDomainUrl(rawUrl)
+        val cleanUrl = rawUrl.trim()
         if (cleanUrl.isBlank()) return@withContext loadLogoBitmap(context)
 
-        val cacheDir = File(context.applicationContext.filesDir, "personalized_logos_cache").apply { mkdirs() }
+        val cacheDir = File(context.applicationContext.filesDir, "granthalay_pin_logos").apply { mkdirs() }
         val urlHash = sha256Short("${cleanUrl}_$maxDimension")
         val cachedFile = File(cacheDir, "$urlHash.png")
         if (cachedFile.exists() && cachedFile.length() > 128L) {
@@ -477,112 +474,6 @@ object GranthalayShortcutHelper {
     }
 
     /**
-     * Builds an adaptive-safe 256x256 icon bitmap for the SANATANAM app shortcut.
-     * When [deityBitmap] is provided, displays the Isht Devta prominently in a gold medallion
-     * paired with a crisp circular SANATANAM crest badge. Otherwise renders the default SANATANAM logo.
-     */
-    fun createPersonalizedSanatanamIconBitmap(
-        deityBitmap: Bitmap?,
-        sanatanamLogo: Bitmap?,
-        sizePx: Int = 256
-    ): Bitmap {
-        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val cx = sizePx / 2f
-        val cy = sizePx / 2f
-
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx,
-                cy,
-                sizePx * 0.65f,
-                intArrayOf(
-                    Color.rgb(165, 52, 10),  // Radiant Bhagwa center
-                    Color.rgb(88, 18, 12),   // Royal Maroon mid
-                    Color.rgb(49, 9, 6)      // Deep Maroon edge
-                ),
-                floatArrayOf(0f, 0.62f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), bgPaint)
-
-        val primaryBitmap = deityBitmap ?: sanatanamLogo
-        val mainRadius = sizePx * 0.28f
-
-        // Soft ambient ring around main emblem
-        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = sizePx * 0.018f
-            color = Color.argb(140, 244, 196, 48)
-        }
-        canvas.drawCircle(cx, cy, mainRadius + sizePx * 0.03f, haloPaint)
-
-        if (primaryBitmap != null) {
-            val bgFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(250, 244, 232) }
-            canvas.drawCircle(cx, cy, mainRadius, bgFill)
-
-            val clipPath = Path().apply { addCircle(cx, cy, mainRadius, Path.Direction.CW) }
-            canvas.save()
-            canvas.clipPath(clipPath)
-            val destSize = mainRadius * 2f
-            val scale = maxOf(
-                destSize / primaryBitmap.width.toFloat(),
-                destSize / primaryBitmap.height.toFloat()
-            )
-            val drawW = primaryBitmap.width * scale
-            val drawH = primaryBitmap.height * scale
-            canvas.drawBitmap(
-                primaryBitmap,
-                null,
-                RectF(cx - drawW / 2f, cy - drawH / 2f, cx + drawW / 2f, cy + drawH / 2f),
-                Paint(Paint.FILTER_BITMAP_FLAG)
-            )
-            canvas.restore()
-
-            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = sizePx * 0.02f
-                color = Color.rgb(255, 244, 194)
-            }
-            canvas.drawCircle(cx, cy, mainRadius, rimPaint)
-        }
-
-        // When personalized Isht Devta is active, stamp small SANATANAM emblem at bottom-right
-        if (deityBitmap != null && sanatanamLogo != null) {
-            val badgeRadius = sizePx * 0.115f
-            val badgeCx = sizePx * 0.72f
-            val badgeCy = sizePx * 0.72f
-
-            canvas.drawCircle(
-                badgeCx,
-                badgeCy,
-                badgeRadius * 1.14f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(49, 9, 6) }
-            )
-            val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = sizePx * 0.014f
-                color = Color.rgb(244, 196, 48)
-            }
-            canvas.drawCircle(badgeCx, badgeCy, badgeRadius * 1.05f, rim)
-
-            val badgeClip = Path().apply { addCircle(badgeCx, badgeCy, badgeRadius * 0.96f, Path.Direction.CW) }
-            canvas.save()
-            canvas.clipPath(badgeClip)
-            canvas.drawBitmap(
-                sanatanamLogo,
-                null,
-                RectF(badgeCx - badgeRadius, badgeCy - badgeRadius, badgeCx + badgeRadius, badgeCy + badgeRadius),
-                Paint(Paint.FILTER_BITMAP_FLAG)
-            )
-            canvas.restore()
-        }
-
-        return out
-    }
-
-    /**
      * Builds an adaptive-safe 256x256 icon bitmap for "SANATANAM Granthalay" Home Screen shortcut
      * using real `https://shrisanatanam.com/granthalay/granthalay.png` + small SANATANAM crest badge.
      */
@@ -671,122 +562,6 @@ object GranthalayShortcutHelper {
         return out
     }
 
-    private suspend fun buildSanatanamAppShortcutInfo(
-        appContext: Context,
-        shortcutId: String,
-        branding: EffectiveBrandingState
-    ): ShortcutInfoCompat {
-        val logoBitmap = loadLogoBitmap(appContext)
-        val deityBitmap = branding.selectedOption?.let { option ->
-            loadRemoteLogoBitmap(appContext, option.logoUrl, maxDimension = 256)
-        }
-        val iconBmp = createPersonalizedSanatanamIconBitmap(
-            deityBitmap = deityBitmap,
-            sanatanamLogo = logoBitmap,
-            sizePx = 256
-        )
-        val icon = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            IconCompat.createWithAdaptiveBitmap(iconBmp)
-        } else {
-            IconCompat.createWithBitmap(iconBmp)
-        }
-        val shortLabel = branding.selectedOption?.let { "SANATANAM + ${it.hindiName}" }?.take(28)
-            ?: "SANATANAM"
-        val longLabel = branding.selectedOption?.titleBadge?.take(64)
-            ?: "श्री सनातनम् पोर्टल"
-        val launchIntent = GranthalayPinStore.buildLaunchSanatanamAppIntent(appContext)
-        return ShortcutInfoCompat.Builder(appContext, shortcutId)
-            .setShortLabel(shortLabel)
-            .setLongLabel(longLabel)
-            .setIcon(icon)
-            .setIntent(launchIntent)
-            .build()
-    }
-
-    /**
-     * Immediately updates both dynamic shortcut menu and any pinned personalized SANATANAM
-     * Home Screen shortcut so branding stays 100% consistent across selection, expiry, and logout.
-     */
-    suspend fun syncOrRevertSanatanamAppShortcut(
-        context: Context,
-        branding: EffectiveBrandingState
-    ) = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        val pinnedInfo = buildSanatanamAppShortcutInfo(
-            appContext = appContext,
-            shortcutId = GranthalayPinStore.SHORTCUT_ID_SANATANAM_APP,
-            branding = branding
-        )
-        val livePinnedIds = GranthalayPinStore.getLiveLauncherPinnedShortcutIds(appContext)
-        if (livePinnedIds?.contains(GranthalayPinStore.SHORTCUT_ID_SANATANAM_APP) == true) {
-            runCatching {
-                ShortcutManagerCompat.updateShortcuts(appContext, listOf(pinnedInfo))
-            }
-        }
-        val dynamicInfo = buildSanatanamAppShortcutInfo(
-            appContext = appContext,
-            shortcutId = "sanatanam_personalized_dynamic",
-            branding = branding
-        )
-        runCatching {
-            ShortcutManagerCompat.pushDynamicShortcut(appContext, dynamicInfo)
-        }
-    }
-
-    suspend fun pinOrUpdateSanatanamPersonalizedShortcut(
-        context: Context,
-        branding: EffectiveBrandingState
-    ): PinShortcutResult = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        val shortcutInfo = buildSanatanamAppShortcutInfo(
-            appContext = appContext,
-            shortcutId = GranthalayPinStore.SHORTCUT_ID_SANATANAM_APP,
-            branding = branding
-        )
-        runCatching {
-            ShortcutManagerCompat.enableShortcuts(appContext, listOf(shortcutInfo))
-        }
-        syncOrRevertSanatanamAppShortcut(appContext, branding)
-
-        val livePinnedIds = GranthalayPinStore.getLiveLauncherPinnedShortcutIds(appContext)
-        if (livePinnedIds?.contains(GranthalayPinStore.SHORTCUT_ID_SANATANAM_APP) == true) {
-            val updated = runCatching {
-                ShortcutManagerCompat.updateShortcuts(appContext, listOf(shortcutInfo))
-            }.getOrDefault(false)
-            return@withContext PinShortcutResult(
-                outcome = PinShortcutOutcome.UPDATED_EXISTING,
-                message = if (updated) {
-                    "होम स्क्रीन पर आपका SANATANAM आइकन अपडेट हो गया है!"
-                } else {
-                    "SANATANAM शॉर्टकट पहले से होम स्क्रीन पर जुड़ा है।"
-                }
-            )
-        }
-
-        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(appContext)) {
-            return@withContext PinShortcutResult(
-                outcome = PinShortcutOutcome.LAUNCHER_UNSUPPORTED,
-                message = "आपके लॉन्चर में पिन शॉर्टकट समर्थित नहीं है, लेकिन ऐप लॉन्ग-प्रेस मेनू में आपका लोगो अपडेट कर दिया गया है।"
-            )
-        }
-
-        val requested = runCatching {
-            ShortcutManagerCompat.requestPinShortcut(appContext, shortcutInfo, null)
-        }.getOrDefault(false)
-
-        if (requested) {
-            PinShortcutResult(
-                outcome = PinShortcutOutcome.PIN_REQUEST_SENT,
-                message = "होम स्क्रीन पर पर्सनलाइज्ड SANATANAM शॉर्टकट जोड़ने का अनुरोध भेजा गया है — कृपया 'Add' दबाएं।"
-            )
-        } else {
-            PinShortcutResult(
-                outcome = PinShortcutOutcome.FAILED,
-                message = "शॉर्टकट जोड़ने में समस्या आई। कृपया पुनः प्रयास करें।"
-            )
-        }
-    }
-
     /**
      * Pins or updates the dedicated "SANATANAM Granthalay" Home Screen shortcut
      * using `https://shrisanatanam.com/granthalay/granthalay.png`.
@@ -828,7 +603,7 @@ object GranthalayShortcutHelper {
                 runCatching {
                     ShortcutManagerCompat.updateShortcuts(appContext, listOf(pinnedInfo))
                 }
-                PersonalizedLogoStore.setGranthalayShortcutAdded(appContext, true)
+                GranthalayPinStore.setGranthalayShortcutAdded(appContext, true)
                 return@withContext PinShortcutResult(
                     outcome = PinShortcutOutcome.UPDATED_EXISTING,
                     message = "📚 \"SANATANAM Granthalay\" शॉर्टकट होम स्क्रीन पर अपडेट हो गया है!"
@@ -847,7 +622,7 @@ object GranthalayShortcutHelper {
             }.getOrDefault(false)
 
             if (requested) {
-                PersonalizedLogoStore.setGranthalayShortcutAdded(appContext, true)
+                GranthalayPinStore.setGranthalayShortcutAdded(appContext, true)
                 PinShortcutResult(
                     outcome = PinShortcutOutcome.PIN_REQUEST_SENT,
                     message = "📚 \"SANATANAM Granthalay\" को होम स्क्रीन पर जोड़ने का अनुरोध भेजा गया है — कृपया 'Add' दबाएं।"

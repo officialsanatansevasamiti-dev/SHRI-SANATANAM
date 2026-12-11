@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.onboarding.AppLanguage
@@ -259,6 +261,7 @@ private fun InstitutionPortalCard(
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(logoUrl).crossfade(false).build(),
                         imageLoader = SanatanamNetworkClient.imageLoader(context),
+                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

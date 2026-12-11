@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -248,10 +249,11 @@ fun RegistrationHeaderBrand(
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(PortalUrls.FALLBACK_LOGO)
+                    .data(PortalUrls.OFFICIAL_LOGO)
                     .crossfade(false)
                     .build(),
                 imageLoader = SanatanamNetworkClient.imageLoader(context),
+                error = painterResource(id = R.drawable.shri_sanatanam_logo),
                 contentDescription = stringResource(R.string.cd_sanatanam_logo),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

@@ -201,7 +201,6 @@ fun ImperialDharmaShell(
     profile: DashboardProfile,
     language: AppLanguage,
     activeTab: ImperialNavTab,
-    effectiveBranding: EffectiveBrandingState = MembershipPersonalizationPolicy.resolveEffectiveBranding(profile, null, true),
     onHomeClick: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -276,7 +275,6 @@ fun ImperialDharmaShell(
                     ImperialDharmaHeader(
                         profile = profile,
                         language = language,
-                        effectiveBranding = effectiveBranding,
                         onNotificationClick = { openPortalLink(PortalUrls.NOTIFICATIONS) },
                         onProfileClick = {
                             isMenuOpen = false
@@ -309,7 +307,6 @@ fun ImperialDharmaShell(
                     ImperialDharmaHeader(
                         profile = profile,
                         language = language,
-                        effectiveBranding = effectiveBranding,
                         onNotificationClick = { openPortalLink(PortalUrls.NOTIFICATIONS) },
                         onProfileClick = {
                             isMenuOpen = false
@@ -369,7 +366,6 @@ fun ImperialDharmaShell(
 fun ImperialDharmaHeader(
     profile: DashboardProfile,
     language: AppLanguage,
-    effectiveBranding: EffectiveBrandingState = MembershipPersonalizationPolicy.resolveEffectiveBranding(profile, null, true),
     onNotificationClick: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -417,7 +413,7 @@ fun ImperialDharmaHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left Side: Golden Medallion Logo (or Isht Devta Personalized Edition) + Title + Subtitle
+            // Left Side: Official Shri Sanatanam Medallion Logo + Title + Subtitle
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
@@ -433,19 +429,14 @@ fun ImperialDharmaHeader(
                         .background(ImperialMaroonEdge),
                     contentAlignment = Alignment.Center
                 ) {
-                    val logoModel = if (effectiveBranding.isPersonalizedActive) {
-                        effectiveBranding.logoUrl
-                    } else {
-                        PortalUrls.HEADER_LOGO
-                    }
                     AsyncImage(
                         model = ImageRequest.Builder(context)
-                            .data(logoModel)
-                            .memoryCacheKey(logoModel)
-                            .diskCacheKey(logoModel)
+                            .data(PortalUrls.OFFICIAL_LOGO)
+                            .memoryCacheKey(PortalUrls.OFFICIAL_LOGO)
+                            .diskCacheKey(PortalUrls.OFFICIAL_LOGO)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build(),
                         imageLoader = SanatanamNetworkClient.imageLoader(context),
                         error = painterResource(id = R.drawable.shri_sanatanam_logo),
@@ -461,11 +452,7 @@ fun ImperialDharmaHeader(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (effectiveBranding.isPersonalizedActive && effectiveBranding.selectedOption != null) {
-                            "SANATANAM + ${effectiveBranding.selectedOption.hindiName}"
-                        } else {
-                            "SHRI SANATANAM"
-                        },
+                        text = "SHRI SANATANAM",
                         style = TextStyle(
                             fontFamily = CinzelDecorativeFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -477,9 +464,7 @@ fun ImperialDharmaHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (effectiveBranding.isPersonalizedActive && effectiveBranding.selectedOption != null) {
-                            effectiveBranding.selectedOption.taglineHi
-                        } else if (isHi) {
+                        text = if (isHi) {
                             "सनातन का शाश्वत मार्ग"
                         } else {
                             "THE ETERNAL SANATAN WAY"
@@ -1137,29 +1122,59 @@ private fun ImperialMorePopupOverlay(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Header row inside More Menu popup
+                        val popupContext = LocalContext.current
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text(
-                                    text = if (isHi) "श्री सनातनम् सेवाएं" else "SHRI SANATANAM SERVICES",
-                                    style = TextStyle(
-                                        fontFamily = CinzelDecorativeFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.5.sp,
-                                        brush = GoldMetallicBrush
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(GoldMetallicBrush)
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
+                                        .background(ImperialMaroonEdge)
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(popupContext)
+                                            .data(PortalUrls.OFFICIAL_LOGO)
+                                            .crossfade(false)
+                                            .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(popupContext),
+                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                        contentDescription = "Shri Sanatanam",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
                                     )
-                                )
-                                Text(
-                                    text = if (isHi) "अतिरिक्त आध्यात्मिक एवं सेवा पोर्टल" else "Spiritual & Community Portals",
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontSize = 11.sp,
-                                        color = ImperialGoldBright.copy(alpha = 0.78f)
+                                }
+                                Column {
+                                    Text(
+                                        text = if (isHi) "श्री सनातनम् सेवाएं" else "SHRI SANATANAM SERVICES",
+                                        style = TextStyle(
+                                            fontFamily = CinzelDecorativeFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            brush = GoldMetallicBrush
+                                        )
                                     )
-                                )
+                                    Text(
+                                        text = if (isHi) "अतिरिक्त आध्यात्मिक एवं सेवा पोर्टल" else "Spiritual & Community Portals",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontSize = 11.sp,
+                                            color = ImperialGoldBright.copy(alpha = 0.78f)
+                                        )
+                                    )
+                                }
                             }
                             Box(
                                 modifier = Modifier

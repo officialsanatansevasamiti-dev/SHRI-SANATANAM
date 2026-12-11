@@ -437,6 +437,7 @@ fun VipSplashEmblem(
             RemoteCircleImage(
                 url = imageUrl,
                 contentDescription = contentDescription,
+                fallbackRes = com.example.R.drawable.shri_sanatanam_logo,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
@@ -512,6 +513,7 @@ fun VipCircleImageFrame(
             RemoteCircleImage(
                 url = imageUrl,
                 contentDescription = contentDescription,
+                fallbackRes = if (imageUrl.contains("shri-sanatanam-logo")) com.example.R.drawable.shri_sanatanam_logo else null,
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)

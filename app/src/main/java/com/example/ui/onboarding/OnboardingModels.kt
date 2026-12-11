@@ -6,7 +6,7 @@ enum class AppLanguage {
 }
 
 object OnboardingAssets {
-    const val CIRCULAR_LOGO_URL = "https://shrisanatanam.com/shrisanatanam-logo.png"
+    const val CIRCULAR_LOGO_URL = "https://shrisanatanam.com/shri-sanatanam-logo.png"
     const val SQUARE_LOGO_URL = "https://shrisanatanam.com/shri-sanatanam-logo.png"
     const val MAIYA_IMAGE_URL = "https://shrisanatanam.com/maiya.png"
     const val GURU_IMAGE_URL = "https://shrisanatanam.com/guru.png"

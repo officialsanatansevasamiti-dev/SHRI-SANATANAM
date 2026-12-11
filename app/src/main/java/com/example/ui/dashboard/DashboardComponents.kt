@@ -740,14 +740,35 @@ fun ShriSanatanamDrawerSheet(
                     .padding(horizontal = 18.dp, vertical = 20.dp)
             ) {
                 Column {
-                    Text(
-                        text = "श्री सनातनम्",
-                        style = TextStyle(
-                            fontFamily = TiroDevanagariFontFamily,
-                            fontSize = 20.sp,
-                            color = Color.White
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.5.dp, Color(0xFFFFF3C4), CircleShape)
+                        ) {
+                            RemoteCircleImage(
+                                url = PortalUrls.OFFICIAL_LOGO,
+                                contentDescription = stringResource(R.string.cd_sanatanam_logo),
+                                fallbackRes = R.drawable.shri_sanatanam_logo,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
+                        }
+                        Text(
+                            text = "श्री सनातनम्",
+                            style = TextStyle(
+                                fontFamily = TiroDevanagariFontFamily,
+                                fontSize = 20.sp,
+                                color = Color.White
+                            )
                         )
-                    )
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(

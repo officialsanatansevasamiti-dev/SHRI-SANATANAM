@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -41,19 +44,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.BookPinLaunchTarget
 import com.example.data.DashboardProfile
-import com.example.data.EffectiveBrandingState
 import com.example.data.GranthalayPinStore
-import com.example.data.MembershipPersonalizationPolicy
-import com.example.data.PersonalizedLogoRepository
-import com.example.data.PersonalizedLogoStore
 import com.example.data.PortalUrls
 import com.example.data.RegistrationReceiptData
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.components.ImperialDharmaShell
 import com.example.ui.components.ImperialNavTab
+import com.example.ui.components.RemoteCircleImage
 import com.example.ui.components.SanatanamComingSoonDialog
 import com.example.ui.dashboard.DashBgCream
 import com.example.ui.dashboard.DashDarkBhagwa
+import com.example.ui.dashboard.DashGold
 import com.example.ui.dashboard.DashInkMuted
 import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.granthalay.GranthalayPortalScreen
@@ -69,10 +70,7 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
-import com.example.widget.GranthalayShortcutHelper
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
     private val deepLinkTargetFlow = MutableStateFlow<BookPinLaunchTarget?>(null)
@@ -140,7 +138,6 @@ fun ShriSanatanamAppFlow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
@@ -152,24 +149,8 @@ fun ShriSanatanamAppFlow(
     var headerProfile by remember {
         mutableStateOf(SanatanamNetworkClient.loadCachedProfile(context) ?: DashboardProfile())
     }
-    var effectiveBranding by remember {
-        mutableStateOf(
-            PersonalizedLogoStore.resolveCurrentBranding(
-                context = context,
-                profile = SanatanamNetworkClient.loadCachedProfile(context),
-                isLoggedIn = SanatanamNetworkClient.isLoggedIn(context)
-            )
-        )
-    }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        val synced = PersonalizedLogoRepository(context).syncFromServerAndResolve()
-        effectiveBranding = synced
-        com.example.util.DynamicAppIconManager.applyIcon(context, synced.selectedOption?.code.orEmpty())
-        GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, synced)
-    }
 
     LaunchedEffect(deepLinkBookTarget, appHomeDeepLink, stage) {
         if (deepLinkBookTarget != null && stage != AppStage.SPLASH) {
@@ -209,7 +190,6 @@ fun ShriSanatanamAppFlow(
             profile = syncedProfile,
             language = activeLanguage,
             activeTab = ImperialNavTab.HOME,
-            effectiveBranding = effectiveBranding,
             onHomeClick = {
                 stage = AppStage.HOME
             },
@@ -261,31 +241,10 @@ fun ShriSanatanamAppFlow(
                                     "hi" -> activeLanguage = AppLanguage.HI
                                     "en" -> activeLanguage = AppLanguage.EN
                                 }
-                                val resolved = PersonalizedLogoStore.resolveCurrentBranding(
-                                    context = context,
-                                    profile = synced,
-                                    isLoggedIn = true
-                                )
-                                effectiveBranding = resolved
-                                scope.launch {
-                                    GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, resolved)
-                                }
-                            },
-                            onBrandingUpdated = { updatedBranding ->
-                                effectiveBranding = updatedBranding
-                                scope.launch {
-                                    GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, updatedBranding)
-                                }
                             },
                             onLoggedOut = {
                                 seedProfile = null
                                 headerProfile = DashboardProfile()
-                                val defaultBrand = MembershipPersonalizationPolicy.resolveEffectiveBranding(
-                                    profile = DashboardProfile(),
-                                    savedDeityCodeOrUrl = null,
-                                    isLoggedIn = false
-                                )
-                                effectiveBranding = defaultBrand
                                 stage = AppStage.LOGIN
                             }
                         )
@@ -389,11 +348,6 @@ fun ShriSanatanamAppFlow(
                             seedProfile = profile
                             if (profile != null) {
                                 headerProfile = profile
-                            }
-                            scope.launch {
-                                val resolved = PersonalizedLogoRepository(context).syncFromServerAndResolve(profile)
-                                effectiveBranding = resolved
-                                GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, resolved)
                             }
                             if (returnToGranthalayAfterLogin) {
                                 returnToGranthalayAfterLogin = false
@@ -543,6 +497,24 @@ private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(CircleShape)
+                    .background(DashGold)
+                    .padding(2.5.dp)
+                    .clip(CircleShape)
+            ) {
+                RemoteCircleImage(
+                    url = PortalUrls.OFFICIAL_LOGO,
+                    contentDescription = "Shri Sanatanam",
+                    fallbackRes = R.drawable.shri_sanatanam_logo,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "॥ श्री सनातनम् ॥",
                 style = TextStyle(
