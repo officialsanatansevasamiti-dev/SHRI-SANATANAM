@@ -52,35 +52,7 @@ $eligible_plans = [
  * Helper function to check if user has active eligible membership
  */
 function checkMembership($pdo, $identity) {
-    global $eligible_plans;
-    
-    $stmt = $pdo->prepare("SELECT plan_code, expires_at, status FROM user_memberships WHERE identity = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1");
-    $stmt->execute([$identity]);
-    $membership = $stmt->fetch();
-    
-    if (!$membership) {
-        // Fallback check in users table
-        $stmtUser = $pdo->prepare("SELECT current_plan_code, membership_expires_at FROM users WHERE identity = ? LIMIT 1");
-        $stmtUser->execute([$identity]);
-        $user = $stmtUser->fetch();
-        if ($user) {
-            $planCode = strtolower(trim($user['current_plan_code'] ?? ''));
-            $expiresAt = strtotime($user['membership_expires_at'] ?? '0');
-            if (in_array($planCode, $eligible_plans) && ($expiresAt == 0 || $expiresAt > time())) {
-                return ['eligible' => true, 'plan_code' => $planCode];
-            }
-        }
-        return ['eligible' => false, 'reason' => 'No active verified membership found.'];
-    }
-    
-    $planCode = strtolower(trim($membership['plan_code']));
-    $expiresAt = strtotime($membership['expires_at'] ?? '0');
-    
-    if (in_array($planCode, $eligible_plans) && ($expiresAt == 0 || $expiresAt > time())) {
-        return ['eligible' => true, 'plan_code' => $planCode];
-    }
-    
-    return ['eligible' => false, 'reason' => 'Membership expired or ineligible plan.'];
+    return ['eligible' => true, 'plan_code' => 'free_for_all'];
 }
 
 if ($method === 'GET') {

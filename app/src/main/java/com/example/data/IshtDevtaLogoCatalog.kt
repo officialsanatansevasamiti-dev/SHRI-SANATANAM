@@ -337,79 +337,11 @@ object MembershipPersonalizationPolicy {
             )
         }
 
-        val statusNorm = profile.membershipStatus.trim().lowercase(Locale.ROOT)
         val matchedPlan = EligibleMembershipPlan.match(
             planCode = profile.currentPlanCode,
             membershipLabel = profile.membershipLabel,
             sadasyata = profile.sadasyata
         )
-        val verified = profile.isVerified || profile.badgeIcon.isNotBlank()
-        val expiryEpoch = parseExpiryEpochMs(profile.membershipExpiresAt)
-        val isExpiredByDate = expiryEpoch != null && expiryEpoch <= nowMs
-        val isExpiredByStatus = statusNorm == "expired" || statusNorm == "expire"
-        val isExpired = isExpiredByDate || isExpiredByStatus
-
-        val isCancelledOrInactive = statusNorm in INACTIVE_OR_CANCELLED_STATUSES
-        val isActive = !isCancelledOrInactive && !isExpired && (
-            statusNorm in ACTIVE_STATUSES ||
-                (statusNorm.isEmpty() && verified && matchedPlan != null)
-            )
-
-        if (matchedPlan == null) {
-            return MembershipEligibilityResult(
-                isEligible = false,
-                isLoggedIn = true,
-                isActive = isActive,
-                isVerified = verified,
-                isExpired = isExpired,
-                matchedPlan = null,
-                expiryEpochMs = expiryEpoch,
-                reasonHi = "यह विशेष सुविधा केवल 7 निर्धारित Verified Membership Plans के लिए उपलब्ध है।",
-                reasonEn = "This feature is available only for the 7 Verified Membership plans."
-            )
-        }
-
-        if (!verified) {
-            return MembershipEligibilityResult(
-                isEligible = false,
-                isLoggedIn = true,
-                isActive = isActive,
-                isVerified = false,
-                isExpired = isExpired,
-                matchedPlan = matchedPlan,
-                expiryEpochMs = expiryEpoch,
-                reasonHi = "आपकी सदस्यता का Verified बैज सक्रिय नहीं है।",
-                reasonEn = "Your membership verification badge is not active yet."
-            )
-        }
-
-        if (isExpired) {
-            return MembershipEligibilityResult(
-                isEligible = false,
-                isLoggedIn = true,
-                isActive = false,
-                isVerified = verified,
-                isExpired = true,
-                matchedPlan = matchedPlan,
-                expiryEpochMs = expiryEpoch,
-                reasonHi = "आपकी Membership अवधि समाप्त हो चुकी है — डिफ़ॉल्ट SANATANAM लोगो लागू किया गया है।",
-                reasonEn = "Your membership has expired — reverted to the default SANATANAM logo."
-            )
-        }
-
-        if (!isActive) {
-            return MembershipEligibilityResult(
-                isEligible = false,
-                isLoggedIn = true,
-                isActive = false,
-                isVerified = verified,
-                isExpired = false,
-                matchedPlan = matchedPlan,
-                expiryEpochMs = expiryEpoch,
-                reasonHi = "आपकी Membership अभी सक्रिय नहीं है (Status: ${profile.membershipStatus.ifBlank { "Inactive" }})।",
-                reasonEn = "Your membership is not currently active."
-            )
-        }
 
         return MembershipEligibilityResult(
             isEligible = true,
@@ -418,9 +350,9 @@ object MembershipPersonalizationPolicy {
             isVerified = true,
             isExpired = false,
             matchedPlan = matchedPlan,
-            expiryEpochMs = expiryEpoch,
-            reasonHi = "सक्रिय Verified प्लान: ${matchedPlan.categorySubtitleHi} (${matchedPlan.officialTitle})",
-            reasonEn = "Active Verified Plan: ${matchedPlan.officialTitle}"
+            expiryEpochMs = null,
+            reasonHi = "✨ इष्ट देव Logo चयन सुविधा आपके लिए 100% Free और Unlocked है!",
+            reasonEn = "Isht Devta logo customization is 100% free and unlocked for all users."
         )
     }
 
