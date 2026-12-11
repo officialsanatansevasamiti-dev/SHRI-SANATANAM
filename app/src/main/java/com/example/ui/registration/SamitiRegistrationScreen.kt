@@ -929,14 +929,14 @@ private fun SamitiStep6AddressAadhaar(
     RegTextField(
         value = state.aadhaarNumber,
         onValueChange = onAadhaarChange,
-        label = if (isHi) "आधार नंबर (12 अंक) *" else "Aadhaar Number (12 digits) *",
+        label = if (isHi) "आधार नंबर (12 अंक) (वैकल्पिक)" else "Aadhaar Number (12 digits) (Optional)",
         placeholder = "123456789012",
         keyboardType = KeyboardType.Number,
         testTag = "samiti_aadhaar_input"
     )
 
     WebpPhotoUploadCard(
-        title = if (isHi) "आधार कार्ड - आगे का भाग *" else "Aadhaar Front *",
+        title = if (isHi) "आधार कार्ड - आगे का भाग (वैकल्पिक)" else "Aadhaar Front (Optional)",
         subtitle = if (isHi) "अनुपात 85.6:54 • स्वचालित WebP (≤20 KB)" else "Ratio 85.6:54 • Auto WebP (≤20 KB)",
         asset = state.aadhaarFront,
         previewAspect = 85.6f / 54f,
@@ -949,7 +949,7 @@ private fun SamitiStep6AddressAadhaar(
     )
 
     WebpPhotoUploadCard(
-        title = if (isHi) "आधार कार्ड - पीछे का भाग *" else "Aadhaar Back *",
+        title = if (isHi) "आधार कार्ड - पीछे का भाग (वैकल्पिक)" else "Aadhaar Back (Optional)",
         subtitle = if (isHi) "अनुपात 85.6:54 • स्वचालित WebP (≤20 KB)" else "Ratio 85.6:54 • Auto WebP (≤20 KB)",
         asset = state.aadhaarBack,
         previewAspect = 85.6f / 54f,

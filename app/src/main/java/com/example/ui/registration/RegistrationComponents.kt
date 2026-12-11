@@ -1,6 +1,8 @@
 package com.example.ui.registration
 
 import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -701,6 +703,20 @@ fun WebpPhotoUploadCard(
         }
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val (uri, _) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
+            pendingCameraUri = uri
+            runCatching { cameraLauncher.launch(uri) }.onFailure {
+                Toast.makeText(context, if (isHindi) "कैमरा खोलने में असमर्थ" else "Unable to open camera", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, if (isHindi) "कैमरा अनुमति आवश्यक है। कृपया गैलरी का उपयोग करें।" else "Camera permission denied. Please use Gallery.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Color.White,
@@ -817,9 +833,16 @@ fun WebpPhotoUploadCard(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val (uri, _) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
-                        pendingCameraUri = uri
-                        cameraLauncher.launch(uri)
+                        val permCheck = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA)
+                        if (permCheck == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            val (uri, _) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
+                            pendingCameraUri = uri
+                            runCatching { cameraLauncher.launch(uri) }.onFailure {
+                                Toast.makeText(context, if (isHindi) "कैमरा खोलने में असमर्थ" else "Unable to open camera", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                        }
                     },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, RegOrange),

@@ -713,11 +713,9 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         if (st.address.trim().length < 4) {
             return if (isHi) "कृपया पूरा पता दर्ज करें।" else "Please enter your full address."
         }
-        if (st.aadhaarNumber.length != 12) {
-            return if (isHi) "कृपया 12 अंकों का आधार नंबर दर्ज करें।" else "Please enter a valid 12-digit Aadhaar number."
-        }
-        if (st.aadhaarFront == null || st.aadhaarBack == null) {
-            return if (isHi) "कृपया आधार कार्ड के आगे व पीछे दोनों फ़ोटो अपलोड करें।" else "Please upload both Aadhaar front and back photos."
+        val aadhaarTrim = st.aadhaarNumber.trim()
+        if (aadhaarTrim.isNotEmpty() && aadhaarTrim.length != 12) {
+            return if (isHi) "कृपया 12 अंकों का वैध आधार नंबर दर्ज करें।" else "Please enter a valid 12-digit Aadhaar number."
         }
         return null
     }
