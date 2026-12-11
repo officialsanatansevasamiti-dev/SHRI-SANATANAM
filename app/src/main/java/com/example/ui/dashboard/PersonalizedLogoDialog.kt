@@ -346,6 +346,10 @@ fun PersonalizedLogoDialog(
                                     actionMessage = res.message
                                     if (res.ok) {
                                         onBrandingUpdated(res.effectiveBranding)
+                                        com.example.util.DynamicAppIconManager.applyIcon(
+                                            context,
+                                            res.effectiveBranding.selectedOption?.code.orEmpty()
+                                        )
                                         Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
                                         // Also prompt / sync Home Screen personalized shortcut
                                         GranthalayShortcutHelper.pinOrUpdateSanatanamPersonalizedShortcut(
@@ -386,6 +390,7 @@ fun PersonalizedLogoDialog(
                                         val res = repo.saveSelectedIshtDevta(null, profile)
                                         actionMessage = "डिफ़ॉल्ट SANATANAM लोगो पर रीसेट किया गया।"
                                         onBrandingUpdated(res.effectiveBranding)
+                                        com.example.util.DynamicAppIconManager.applyIcon(context, "")
                                         GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, res.effectiveBranding)
                                         isWorking = false
                                     }

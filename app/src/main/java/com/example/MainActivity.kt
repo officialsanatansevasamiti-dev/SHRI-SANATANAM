@@ -167,6 +167,7 @@ fun ShriSanatanamAppFlow(
     LaunchedEffect(Unit) {
         val synced = PersonalizedLogoRepository(context).syncFromServerAndResolve()
         effectiveBranding = synced
+        com.example.util.DynamicAppIconManager.applyIcon(context, synced.selectedOption?.code.orEmpty())
         GranthalayShortcutHelper.syncOrRevertSanatanamAppShortcut(context, synced)
     }
 
