@@ -1,5 +1,13 @@
 package com.example.ui.granthalay
 
+import com.example.data.*
+import com.example.widget.GranthalayShortcutHelper
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.fillMaxSize
+import kotlinx.coroutines.launch
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -51,12 +59,37 @@ fun GranthalayPortalScreen(
     viewModel: GranthalayViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
+    var showFirstTimeGranthalayPrompt by remember {
+        mutableStateOf(
+            !com.example.data.PersonalizedLogoStore.hasRespondedToGranthalayPrompt(context) &&
+                !com.example.data.GranthalayPinStore.isGranthalayAppShortcutPinned(context)
+        )
+    }
 
     LaunchedEffect(walletReturnRefreshTick) {
         if (walletReturnRefreshTick > 0) {
             viewModel.refreshCurrent()
         }
+    }
+
+    if (showFirstTimeGranthalayPrompt) {
+        GranthalayFirstTimeShortcutPromptDialog(
+            onDismiss = {
+                com.example.data.PersonalizedLogoStore.markGranthalayPromptResponded(context, false)
+                showFirstTimeGranthalayPrompt = false
+            },
+            onAcceptAddShortcut = {
+                com.example.data.PersonalizedLogoStore.markGranthalayPromptResponded(context, true)
+                showFirstTimeGranthalayPrompt = false
+                scope.launch {
+                    val res = GranthalayShortcutHelper.pinOrUpdateGranthalayAppShortcut(context)
+                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
     }
 
     if (comingSoonFeature != null) {
@@ -457,6 +490,20 @@ fun GranthalayPortalScreen(
             }
         }
     }
+}
+
+@Composable
+private fun GranthalayFirstTimeShortcutPromptDialog(
+    onDismiss: () -> Unit,
+    onAcceptAddShortcut: () -> Unit
+) {
+    android.app.AlertDialog.Builder(LocalContext.current)
+        .setTitle("📚 SANATANAM Granthalay")
+        .setMessage("क्या आप ग्रंथालय को अपने मोबाइल की Home Screen पर अलग ऐप की तरह जोड़ना चाहते हैं?")
+        .setPositiveButton("हाँ, ग्रंथालय जोड़ें") { _, _ -> onAcceptAddShortcut() }
+        .setNegativeButton("अभी नहीं") { _, _ -> onDismiss() }
+        .setOnCancelListener { onDismiss() }
+        .show()
 }
 
 @Composable

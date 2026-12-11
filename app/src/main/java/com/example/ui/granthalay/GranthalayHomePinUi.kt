@@ -217,9 +217,14 @@ fun BookHomePinOptionsDialog(
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(8.dp))
                                 )
-                                Image(
-                                    painter = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                    contentDescription = "SANATANAM Logo",
+                                val effectiveLogo = com.example.data.PersonalizedLogoStore.resolveCurrentBranding(context).logoUrl
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(effectiveLogo)
+                                        .crossfade(true)
+                                        .build(),
+                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    contentDescription = "SANATANAM Badge",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
@@ -448,81 +453,37 @@ fun BookHomePinOptionsDialog(
                         )
                     }
 
-                    // Website / Browser PWA Compatibility Card
-                    Surface(
+                    // Action 3: Dedicated SANATANAM Granthalay App Shortcut
+                    Button(
+                        enabled = !isWorking,
+                        onClick = {
+                            isWorking = true
+                            scope.launch {
+                                val res = GranthalayShortcutHelper.pinOrUpdateGranthalayAppShortcut(context)
+                                statusMessage = res.message
+                                isWorking = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
                         shape = RoundedCornerShape(14.dp),
-                        color = GlCardWhite,
-                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("pin_granthalay_app_shortcut_btn")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Language,
-                                    contentDescription = null,
-                                    tint = GlMaroonDeep,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "वेबसाइट / PWA होम स्क्रीन विकल्प",
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
-                                        color = GlMaroonDeep
-                                    )
-                                )
-                            }
-                            Text(
-                                text = "मोबाइल ब्राउज़र (Chrome) में 'Add to Home screen' से वेब लिंक जोड़ा जा सकता है। वास्तविक आकार बदलने वाले होम स्क्रीन विजेट इस Android ऐप द्वारा जुड़ते हैं।",
-                                style = TextStyle(
-                                    fontFamily = PoppinsFontFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    color = GlInkMuted
-                                )
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("Book Link", baseEntry.canonicalWebUrl))
-                                        Toast.makeText(context, "पुस्तक लिंक कॉपी हुआ", Toast.LENGTH_SHORT).show()
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, GlGold),
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("लिंक कॉपी", color = GlMaroonDeep, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(baseEntry.canonicalWebUrl))
-                                            )
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, GlMaroonDeep),
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                                ) {
-                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = GlMaroonDeep, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("ब्राउज़र में खोलें", color = GlMaroonDeep, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                            contentDescription = null,
+                            tint = GlGoldLight
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "📚 'SANATANAM Granthalay' ऐप शॉर्टकट जोड़ें",
+                            color = GlGoldLight,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                     }
 
                     HorizontalDivider(color = GlGold.copy(alpha = 0.4f))

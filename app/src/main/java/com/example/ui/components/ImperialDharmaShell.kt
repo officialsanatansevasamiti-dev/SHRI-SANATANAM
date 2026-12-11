@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import com.example.data.*
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -199,6 +201,7 @@ fun ImperialDharmaShell(
     profile: DashboardProfile,
     language: AppLanguage,
     activeTab: ImperialNavTab,
+    effectiveBranding: EffectiveBrandingState = MembershipPersonalizationPolicy.resolveEffectiveBranding(profile, null, true),
     onHomeClick: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -273,6 +276,7 @@ fun ImperialDharmaShell(
                     ImperialDharmaHeader(
                         profile = profile,
                         language = language,
+                        effectiveBranding = effectiveBranding,
                         onNotificationClick = { openPortalLink(PortalUrls.NOTIFICATIONS) },
                         onProfileClick = {
                             isMenuOpen = false
@@ -305,6 +309,7 @@ fun ImperialDharmaShell(
                     ImperialDharmaHeader(
                         profile = profile,
                         language = language,
+                        effectiveBranding = effectiveBranding,
                         onNotificationClick = { openPortalLink(PortalUrls.NOTIFICATIONS) },
                         onProfileClick = {
                             isMenuOpen = false
@@ -364,6 +369,7 @@ fun ImperialDharmaShell(
 fun ImperialDharmaHeader(
     profile: DashboardProfile,
     language: AppLanguage,
+    effectiveBranding: EffectiveBrandingState = MembershipPersonalizationPolicy.resolveEffectiveBranding(profile, null, true),
     onNotificationClick: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -411,7 +417,7 @@ fun ImperialDharmaHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left Side: Golden Medallion Logo + Cinzel Title + Bilingual Subtitle
+            // Left Side: Golden Medallion Logo (or Isht Devta Personalized Edition) + Title + Subtitle
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
@@ -427,9 +433,16 @@ fun ImperialDharmaHeader(
                         .background(ImperialMaroonEdge),
                     contentAlignment = Alignment.Center
                 ) {
+                    val logoModel = if (effectiveBranding.isPersonalizedActive) {
+                        effectiveBranding.logoUrl
+                    } else {
+                        PortalUrls.HEADER_LOGO
+                    }
                     AsyncImage(
                         model = ImageRequest.Builder(context)
-                            .data(PortalUrls.HEADER_LOGO)
+                            .data(logoModel)
+                            .memoryCacheKey(logoModel)
+                            .diskCacheKey(logoModel)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .crossfade(true)
@@ -448,25 +461,34 @@ fun ImperialDharmaHeader(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SHRI SANATANAM",
+                        text = if (effectiveBranding.isPersonalizedActive && effectiveBranding.selectedOption != null) {
+                            "SANATANAM + ${effectiveBranding.selectedOption.hindiName}"
+                        } else {
+                            "SHRI SANATANAM"
+                        },
                         style = TextStyle(
                             fontFamily = CinzelDecorativeFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp,
-                            letterSpacing = 0.8.sp,
+                            fontSize = 13.5.sp,
+                            letterSpacing = 0.6.sp,
                             brush = GoldMetallicBrush
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isHi) "सनातन का शाश्वत मार्ग" else "THE ETERNAL SANATAN WAY",
+                        text = if (effectiveBranding.isPersonalizedActive && effectiveBranding.selectedOption != null) {
+                            effectiveBranding.selectedOption.taglineHi
+                        } else if (isHi) {
+                            "सनातन का शाश्वत मार्ग"
+                        } else {
+                            "THE ETERNAL SANATAN WAY"
+                        },
                         style = TextStyle(
                             fontFamily = if (isHi) TiroDevanagariFontFamily else PoppinsFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = if (isHi) 11.5.sp else 9.5.sp,
-                            lineHeight = if (isHi) 16.sp else 14.sp,
-                            letterSpacing = if (isHi) 0.3.sp else 0.9.sp,
+                            fontSize = if (isHi) 11.sp else 9.5.sp,
+                            lineHeight = if (isHi) 15.sp else 14.sp,
                             color = ImperialGoldBright.copy(alpha = 0.9f)
                         ),
                         maxLines = 1,
