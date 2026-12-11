@@ -419,7 +419,7 @@ object MembershipPersonalizationPolicy {
             isExpired = false,
             matchedPlan = matchedPlan,
             expiryEpochMs = expiryEpoch,
-            reasonHi = "सक्रिय Verified प्लान: ${matchedPlan.officialTitle}",
+            reasonHi = "सक्रिय Verified प्लान: ${matchedPlan.categorySubtitleHi} (${matchedPlan.officialTitle})",
             reasonEn = "Active Verified Plan: ${matchedPlan.officialTitle}"
         )
     }
