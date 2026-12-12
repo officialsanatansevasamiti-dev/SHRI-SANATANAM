@@ -87,6 +87,7 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookDetail
 import com.example.data.GranthalayCategoryBlock
@@ -983,6 +984,15 @@ fun GranthalayBookDetailScreen(
                                     }
                                 }
                             }
+                        }
+
+                        item(key = "book_detail_banner_ad") {
+                            AdMobBanner(
+                                backgroundColor = GlCreamBg,
+                                dividerColor = GlGold.copy(alpha = 0.35f),
+                                testTag = "granthalay_detail_ad_banner",
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            )
                         }
 
                         // Endless Category Carousels + Continuous Recommendations (never ends abruptly)

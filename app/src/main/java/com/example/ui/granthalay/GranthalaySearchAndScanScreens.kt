@@ -109,6 +109,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayCategoryItem
 import com.example.data.GranthalayPreviewTarget
@@ -205,14 +206,19 @@ fun GranthalaySearchScreen(
         }
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GlCreamBg)
-            .testTag("granthalay_search_screen"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .testTag("granthalay_search_screen")
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Sticky-style Search Input Row with Clear, Voice Mic & QR Scanner buttons matching search.php
         item(key = "search_bar_row") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,6 +539,14 @@ fun GranthalaySearchScreen(
                     }
                 }
             }
+        }
+    }
+        if (!(isLoading && pageData == null) && !(errorMessage != null && pageData == null)) {
+            AdMobBanner(
+                backgroundColor = GlCreamBg,
+                dividerColor = GlGold.copy(alpha = 0.35f),
+                testTag = "granthalay_search_ad_banner"
+            )
         }
     }
 }

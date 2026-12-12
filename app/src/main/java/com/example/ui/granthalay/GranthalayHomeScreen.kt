@@ -67,6 +67,7 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayAuthorBlock
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayCategoryBlock
@@ -170,12 +171,15 @@ fun GranthalayHomeScreen(
                 }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                 // Optional refresh progress strip
                 if (isLoading) {
                     item(key = "loading_strip") {
@@ -418,6 +422,12 @@ fun GranthalayHomeScreen(
                         }
                     }
                 }
+            }
+                AdMobBanner(
+                    backgroundColor = GlCreamBg,
+                    dividerColor = GlGold.copy(alpha = 0.35f),
+                    testTag = "granthalay_home_ad_banner"
+                )
             }
         }
     }

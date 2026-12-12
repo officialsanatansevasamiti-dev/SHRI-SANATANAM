@@ -77,6 +77,7 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.DashboardProfile
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.PortalUrls
@@ -176,18 +177,23 @@ fun DashboardScreen(
         },
         modifier = modifier.testTag("dashboard_screen_root")
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(DashBgCream)
                 .navigationBarsPadding()
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // 1) Cover Section with Top Controls (Menu, Search, Edit Profile)
                 Box(
                     modifier = Modifier
@@ -741,6 +747,11 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(28.dp))
                 }
             }
+            }
+            AdMobBanner(
+                backgroundColor = DashBgCream,
+                testTag = "dashboard_ad_banner"
+            )
         }
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.AdMobBanner
+import com.example.ads.AdMobInterstitialManager
+import com.example.ads.AdMobManager
+import com.example.ads.findHostActivity
 import com.example.data.BookPinLaunchTarget
 import com.example.data.DashboardProfile
 import com.example.data.GranthalayPinStore
@@ -83,6 +88,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
+        AdMobManager.initializeOnce(applicationContext)
+        AdMobInterstitialManager.preload(applicationContext)
         setContent {
             ShriSanatanamTheme {
                 val deepLinkTarget by deepLinkTargetFlow.collectAsStateWithLifecycle()
@@ -95,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        AdMobInterstitialManager.onActivityDestroyed(this)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -138,6 +150,7 @@ fun ShriSanatanamAppFlow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val hostActivity = remember(context) { context.findHostActivity() }
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
@@ -177,13 +190,15 @@ fun ShriSanatanamAppFlow(
     if (isAuthenticatedStage) {
         val syncedProfile = seedProfile ?: headerProfile
         BackHandler(enabled = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET) {
-            if (stage == AppStage.INR_WALLET && inrWalletReturnStage == AppStage.GRANTHALAY) {
-                granthalayWalletReturnTick++
-            }
-            stage = when (stage) {
-                AppStage.INR_WALLET -> inrWalletReturnStage
-                AppStage.DASHBOARD -> AppStage.HOME
-                else -> AppStage.HOME
+            if (stage == AppStage.INR_WALLET) {
+                if (inrWalletReturnStage == AppStage.GRANTHALAY) {
+                    granthalayWalletReturnTick++
+                }
+                stage = inrWalletReturnStage
+            } else {
+                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    stage = AppStage.HOME
+                }
             }
         }
         ImperialDharmaShell(
@@ -191,17 +206,33 @@ fun ShriSanatanamAppFlow(
             language = activeLanguage,
             activeTab = ImperialNavTab.HOME,
             onHomeClick = {
-                stage = AppStage.HOME
+                if (stage == AppStage.DASHBOARD) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                        stage = AppStage.HOME
+                    }
+                } else {
+                    stage = AppStage.HOME
+                }
             },
             onProfileClick = {
-                if (stage != AppStage.DASHBOARD) {
+                if (stage == AppStage.HOME) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                        stage = AppStage.DASHBOARD
+                    }
+                } else if (stage != AppStage.DASHBOARD) {
                     stage = AppStage.DASHBOARD
                 } else {
                     showEditProfileComingSoon = true
                 }
             },
             onOpenGranthalay = {
-                stage = AppStage.GRANTHALAY
+                if (stage != AppStage.INR_WALLET) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                        stage = AppStage.GRANTHALAY
+                    }
+                } else {
+                    stage = AppStage.GRANTHALAY
+                }
             },
             modifier = modifier.fillMaxSize()
         ) {
@@ -227,12 +258,16 @@ fun ShriSanatanamAppFlow(
                                 stage = AppStage.INR_WALLET
                             },
                             onOpenGranthalay = {
-                                pendingGranthalayUrl = null
-                                stage = AppStage.GRANTHALAY
+                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                    pendingGranthalayUrl = null
+                                    stage = AppStage.GRANTHALAY
+                                }
                             },
                             onOpenGranthalayUrl = { url ->
-                                pendingGranthalayUrl = url
-                                stage = AppStage.GRANTHALAY
+                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                    pendingGranthalayUrl = url
+                                    stage = AppStage.GRANTHALAY
+                                }
                             },
                             onProfileSynced = { synced ->
                                 headerProfile = synced
@@ -458,10 +493,12 @@ fun ShriSanatanamAppFlow(
                             stage = AppStage.LOGIN
                         },
                         onOpenSanatanamPortal = {
-                            if (SanatanamNetworkClient.isLoggedIn(context)) {
-                                stage = AppStage.HOME
-                            } else {
-                                stage = AppStage.WELCOME
+                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                    AppStage.HOME
+                                } else {
+                                    AppStage.WELCOME
+                                }
                             }
                         },
                         onOpenInrWallet = {
@@ -485,63 +522,73 @@ fun ShriSanatanamAppFlow(
 @Composable
 private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
     val isHi = language == AppLanguage.HI
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(DashBgCream)
-            .padding(28.dp)
-            .testTag("empty_home_canvas"),
-        contentAlignment = Alignment.Center
+            .testTag("empty_home_canvas")
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(28.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(CircleShape)
-                    .background(DashGold)
-                    .padding(2.5.dp)
-                    .clip(CircleShape)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                RemoteCircleImage(
-                    url = PortalUrls.OFFICIAL_LOGO,
-                    contentDescription = "Shri Sanatanam",
-                    fallbackRes = R.drawable.shri_sanatanam_logo,
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .size(76.dp)
                         .clip(CircleShape)
+                        .background(DashGold)
+                        .padding(2.5.dp)
+                        .clip(CircleShape)
+                ) {
+                    RemoteCircleImage(
+                        url = PortalUrls.OFFICIAL_LOGO,
+                        contentDescription = "Shri Sanatanam",
+                        fallbackRes = R.drawable.shri_sanatanam_logo,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "॥ श्री सनातनम् ॥",
+                    style = TextStyle(
+                        fontFamily = TiroDevanagariFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                        lineHeight = 30.sp,
+                        color = DashDarkBhagwa
+                    ),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (isHi) {
+                        "मुख्य होम पृष्ठ जल्द ही आ रहा है"
+                    } else {
+                        "Main Home Page — Coming Soon"
+                    },
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = DashInkMuted
+                    ),
+                    textAlign = TextAlign.Center
                 )
             }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "॥ श्री सनातनम् ॥",
-                style = TextStyle(
-                    fontFamily = TiroDevanagariFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    lineHeight = 30.sp,
-                    color = DashDarkBhagwa
-                ),
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = if (isHi) {
-                    "मुख्य होम पृष्ठ जल्द ही आ रहा है"
-                } else {
-                    "Main Home Page — Coming Soon"
-                },
-                style = TextStyle(
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = DashInkMuted
-                ),
-                textAlign = TextAlign.Center
-            )
         }
+        AdMobBanner(
+            backgroundColor = DashBgCream,
+            testTag = "home_ad_banner"
+        )
     }
 }

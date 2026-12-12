@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ads.AdMobBanner
+import com.example.ads.AdMobInterstitialManager
+import com.example.ads.findHostActivity
 import com.example.data.GranthalayCollectionKind
 import com.example.data.PortalUrls
 import com.example.ui.components.SanatanamComingSoonDialog
@@ -60,6 +64,7 @@ fun GranthalayPortalScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val hostActivity = remember(context) { context.findHostActivity() }
     val scope = rememberCoroutineScope()
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
     var showFirstTimeGranthalayPrompt by remember {
@@ -101,9 +106,19 @@ fun GranthalayPortalScreen(
     }
 
     BackHandler {
-        val popped = viewModel.navigateBack()
-        if (!popped) {
-            onOpenSanatanamPortal()
+        if (uiState.currentDestination is GranthalayDestination.Reader) {
+            if (uiState.backStack.size > 1) {
+                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    viewModel.navigateBack()
+                }
+            } else {
+                onOpenSanatanamPortal()
+            }
+        } else {
+            val popped = viewModel.navigateBack()
+            if (!popped) {
+                onOpenSanatanamPortal()
+            }
         }
     }
 
@@ -178,7 +193,13 @@ fun GranthalayPortalScreen(
                 errorMessage = uiState.readerError,
                 recommendedBooks = recommendedForReader,
                 onBackClick = {
-                    if (!viewModel.navigateBack()) onOpenSanatanamPortal()
+                    if (uiState.backStack.size > 1) {
+                        AdMobInterstitialManager.showIfEligible(hostActivity) {
+                            viewModel.navigateBack()
+                        }
+                    } else {
+                        onOpenSanatanamPortal()
+                    }
                 },
                 onOpenDetailClick = { detailUrl, title, cover ->
                     viewModel.openBookDetail(detailUrl, title, cover)
@@ -218,7 +239,18 @@ fun GranthalayPortalScreen(
                 viewModel.openSearch(uiState.searchQuery)
             }
         },
-        onTabSelected = { tab -> viewModel.switchFooterTab(tab) },
+        onTabSelected = { tab ->
+            if (tab != uiState.activeNavTab &&
+                tab != GranthalayNavTab.SEARCH &&
+                tab != GranthalayNavTab.SANATANAM
+            ) {
+                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    viewModel.switchFooterTab(tab)
+                }
+            } else {
+                viewModel.switchFooterTab(tab)
+            }
+        },
         onBackInsideGranthalay = {
             if (!viewModel.navigateBack()) onOpenSanatanamPortal()
         },
@@ -515,39 +547,52 @@ private fun GranthalayAboutScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(GlCreamBg)
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp)
-            .testTag("granthalay_about_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .testTag("granthalay_about_screen")
     ) {
-        Text(
-            text = "📖 श्री सनातनम् ग्रंथालय के बारे में",
-            style = TextStyle(
-                fontFamily = TiroDevanagariFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = GlMaroonDeep
-            )
-        )
-        if (isLoading) {
-            CircularProgressIndicator(color = GlMaroonDeep)
-        } else {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = GlCardWhite,
-                border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
-            ) {
-                Text(
-                    text = aboutText,
-                    style = TextStyle(
-                        fontFamily = PoppinsFontFamily,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        color = GlInkDark
-                    ),
-                    modifier = Modifier.padding(16.dp)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "📖 श्री सनातनम् ग्रंथालय के बारे में",
+                style = TextStyle(
+                    fontFamily = TiroDevanagariFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    color = GlMaroonDeep
                 )
+            )
+            if (isLoading) {
+                CircularProgressIndicator(color = GlMaroonDeep)
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = GlCardWhite,
+                    border = BorderStroke(1.dp, GlGold.copy(alpha = 0.6f))
+                ) {
+                    Text(
+                        text = aboutText,
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp,
+                            color = GlInkDark
+                        ),
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
             }
+        }
+        if (!isLoading) {
+            AdMobBanner(
+                backgroundColor = GlCreamBg,
+                dividerColor = GlGold.copy(alpha = 0.35f),
+                testTag = "granthalay_about_ad_banner"
+            )
         }
     }
 }

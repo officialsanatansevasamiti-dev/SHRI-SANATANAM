@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayReaderBlock
 import com.example.data.GranthalayReaderData
@@ -565,63 +566,74 @@ fun GranthalayReaderScreen(
                             }
                         }
 
-                        // Bottom Control Bar matching `< | A+ | 🔊 | A- | >`
-                        Surface(
-                            color = GlHeaderBrush.let { GlMaroonDark },
-                            border = BorderStroke(1.dp, GlGoldBrush),
-                            shadowElevation = 10.dp
+                        // Bottom Control Bar matching `< | A+ | 🔊 | A- | >` + non-intrusive bottom Banner
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                color = GlHeaderBrush.let { GlMaroonDark },
+                                border = BorderStroke(1.dp, GlGoldBrush),
+                                shadowElevation = 10.dp
                             ) {
-                                ReaderBottomControlBtn(
-                                    label = "‹",
-                                    onClick = {
-                                        val prev = (activeBlockIndex - 1).coerceAtLeast(0)
-                                        jumpToBlock(prev)
-                                        if (isSpeaking) speakBlockAt(prev)
-                                    }
-                                )
-                                ReaderBottomControlBtn(
-                                    label = "A+",
-                                    onClick = { if (fontSizeSp < 28) fontSizeSp += 2 }
-                                )
-                                // Center TTS Play/Stop button
-                                Surface(
-                                    onClick = {
-                                        if (isSpeaking) stopSpeaking() else speakBlockAt(activeBlockIndex)
-                                    },
-                                    shape = CircleShape,
-                                    color = if (isSpeaking) GlGoldBright else GlMaroonWarm,
-                                    border = BorderStroke(1.5.dp, GlGoldLight),
-                                    modifier = Modifier.size(48.dp).testTag("gl_reader_tts_btn")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                                            contentDescription = if (isSpeaking) "बोलना बंद करें" else "बोलकर सुनाएं",
-                                            tint = if (isSpeaking) GlMaroonDark else GlGoldLight
-                                        )
+                                    ReaderBottomControlBtn(
+                                        label = "‹",
+                                        onClick = {
+                                            val prev = (activeBlockIndex - 1).coerceAtLeast(0)
+                                            jumpToBlock(prev)
+                                            if (isSpeaking) speakBlockAt(prev)
+                                        }
+                                    )
+                                    ReaderBottomControlBtn(
+                                        label = "A+",
+                                        onClick = { if (fontSizeSp < 28) fontSizeSp += 2 }
+                                    )
+                                    // Center TTS Play/Stop button
+                                    Surface(
+                                        onClick = {
+                                            if (isSpeaking) stopSpeaking() else speakBlockAt(activeBlockIndex)
+                                        },
+                                        shape = CircleShape,
+                                        color = if (isSpeaking) GlGoldBright else GlMaroonWarm,
+                                        border = BorderStroke(1.5.dp, GlGoldLight),
+                                        modifier = Modifier.size(48.dp).testTag("gl_reader_tts_btn")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = if (isSpeaking) "बोलना बंद करें" else "बोलकर सुनाएं",
+                                                tint = if (isSpeaking) GlMaroonDark else GlGoldLight
+                                            )
+                                        }
                                     }
+                                    ReaderBottomControlBtn(
+                                        label = "A-",
+                                        onClick = { if (fontSizeSp > 12) fontSizeSp -= 2 }
+                                    )
+                                    ReaderBottomControlBtn(
+                                        label = "›",
+                                        onClick = {
+                                            val next = (activeBlockIndex + 1).coerceAtMost((blocks.lastIndex).coerceAtLeast(0))
+                                            jumpToBlock(next)
+                                            if (isSpeaking) speakBlockAt(next)
+                                        }
+                                    )
                                 }
-                                ReaderBottomControlBtn(
-                                    label = "A-",
-                                    onClick = { if (fontSizeSp > 12) fontSizeSp -= 2 }
-                                )
-                                ReaderBottomControlBtn(
-                                    label = "›",
-                                    onClick = {
-                                        val next = (activeBlockIndex + 1).coerceAtMost((blocks.lastIndex).coerceAtLeast(0))
-                                        jumpToBlock(next)
-                                        if (isSpeaking) speakBlockAt(next)
-                                    }
-                                )
                             }
+
+                            AdMobBanner(
+                                backgroundColor = bgColor,
+                                dividerColor = GlGold.copy(alpha = 0.35f),
+                                testTag = "granthalay_reader_ad_banner"
+                            )
                         }
                     }
                 }

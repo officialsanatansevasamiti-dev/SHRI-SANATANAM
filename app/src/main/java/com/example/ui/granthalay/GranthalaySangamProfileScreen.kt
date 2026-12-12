@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -74,6 +75,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayRepository
 import com.example.data.PortalUrls
@@ -284,7 +286,9 @@ fun GranthalaySangamProfileScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -596,6 +600,11 @@ fun GranthalaySangamProfileScreen(
                     }
                 }
             }
+            AdMobBanner(
+                backgroundColor = GlCreamBg,
+                dividerColor = GlGold.copy(alpha = 0.35f),
+                testTag = "sangam_profile_ad_banner"
+            )
         }
     }
 }
@@ -646,6 +655,7 @@ fun SangamProfileModalDialog(
                 .fillMaxSize()
                 .background(GlCreamBg)
                 .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
             GranthalaySangamProfileScreen(
                 profile = profile,

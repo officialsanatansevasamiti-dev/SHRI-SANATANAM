@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookGridResult
 import com.example.data.GranthalayCategoryPageData
@@ -100,84 +101,97 @@ fun GranthalayCollectionScreen(
     onBookDetailClick: (GranthalayBook) -> Unit,
     onBookReadClick: (GranthalayBook) -> Unit
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GlCreamBg)
             .testTag("granthalay_collection_screen")
     ) {
-        when {
-            isLoading && result == null -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = GlMaroonDeep)
-                }
-            }
-            errorMessage != null && result == null -> {
-                GlCommonErrorRetryBox(message = errorMessage, onRetry = onRefresh)
-            }
-            result?.purchasedData != null -> {
-                MyBooksScreenContent(
-                    data = result.purchasedData,
-                    onRefresh = onRefresh,
-                    onOpenHistory = onOpenHistory,
-                    onReadBook = onBookReadClick,
-                    onDetailBook = onBookDetailClick
-                )
-            }
-            result?.categoryData != null -> {
-                CategoryViewScreenContent(
-                    data = result.categoryData,
-                    isLoading = isLoading,
-                    onSwitchCategory = onSwitchCategory,
-                    onApplyFilter = onApplyCategoryFilter,
-                    onBookClick = onBookDetailClick
-                )
-            }
-            result?.isAllBooksMode == true || kind == GranthalayCollectionKind.ALL_BOOKS -> {
-                AllBooksScreenContent(
-                    books = result?.books.orEmpty(),
-                    onRefresh = onRefresh,
-                    onBookClick = { book ->
-                        if (book.isUnlocked && book.targetUrl.contains("/read", ignoreCase = true)) {
-                            onBookReadClick(book)
-                        } else {
-                            onBookDetailClick(book)
-                        }
-                    }
-                )
-            }
-            result == null || result.books.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                            contentDescription = null,
-                            tint = GlGoldDeep,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${result?.title ?: fallbackTitle} में अभी कोई पुस्तक उपलब्ध नहीं है।",
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = GlInkMuted),
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(50)) {
-                            Text("रीफ़्रेश करें", color = GlMaroonDeep)
-                        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when {
+                isLoading && result == null -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = GlMaroonDeep)
                     }
                 }
+                errorMessage != null && result == null -> {
+                    GlCommonErrorRetryBox(message = errorMessage, onRetry = onRefresh)
+                }
+                result?.purchasedData != null -> {
+                    MyBooksScreenContent(
+                        data = result.purchasedData,
+                        onRefresh = onRefresh,
+                        onOpenHistory = onOpenHistory,
+                        onReadBook = onBookReadClick,
+                        onDetailBook = onBookDetailClick
+                    )
+                }
+                result?.categoryData != null -> {
+                    CategoryViewScreenContent(
+                        data = result.categoryData,
+                        isLoading = isLoading,
+                        onSwitchCategory = onSwitchCategory,
+                        onApplyFilter = onApplyCategoryFilter,
+                        onBookClick = onBookDetailClick
+                    )
+                }
+                result?.isAllBooksMode == true || kind == GranthalayCollectionKind.ALL_BOOKS -> {
+                    AllBooksScreenContent(
+                        books = result?.books.orEmpty(),
+                        onRefresh = onRefresh,
+                        onBookClick = { book ->
+                            if (book.isUnlocked && book.targetUrl.contains("/read", ignoreCase = true)) {
+                                onBookReadClick(book)
+                            } else {
+                                onBookDetailClick(book)
+                            }
+                        }
+                    )
+                }
+                result == null || result.books.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = null,
+                                tint = GlGoldDeep,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "${result?.title ?: fallbackTitle} में अभी कोई पुस्तक उपलब्ध नहीं है।",
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = GlInkMuted),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(onClick = onRefresh, shape = RoundedCornerShape(50)) {
+                                Text("रीफ़्रेश करें", color = GlMaroonDeep)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    ResponsiveFallbackBookGrid(
+                        title = result.title.ifBlank { fallbackTitle },
+                        books = result.books,
+                        hasMore = result.nextPageUrl.isNotBlank(),
+                        isLoadingMore = isLoadingMore,
+                        onLoadMore = onLoadMore,
+                        onBookClick = onBookDetailClick
+                    )
+                }
             }
-            else -> {
-                ResponsiveFallbackBookGrid(
-                    title = result.title.ifBlank { fallbackTitle },
-                    books = result.books,
-                    hasMore = result.nextPageUrl.isNotBlank(),
-                    isLoadingMore = isLoadingMore,
-                    onLoadMore = onLoadMore,
-                    onBookClick = onBookDetailClick
-                )
-            }
+        }
+        if (!(isLoading && result == null) && !(errorMessage != null && result == null)) {
+            AdMobBanner(
+                backgroundColor = GlCreamBg,
+                dividerColor = GlGold.copy(alpha = 0.35f),
+                testTag = "granthalay_collection_ad_banner"
+            )
         }
     }
 }
@@ -1027,14 +1041,16 @@ fun GranthalayHistoryScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(GlCreamBg)
             .testTag("granthalay_history_screen")
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1232,6 +1248,13 @@ fun GranthalayHistoryScreen(
                     }
                 }
             }
+        }
+        if (!(isLoading && entries.isEmpty()) && !(errorMessage != null && entries.isEmpty())) {
+            AdMobBanner(
+                backgroundColor = GlCreamBg,
+                dividerColor = GlGold.copy(alpha = 0.35f),
+                testTag = "granthalay_history_ad_banner"
+            )
         }
     }
 
