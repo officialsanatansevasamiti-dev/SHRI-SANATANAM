@@ -3,6 +3,7 @@ package com.example.ui.sangam
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -509,6 +511,7 @@ fun SangamStoryViewerModal(
 @Composable
 fun SangamMediaLightboxModal(
     target: SangamLightboxTarget,
+    isShared: Boolean = false,
     onClose: () -> Unit,
     onLike: (Long) -> Unit,
     onNamaskar: (Long) -> Unit,
@@ -616,25 +619,29 @@ fun SangamMediaLightboxModal(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 LightboxActionBtn(
-                    emoji = if (post.viewerNamaskar) "🙏" else "🙏🏻",
+                    outlineIconRes = R.drawable.ic_sangam_namaskar_outline,
+                    filledIconRes = R.drawable.ic_sangam_namaskar_filled,
                     label = "नमस्कार",
                     active = post.viewerNamaskar,
                     onClick = { onNamaskar(post.id) }
                 )
                 LightboxActionBtn(
-                    emoji = if (post.viewerLiked) "👍" else "👍🏻",
+                    outlineIconRes = R.drawable.ic_sangam_like_outline,
+                    filledIconRes = R.drawable.ic_sangam_like_filled,
                     label = "लाइक",
                     active = post.viewerLiked,
                     onClick = { onLike(post.id) }
                 )
                 LightboxActionBtn(
-                    emoji = "📤",
+                    outlineIconRes = R.drawable.ic_sangam_share_outline,
+                    filledIconRes = R.drawable.ic_sangam_share_filled,
                     label = "शेयर",
-                    active = false,
+                    active = isShared,
                     onClick = { onShare(post) }
                 )
                 LightboxActionBtn(
-                    emoji = "🔖",
+                    outlineIconRes = R.drawable.ic_sangam_save_outline,
+                    filledIconRes = R.drawable.ic_sangam_save_filled,
                     label = if (post.viewerSaved) "सेव्ड" else "सेव",
                     active = post.viewerSaved,
                     onClick = { onSave(post.id) }
@@ -646,30 +653,38 @@ fun SangamMediaLightboxModal(
 
 @Composable
 private fun LightboxActionBtn(
-    emoji: String,
+    @DrawableRes outlineIconRes: Int,
+    @DrawableRes filledIconRes: Int,
     label: String,
     active: Boolean,
     onClick: () -> Unit
 ) {
+    val contentTint = if (active) SangamBhagwaOrange else SangamGoldChampagne
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (active) SangamGold.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.1f),
-        border = if (active) BorderStroke(1.dp, SangamGold) else null
+        color = if (active) SangamBhagwaOrange.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+        border = if (active) BorderStroke(1.dp, SangamBhagwaOrange.copy(alpha = 0.75f)) else null,
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(text = emoji, fontSize = 15.sp)
+            Icon(
+                painter = painterResource(id = if (active) filledIconRes else outlineIconRes),
+                contentDescription = label,
+                tint = contentTint,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
                 text = label,
                 style = TextStyle(
                     fontFamily = PoppinsFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    color = SangamGoldChampagne
+                    color = contentTint
                 )
             )
         }

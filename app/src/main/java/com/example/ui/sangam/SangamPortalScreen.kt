@@ -38,7 +38,13 @@ fun SangamPortalScreen(
     SangamShell(
         uiState = uiState,
         isLoggedIn = isLoggedIn,
-        onSelectDestination = { dest -> sangamViewModel.navigateTo(dest) },
+        onSelectDestination = { dest ->
+            if (dest == SangamDestination.FEED && uiState.currentDestination == SangamDestination.FEED) {
+                sangamViewModel.loadInitialFeed(isRefresh = true)
+            } else {
+                sangamViewModel.navigateTo(dest)
+            }
+        },
         onOpenSanatanamHome = onOpenSanatanamHome,
         onOpenDashboard = onOpenDashboard,
         onOpenLogin = onOpenLogin,
@@ -113,6 +119,7 @@ fun SangamPortalScreen(
                         kind = kind,
                         collectionState = colState,
                         followBusyUsernames = uiState.followBusyUsernames,
+                        sharedPostIds = uiState.sharedPostIds,
                         onBackToFeed = { sangamViewModel.navigateTo(SangamDestination.FEED) },
                         onRetry = { sangamViewModel.loadCollection(kind, forceRefresh = true) },
                         onLoadMore = { sangamViewModel.loadMoreCollection(kind) },
@@ -149,6 +156,7 @@ fun SangamPortalScreen(
     if (lightbox != null) {
         SangamMediaLightboxModal(
             target = lightbox,
+            isShared = uiState.sharedPostIds.contains(lightbox.post.id),
             onClose = { sangamViewModel.closeLightbox() },
             onLike = { postId -> sangamViewModel.toggleLike(postId) },
             onNamaskar = { postId -> sangamViewModel.toggleNamaskar(postId) },

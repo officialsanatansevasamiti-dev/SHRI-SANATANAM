@@ -1,5 +1,6 @@
 package com.example.ui.sangam
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,6 +67,7 @@ import com.example.util.QrAndCardHelper
 fun SangamPostCard(
     post: SangamPost,
     isFollowBusy: Boolean,
+    isShared: Boolean = false,
     onProfileRestrictedClick: () -> Unit,
     onFollowClick: (username: String, accountId: Long) -> Unit,
     onMessageClick: () -> Unit,
@@ -277,19 +280,57 @@ fun SangamPostCard(
                         modifier = Modifier.background(SangamCreamCard)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("👍 लाइक", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (post.viewerLiked) R.drawable.ic_sangam_like_filled else R.drawable.ic_sangam_like_outline
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (post.viewerLiked) SangamBhagwaOrange else SangamMaroonDarkInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = { Text("लाइक", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
                             onClick = { menuExpanded = false; onLikeClick(post.id) }
                         )
                         DropdownMenuItem(
-                            text = { Text("🙏 नमस्कार", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (post.viewerNamaskar) R.drawable.ic_sangam_namaskar_filled else R.drawable.ic_sangam_namaskar_outline
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (post.viewerNamaskar) SangamBhagwaOrange else SangamMaroonDarkInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = { Text("नमस्कार", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
                             onClick = { menuExpanded = false; onNamaskarClick(post.id) }
                         )
                         DropdownMenuItem(
-                            text = { Text("👤 प्रोफ़ाइल", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonOutline,
+                                    contentDescription = null,
+                                    tint = SangamMaroonDarkInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = { Text("प्रोफ़ाइल", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
                             onClick = { menuExpanded = false; onProfileRestrictedClick() }
                         )
                         DropdownMenuItem(
-                            text = { Text("📤 शेयर", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (isShared) R.drawable.ic_sangam_share_filled else R.drawable.ic_sangam_share_outline
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (isShared) SangamBhagwaOrange else SangamMaroonDarkInk,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            text = { Text("शेयर", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
                             onClick = { menuExpanded = false; onShareClick(post) }
                         )
                     }
@@ -475,7 +516,7 @@ fun SangamPostCard(
             Spacer(modifier = Modifier.height(6.dp))
             HorizontalDivider(color = SangamGold.copy(alpha = 0.35f))
 
-            // 5) 4-column Bottom Actions Bar (लाइक · नमस्कार · शेयर · सेव)
+            // 5) 4-column Bottom Actions Bar (लाइक · नमस्कार · शेयर · सेव) with custom SVG outline/orange-filled icons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -484,7 +525,8 @@ fun SangamPostCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PostFooterReactionBtn(
-                    emoji = if (post.viewerLiked) "👍" else "👍🏻",
+                    outlineIconRes = R.drawable.ic_sangam_like_outline,
+                    filledIconRes = R.drawable.ic_sangam_like_filled,
                     label = "लाइक",
                     count = if (post.hideLike) null else post.likes,
                     active = post.viewerLiked,
@@ -493,7 +535,8 @@ fun SangamPostCard(
                     modifier = Modifier.weight(1f)
                 )
                 PostFooterReactionBtn(
-                    emoji = if (post.viewerNamaskar) "🙏" else "🙏🏻",
+                    outlineIconRes = R.drawable.ic_sangam_namaskar_outline,
+                    filledIconRes = R.drawable.ic_sangam_namaskar_filled,
                     label = "नमस्कार",
                     count = if (post.hideNamaskar) null else post.namaskars,
                     active = post.viewerNamaskar,
@@ -502,16 +545,18 @@ fun SangamPostCard(
                     modifier = Modifier.weight(1.1f)
                 )
                 PostFooterReactionBtn(
-                    emoji = "📤",
+                    outlineIconRes = R.drawable.ic_sangam_share_outline,
+                    filledIconRes = R.drawable.ic_sangam_share_filled,
                     label = "शेयर",
                     count = post.shares,
-                    active = false,
+                    active = isShared,
                     onClick = { onShareClick(post) },
                     testTag = "post_share_btn_${post.id}",
                     modifier = Modifier.weight(0.95f)
                 )
                 PostFooterReactionBtn(
-                    emoji = "🔖",
+                    outlineIconRes = R.drawable.ic_sangam_save_outline,
+                    filledIconRes = R.drawable.ic_sangam_save_filled,
                     label = if (post.viewerSaved) "सेव्ड" else "सेव",
                     count = null,
                     active = post.viewerSaved,
@@ -596,7 +641,8 @@ private fun PostMediaTile(
 
 @Composable
 private fun PostFooterReactionBtn(
-    emoji: String,
+    @DrawableRes outlineIconRes: Int,
+    @DrawableRes filledIconRes: Int,
     label: String,
     count: Int?,
     active: Boolean,
@@ -604,13 +650,17 @@ private fun PostFooterReactionBtn(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val activeContentColor = SangamBhagwaOrange
+    val inactiveContentColor = SangamMaroonDarkInk
+    val contentTint = if (active) activeContentColor else inactiveContentColor
+
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (active) SangamGoldChampagne.copy(alpha = 0.85f) else Color.Transparent,
-        border = if (active) BorderStroke(1.dp, SangamGold) else null,
+        color = if (active) SangamBhagwaOrange.copy(alpha = 0.13f) else Color.Transparent,
+        border = if (active) BorderStroke(1.dp, SangamBhagwaOrange.copy(alpha = 0.55f)) else null,
         modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .testTag(testTag)
     ) {
         Row(
@@ -618,15 +668,20 @@ private fun PostFooterReactionBtn(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(text = emoji, fontSize = 14.sp)
-            Spacer(modifier = Modifier.width(3.dp))
+            Icon(
+                painter = painterResource(id = if (active) filledIconRes else outlineIconRes),
+                contentDescription = label,
+                tint = contentTint,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
                 style = TextStyle(
                     fontFamily = PoppinsFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
-                    color = if (active) SangamMaroonPrimary else SangamMaroonDarkInk
+                    color = contentTint
                 ),
                 maxLines = 1
             )
@@ -636,9 +691,9 @@ private fun PostFooterReactionBtn(
                     text = count.toString(),
                     style = TextStyle(
                         fontFamily = PoppinsFontFamily,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
-                        color = SangamMaroonPrimary.copy(alpha = 0.8f)
+                        color = if (active) activeContentColor else SangamMaroonPrimary.copy(alpha = 0.8f)
                     ),
                     maxLines = 1
                 )

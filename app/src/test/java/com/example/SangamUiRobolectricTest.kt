@@ -129,6 +129,10 @@ class SangamUiRobolectricTest {
         var followedUsername = ""
         var likedPostId = 0L
 
+        var namaskarPostId = 0L
+        var sharedPostId = 0L
+        var savedPostId = 0L
+
         val samplePost = SangamPost(
             id = 42L,
             title = "प्रातः आरती दर्शन",
@@ -136,6 +140,7 @@ class SangamUiRobolectricTest {
             media = listOf(SangamMediaItem(type = "image", url = "https://shrisanatanam.com/shri-sanatanam-logo.png")),
             likes = 5,
             namaskars = 3,
+            shares = 2,
             owner = SangamPostOwner(
                 id = 7L,
                 username = "sanatan_dharma",
@@ -171,9 +176,9 @@ class SangamUiRobolectricTest {
                     onProfileRestrictedClick = { profileRestrictedTriggered = true },
                     onMessageClick = {},
                     onLikeClick = { id -> likedPostId = id },
-                    onNamaskarClick = {},
-                    onShareClick = {},
-                    onSaveClick = {},
+                    onNamaskarClick = { id -> namaskarPostId = id },
+                    onShareClick = { p -> sharedPostId = p.id },
+                    onSaveClick = { id -> savedPostId = id },
                     onMediaClick = { _, _, _, _ -> },
                     onOpenDrishyamPlaceholder = {}
                 )
@@ -194,8 +199,113 @@ class SangamUiRobolectricTest {
         composeRule.onNodeWithTag("post_follow_btn_42").performScrollTo().performClick()
         assertEquals("sanatan_dharma", followedUsername)
 
-        // Tap Like
+        // Tap all 4 SVG reaction buttons
         composeRule.onNodeWithTag("post_like_btn_42").performScrollTo().performClick()
         assertEquals(42L, likedPostId)
+        composeRule.onNodeWithTag("post_namaskar_btn_42").performScrollTo().performClick()
+        assertEquals(42L, namaskarPostId)
+        composeRule.onNodeWithTag("post_share_btn_42").performScrollTo().performClick()
+        assertEquals(42L, sharedPostId)
+        composeRule.onNodeWithTag("post_save_btn_42").performScrollTo().performClick()
+        assertEquals(42L, savedPostId)
+    }
+
+    @Test
+    fun sangamPostCardDisplaysAllFourPreActiveOrangeButtonsCleanly() {
+        val activePost = SangamPost(
+            id = 99L,
+            title = "सक्रिय स्थिति परीक्षण",
+            caption = "लाइक, नमस्कार, शेयर और सेव सक्रिय",
+            likes = 12,
+            namaskars = 8,
+            shares = 4,
+            viewerLiked = true,
+            viewerNamaskar = true,
+            viewerSaved = true,
+            owner = SangamPostOwner(id = 11L, username = "vedas", name = "वेद संस्थान")
+        )
+        val state = SangamUiState(
+            feedLoadedOnce = true,
+            feedPosts = listOf(activePost),
+            sharedPostIds = setOf(99L),
+            collections = SangamCollectionKind.entries.associateWith { SangamCollectionState() }
+        )
+
+        composeRule.setContent {
+            ShriSanatanamTheme {
+                SangamFeedScreen(
+                    uiState = state,
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onStoryClick = {},
+                    onFollowClick = { _, _ -> },
+                    onProfileRestrictedClick = {},
+                    onMessageClick = {},
+                    onLikeClick = {},
+                    onNamaskarClick = {},
+                    onShareClick = {},
+                    onSaveClick = {},
+                    onMediaClick = { _, _, _, _ -> },
+                    onOpenDrishyamPlaceholder = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("post_like_btn_99").assertIsDisplayed()
+        composeRule.onNodeWithTag("post_namaskar_btn_99").assertIsDisplayed()
+        composeRule.onNodeWithTag("post_share_btn_99").assertIsDisplayed()
+        composeRule.onNodeWithTag("post_save_btn_99").assertIsDisplayed()
+        composeRule.onNodeWithText("सेव्ड").assertIsDisplayed()
+    }
+
+    @Test
+    fun sangamFeedDisplaysRefreshButtonAndTriggersOnRefreshInPopulatedAndEmptyStates() {
+        var refreshCount = 0
+        val samplePost = SangamPost(
+            id = 55L,
+            title = "सुप्रभात वंदन",
+            caption = "जय श्री राम",
+            owner = SangamPostOwner(id = 3L, username = "mandir", name = "श्री मंदिर")
+        )
+        val populatedState = SangamUiState(
+            feedLoadedOnce = true,
+            feedPosts = listOf(samplePost),
+            collections = SangamCollectionKind.entries.associateWith { SangamCollectionState() }
+        )
+
+        composeRule.setContent {
+            val emptyMode = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            ShriSanatanamTheme {
+                SangamFeedScreen(
+                    uiState = if (emptyMode.value) populatedState.copy(feedPosts = emptyList()) else populatedState,
+                    onRefresh = {
+                        refreshCount++
+                        emptyMode.value = true
+                    },
+                    onLoadMore = {},
+                    onStoryClick = {},
+                    onFollowClick = { _, _ -> },
+                    onProfileRestrictedClick = {},
+                    onMessageClick = {},
+                    onLikeClick = {},
+                    onNamaskarClick = {},
+                    onShareClick = {},
+                    onSaveClick = {},
+                    onMediaClick = { _, _, _, _ -> },
+                    onOpenDrishyamPlaceholder = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sangam_feed_refresh_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, refreshCount)
+
+        // Now in empty state, verify empty-state refresh button also works
+        composeRule.onNodeWithTag("sangam_feed_empty_refresh_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, refreshCount)
     }
 }

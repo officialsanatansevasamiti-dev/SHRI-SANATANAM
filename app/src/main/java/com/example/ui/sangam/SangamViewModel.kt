@@ -47,10 +47,12 @@ data class SangamUiState(
     val feedHasMore: Boolean = false,
     val feedUserFilter: String = "",
     val feedLoadedOnce: Boolean = false,
+    val feedScrollToTopNonce: Int = 0,
     val collections: Map<SangamCollectionKind, SangamCollectionState> = SangamCollectionKind.entries.associateWith {
         SangamCollectionState()
     },
     val followBusyUsernames: Set<String> = emptySet(),
+    val sharedPostIds: Set<Long> = emptySet(),
     val comingSoonFeatureTitle: String? = null,
     val toastMessage: String? = null,
     val lightboxTarget: SangamLightboxTarget? = null,
@@ -107,16 +109,21 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadInitialFeed(isRefresh: Boolean = false) {
-        if (_uiState.value.isFeedLoading && !isRefresh) return
+        val current = _uiState.value
+        if (current.isFeedRefreshing) return
+        if (current.isFeedLoading && !isRefresh) return
         _uiState.update {
             it.copy(
-                isFeedLoading = !it.feedLoadedOnce,
+                isFeedLoading = !it.feedLoadedOnce && it.feedPosts.isEmpty(),
                 isFeedRefreshing = isRefresh,
-                feedError = null
+                feedError = if (it.feedPosts.isEmpty()) null else it.feedError
             )
         }
         viewModelScope.launch {
-            val result = SangamRepository.fetchInitialFeed(getApplication())
+            val result = SangamRepository.fetchInitialFeed(
+                context = getApplication(),
+                forceRefresh = isRefresh
+            )
             result.onSuccess { page ->
                 _uiState.update {
                     it.copy(
@@ -129,15 +136,23 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                         feedPosts = page.posts,
                         feedNextOffset = page.nextOffset,
                         feedHasMore = page.hasMore,
-                        feedUserFilter = page.userFilter
+                        feedUserFilter = page.userFilter,
+                        feedScrollToTopNonce = if (isRefresh) it.feedScrollToTopNonce + 1 else it.feedScrollToTopNonce,
+                        toastMessage = if (isRefresh) "फ़ीड रिफ़्रेश हो गया ✨" else it.toastMessage
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
+                    val hasExistingPosts = it.feedPosts.isNotEmpty()
                     it.copy(
                         isFeedLoading = false,
                         isFeedRefreshing = false,
-                        feedError = err.message ?: "फ़ीड लोड नहीं हो सका"
+                        feedError = if (hasExistingPosts) null else (err.message ?: "फ़ीड लोड नहीं हो सका"),
+                        toastMessage = if (isRefresh || hasExistingPosts) {
+                            "फ़ीड रिफ़्रेश नहीं हो सका ⚠️"
+                        } else {
+                            it.toastMessage
+                        }
                     )
                 }
             }
@@ -333,7 +348,12 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openShareSheet(post: SangamPost) {
-        _uiState.update { it.copy(sharePost = post) }
+        _uiState.update {
+            it.copy(
+                sharePost = post,
+                sharedPostIds = it.sharedPostIds + post.id
+            )
+        }
         viewModelScope.launch {
             val res = SangamRepository.performPostAction(getApplication(), "share_bump", post.id)
             res.onSuccess { data ->

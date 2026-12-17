@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Top right circle (solid filled) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M17.5,2.2A3.3,3.3 0 1,1 17.5,8.8A3.3,3.3 0 1,1 17.5,2.2Z" />
+    <!-- Left middle circle (solid filled) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M6,8.7A3.3,3.3 0 1,1 6,15.3A3.3,3.3 0 1,1 6,8.7Z" />
+    <!-- Bottom right circle (solid filled) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M17.5,15.2A3.3,3.3 0 1,1 17.5,21.8A3.3,3.3 0 1,1 17.5,15.2Z" />
+    <!-- Connecting lines -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M8.55,10.55L14.95,6.95M8.55,13.45L14.95,17.05"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.1" />
+</vector>

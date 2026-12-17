@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Wrist cuff (solid filled with clean gap) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.8,10.6C2.8,9.66 3.56,8.9 4.5,8.9H5.6C6.15,8.9 6.6,9.35 6.6,9.9V19.9C6.6,20.45 6.15,20.9 5.6,20.9H4.5C3.56,20.9 2.8,20.14 2.8,19.2V10.6Z" />
+    <!-- Thumbs-up hand (solid filled) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8.1,10.35L11.35,3.1C11.82,2.08 13.24,2.02 13.86,2.92C14.3,3.56 14.38,4.38 14.1,5.2L12.95,8.55H18.4C20.08,8.55 21.34,10.08 21.04,11.74L19.75,18.78C19.5,20.02 18.42,20.9 17.16,20.9H9.1C8.55,20.9 8.1,20.45 8.1,19.9V10.35Z" />
+</vector>

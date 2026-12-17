@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -19,15 +20,22 @@ object SangamRepository {
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val resolvedAccountIdsByUsername = mutableMapOf<String, Long>()
 
-    suspend fun fetchInitialFeed(context: Context): Result<SangamFeedPageResult> =
+    suspend fun fetchInitialFeed(
+        context: Context,
+        forceRefresh: Boolean = false
+    ): Result<SangamFeedPageResult> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val client = SanatanamNetworkClient.okHttpClient(context)
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(PortalUrls.SANGAM_FEED)
                     .header("Accept", "text/html,application/xhtml+xml")
                     .get()
-                    .build()
+                if (forceRefresh) {
+                    reqBuilder.cacheControl(CacheControl.FORCE_NETWORK)
+                        .header("Cache-Control", "no-cache")
+                }
+                val req = reqBuilder.build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         throw IOException("HTTP ${resp.code}")

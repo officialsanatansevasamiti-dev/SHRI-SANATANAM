@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Blessing rays above folded hands -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,1.6V3.5M8.2,2.7L9.3,4.3M15.8,2.7L14.7,4.3"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+    <!-- Left palm (outlined) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,5.6C11.2,5.6 10.6,6.1 10.15,7.0L6.4,13.9L3.6,17.8C3.05,18.55 3.25,19.6 4.02,20.12L6.25,21.55C6.95,22.0 7.88,21.82 8.38,21.14L12,16.2V5.6Z"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+    <!-- Right palm (outlined) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,5.6C12.8,5.6 13.4,6.1 13.85,7.0L17.6,13.9L20.4,17.8C20.95,18.55 20.75,19.6 19.98,20.12L17.75,21.55C17.05,22.0 16.12,21.82 15.62,21.14L12,16.2V5.6Z"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+</vector>

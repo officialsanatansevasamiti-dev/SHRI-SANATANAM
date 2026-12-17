@@ -30,9 +30,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -65,6 +69,7 @@ import com.example.data.SangamStoryUser
 import com.example.data.SangamSuggestion
 import com.example.ui.theme.PoppinsFontFamily
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SangamFeedScreen(
     uiState: SangamUiState,
@@ -83,6 +88,7 @@ fun SangamFeedScreen(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val pullRefreshState = rememberPullToRefreshState()
 
     val shouldAutoLoadMore by remember(uiState.feedPosts.size, uiState.feedHasMore, uiState.isFeedLoadingMore) {
         derivedStateOf {
@@ -98,7 +104,25 @@ fun SangamFeedScreen(
         }
     }
 
-    Box(
+    LaunchedEffect(uiState.feedScrollToTopNonce) {
+        if (uiState.feedScrollToTopNonce > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = uiState.isFeedRefreshing,
+        onRefresh = onRefresh,
+        state = pullRefreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullRefreshState,
+                isRefreshing = uiState.isFeedRefreshing,
+                containerColor = SangamCreamCard,
+                color = SangamBhagwaOrange,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        },
         modifier = modifier
             .fillMaxSize()
             .background(SangamCreamBg)
@@ -187,6 +211,15 @@ fun SangamFeedScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    // 0) Top Feed Refresh & Status Strip (always accessible inside Feed)
+                    item(key = "feed_refresh_strip") {
+                        SangamFeedRefreshStrip(
+                            isRefreshing = uiState.isFeedRefreshing,
+                            postCount = uiState.feedPosts.size,
+                            onRefresh = onRefresh
+                        )
+                    }
+
                     // 1) Stories & Suggestions VIP Rail
                     if (uiState.stories.isNotEmpty() || uiState.suggestions.isNotEmpty()) {
                         item(key = "stories_and_suggestions_rail") {
@@ -211,6 +244,7 @@ fun SangamFeedScreen(
                             SangamPostCard(
                                 post = post,
                                 isFollowBusy = uiState.followBusyUsernames.contains(post.owner.username.lowercase()),
+                                isShared = uiState.sharedPostIds.contains(post.id),
                                 onProfileRestrictedClick = onProfileRestrictedClick,
                                 onFollowClick = onFollowClick,
                                 onMessageClick = onMessageClick,
@@ -262,6 +296,24 @@ fun SangamFeedScreen(
                                             color = SangamMaroonDarkInk
                                         )
                                     )
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Button(
+                                        onClick = onRefresh,
+                                        enabled = !uiState.isFeedRefreshing,
+                                        colors = ButtonDefaults.buttonColors(containerColor = SangamMaroonPrimary),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("sangam_feed_empty_refresh_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (uiState.isFeedRefreshing) "रिफ़्रेश हो रहा है..." else "फ़ीड रिफ़्रेश करें",
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -767,6 +819,106 @@ private fun SangamReelsRailSection(
                                 .padding(8.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SangamFeedRefreshStrip(
+    isRefreshing: Boolean,
+    postCount: Int,
+    onRefresh: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SangamCreamCard,
+        border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.5f)),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sangam_feed_refresh_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (isRefreshing) SangamBhagwaOrange else SangamMaroonPrimary)
+                )
+                Text(
+                    text = if (isRefreshing) {
+                        "ताज़ा संगम फ़ीड लोड हो रहा है..."
+                    } else if (postCount > 0) {
+                        "संगम फ़ीड • ताज़ा पोस्ट्स"
+                    } else {
+                        "संगम फ़ीड"
+                    },
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        color = SangamMaroonDarkInk
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Surface(
+                onClick = onRefresh,
+                enabled = !isRefreshing,
+                shape = RoundedCornerShape(50),
+                color = if (isRefreshing) SangamBhagwaOrange.copy(alpha = 0.14f) else SangamGoldChampagne.copy(alpha = 0.72f),
+                border = BorderStroke(
+                    1.dp,
+                    if (isRefreshing) SangamBhagwaOrange.copy(alpha = 0.65f) else SangamGold.copy(alpha = 0.85f)
+                ),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("sangam_feed_refresh_btn")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            color = SangamBhagwaOrange,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "फ़ीड रिफ़्रेश करें",
+                            tint = SangamMaroonPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isRefreshing) "रिफ़्रेश..." else "रिफ़्रेश",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = if (isRefreshing) SangamBhagwaOrange else SangamMaroonDarkInk
+                        ),
+                        maxLines = 1
+                    )
                 }
             }
         }

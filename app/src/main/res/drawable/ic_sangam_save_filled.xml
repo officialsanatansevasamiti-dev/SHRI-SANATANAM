@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Bookmark ribbon (solid filled) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M5.6,4.6C5.6,3.38 6.58,2.4 7.8,2.4H16.2C17.42,2.4 18.4,3.38 18.4,4.6V21.35C18.4,21.78 17.92,22.04 17.56,21.8L12,18.12L6.44,21.8C6.08,22.04 5.6,21.78 5.6,21.35V4.6Z" />
+</vector>

@@ -51,6 +51,7 @@ fun SangamCollectionScreen(
     kind: SangamCollectionKind,
     collectionState: SangamCollectionState,
     followBusyUsernames: Set<String>,
+    sharedPostIds: Set<Long> = emptySet(),
     onBackToFeed: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
@@ -258,6 +259,7 @@ fun SangamCollectionScreen(
                             SangamPostCard(
                                 post = post,
                                 isFollowBusy = followBusyUsernames.contains(post.owner.username.lowercase()),
+                                isShared = sharedPostIds.contains(post.id),
                                 onProfileRestrictedClick = onProfileRestrictedClick,
                                 onFollowClick = onFollowClick,
                                 onMessageClick = onMessageClick,
