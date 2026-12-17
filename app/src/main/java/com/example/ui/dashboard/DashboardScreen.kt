@@ -96,6 +96,7 @@ fun DashboardScreen(
     onOpenInrWallet: () -> Unit = {},
     onOpenGranthalay: () -> Unit = {},
     onOpenGranthalayUrl: (String) -> Unit = { onOpenGranthalay() },
+    onOpenSangam: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -136,11 +137,7 @@ fun DashboardScreen(
                 },
                 onSangamClick = {
                     scope.launch { drawerState.close() }
-                    activeSangamTarget = GranthalayPreviewTarget(
-                        name = "श्री सनातनम् संगम",
-                        roleOrType = "आध्यात्मिक संगम",
-                        profileUrl = PortalUrls.SANGAM
-                    )
+                    onOpenSangam()
                 },
                 onDrishyamClick = {
                     scope.launch { drawerState.close() }

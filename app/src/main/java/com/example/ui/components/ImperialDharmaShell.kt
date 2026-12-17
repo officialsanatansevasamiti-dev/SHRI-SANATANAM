@@ -205,6 +205,7 @@ fun ImperialDharmaShell(
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenGranthalay: () -> Unit = {},
+    onOpenSangam: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val isHi = language == AppLanguage.HI
@@ -222,9 +223,10 @@ fun ImperialDharmaShell(
             url == PortalUrls.GRANTHALAY_INDEX
         ) {
             onOpenGranthalay()
+        } else if (url == PortalUrls.SANGAM) {
+            onOpenSangam()
         } else {
             val featureLabel = when (url) {
-                PortalUrls.SANGAM -> if (isHi) "संगम (Sangam)" else "Sangam"
                 PortalUrls.SAMITI_HOME -> if (isHi) "सनातन सेवा समिति" else "Sanatan Seva Samiti"
                 PortalUrls.SAMVAD -> if (isHi) "संवाद (Samvad)" else "Samvad"
                 PortalUrls.MART -> if (isHi) "मार्ट (Mart)" else "Mart"

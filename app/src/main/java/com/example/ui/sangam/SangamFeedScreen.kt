@@ -1,0 +1,774 @@
+package com.example.ui.sangam
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.ads.AdMobBanner
+import com.example.data.PortalUrls
+import com.example.data.SanatanamNetworkClient
+import com.example.data.SangamMediaItem
+import com.example.data.SangamPost
+import com.example.data.SangamStoryUser
+import com.example.data.SangamSuggestion
+import com.example.ui.theme.PoppinsFontFamily
+
+@Composable
+fun SangamFeedScreen(
+    uiState: SangamUiState,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    onStoryClick: (Int) -> Unit,
+    onFollowClick: (username: String, accountId: Long) -> Unit,
+    onProfileRestrictedClick: () -> Unit,
+    onMessageClick: () -> Unit,
+    onLikeClick: (Long) -> Unit,
+    onNamaskarClick: (Long) -> Unit,
+    onShareClick: (SangamPost) -> Unit,
+    onSaveClick: (Long) -> Unit,
+    onMediaClick: (SangamPost, SangamMediaItem, Int, Int) -> Unit,
+    onOpenDrishyamPlaceholder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+
+    val shouldAutoLoadMore by remember(uiState.feedPosts.size, uiState.feedHasMore, uiState.isFeedLoadingMore) {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3 && uiState.feedHasMore && !uiState.isFeedLoadingMore
+        }
+    }
+
+    LaunchedEffect(shouldAutoLoadMore) {
+        if (shouldAutoLoadMore) {
+            onLoadMore()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(SangamCreamBg)
+            .testTag("sangam_feed_screen")
+    ) {
+        when {
+            uiState.isFeedLoading && uiState.feedPosts.isEmpty() -> {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(color = SangamBhagwaOrange)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "दिव्य संगम फ़ीड लोड हो रहा है...",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            color = SangamMaroonDarkInk
+                        )
+                    )
+                }
+            }
+
+            uiState.feedError != null && uiState.feedPosts.isEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = SangamCreamCard,
+                        border = BorderStroke(1.dp, SangamGold),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(text = "🕉️", fontSize = 40.sp)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "फ़ीड लोड नहीं हो सका",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = SangamMaroonDarkInk
+                                )
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = uiState.feedError,
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = SangamMaroonPrimary.copy(alpha = 0.8f)
+                                ),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = onRefresh,
+                                colors = ButtonDefaults.buttonColors(containerColor = SangamMaroonPrimary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("पुनः प्रयास करें", fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // 1) Stories & Suggestions VIP Rail
+                    if (uiState.stories.isNotEmpty() || uiState.suggestions.isNotEmpty()) {
+                        item(key = "stories_and_suggestions_rail") {
+                            SangamStoriesAndSuggestionsSection(
+                                stories = uiState.stories,
+                                suggestions = uiState.suggestions,
+                                followBusyUsernames = uiState.followBusyUsernames,
+                                onStoryClick = onStoryClick,
+                                onFollowSuggestion = onFollowClick,
+                                onProfileRestrictedClick = onProfileRestrictedClick
+                            )
+                        }
+                    }
+
+                    // 2) Feed Posts (first 2 posts, then optional Reels Rail matching feed.php, then rest)
+                    val posts = uiState.feedPosts
+                    itemsIndexed(
+                        items = posts,
+                        key = { _, p -> "feed_post_${p.id}" }
+                    ) { index, post ->
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            SangamPostCard(
+                                post = post,
+                                isFollowBusy = uiState.followBusyUsernames.contains(post.owner.username.lowercase()),
+                                onProfileRestrictedClick = onProfileRestrictedClick,
+                                onFollowClick = onFollowClick,
+                                onMessageClick = onMessageClick,
+                                onLikeClick = onLikeClick,
+                                onNamaskarClick = onNamaskarClick,
+                                onShareClick = onShareClick,
+                                onSaveClick = onSaveClick,
+                                onMediaClick = onMediaClick
+                            )
+
+                            // Divya Reels / Drishyam Horizontal Rail after 2nd post (matching feed.php)
+                            if (index == 1 && uiState.reelsPosts.isNotEmpty()) {
+                                SangamReelsRailSection(
+                                    reels = uiState.reelsPosts,
+                                    onReelClick = { reel ->
+                                        val firstVid = reel.media.firstOrNull()
+                                        if (firstVid != null) {
+                                            onMediaClick(reel, firstVid, 0, reel.media.size)
+                                        } else {
+                                            onOpenDrishyamPlaceholder()
+                                        }
+                                    },
+                                    onViewAllClick = onOpenDrishyamPlaceholder
+                                )
+                            }
+                        }
+                    }
+
+                    if (posts.isEmpty()) {
+                        item(key = "empty_feed_state") {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = SangamCreamCard,
+                                border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(text = "🕉️", fontSize = 42.sp)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "अभी कोई दिव्य पोस्ट उपलब्ध नहीं है",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = SangamMaroonDarkInk
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 3) Pagination Footer / Sentinel
+                    item(key = "feed_pagination_footer") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            when {
+                                uiState.isFeedLoadingMore -> {
+                                    CircularProgressIndicator(
+                                        color = SangamBhagwaOrange,
+                                        modifier = Modifier.size(30.dp),
+                                        strokeWidth = 3.dp
+                                    )
+                                }
+                                uiState.feedHasMore -> {
+                                    Button(
+                                        onClick = onLoadMore,
+                                        colors = ButtonDefaults.buttonColors(containerColor = SangamMaroonPrimary),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Text(
+                                            text = "और पोस्ट देखें",
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                        )
+                                    }
+                                }
+                                posts.isNotEmpty() -> {
+                                    Text(
+                                        text = "— अभी के लिए इतनी ही दिव्य पोस्ट्स —",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontSize = 12.sp,
+                                            color = SangamMaroonPrimary.copy(alpha = 0.72f)
+                                        ),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            AdMobBanner(
+                                backgroundColor = SangamCreamBg,
+                                testTag = "sangam_feed_ad_banner"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SangamStoriesAndSuggestionsSection(
+    stories: List<SangamStoryUser>,
+    suggestions: List<SangamSuggestion>,
+    followBusyUsernames: Set<String>,
+    onStoryClick: (Int) -> Unit,
+    onFollowSuggestion: (username: String, accountId: Long) -> Unit,
+    onProfileRestrictedClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = SangamCreamCard,
+        border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.52f)),
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sangam_stories_section")
+    ) {
+        Column(modifier = Modifier.padding(vertical = 12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(SangamBhagwaOrange)
+                    )
+                    Text(
+                        text = "दिव्य स्टोरीज़ व दर्शन",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = SangamMaroonPrimary
+                        )
+                    )
+                }
+                Text(
+                    text = "स्क्रॉल →",
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                        color = SangamBhagwaOrange
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                itemsIndexed(
+                    items = stories,
+                    key = { idx, s -> "story_${s.accountId}_$idx" }
+                ) { index, storyUser ->
+                    SangamStoryCard(
+                        storyUser = storyUser,
+                        onClick = { onStoryClick(index) },
+                        testTag = "story_card_$index"
+                    )
+                }
+
+                items(
+                    items = suggestions,
+                    key = { s -> "suggestion_${s.username}" }
+                ) { suggestion ->
+                    SangamSuggestionCard(
+                        suggestion = suggestion,
+                        isBusy = followBusyUsernames.contains(suggestion.username.lowercase()),
+                        onFollowClick = {
+                            onFollowSuggestion(suggestion.username, suggestion.accountId)
+                        },
+                        onAvatarClick = onProfileRestrictedClick
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SangamStoryCard(
+    storyUser: SangamStoryUser,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val context = LocalContext.current
+    val firstSlide = storyUser.slides.firstOrNull()
+    val previewImg = if (firstSlide != null && !firstSlide.isVideo) {
+        firstSlide.resolvedSrc
+    } else {
+        storyUser.photo
+    }
+
+    Box(
+        modifier = Modifier
+            .width(126.dp)
+            .height(200.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(SangamStoryVipBorderBrush)
+            .padding(2.5.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(SangamMaroonPrimary)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(previewImg)
+                .crossfade(true)
+                .build(),
+            imageLoader = SanatanamNetworkClient.imageLoader(context),
+            error = painterResource(id = R.drawable.shri_sanatanam_logo),
+            contentDescription = storyUser.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            SangamMaroonDarkInk.copy(alpha = 0.25f),
+                            Color.Transparent,
+                            SangamMaroonDarkInk.copy(alpha = 0.88f)
+                        )
+                    )
+                )
+        )
+
+        if (firstSlide?.isVideo == true) {
+            Icon(
+                imageVector = Icons.Rounded.PlayCircleFilled,
+                contentDescription = "वीडियो स्टोरी",
+                tint = SangamGoldChampagne.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(34.dp)
+            )
+        }
+
+        // User Avatar Top-Left
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(storyUser.photo)
+                .crossfade(false)
+                .build(),
+            imageLoader = SanatanamNetworkClient.imageLoader(context),
+            error = painterResource(id = R.drawable.shri_sanatanam_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .border(1.8.dp, SangamGold, CircleShape)
+        )
+
+        // Slide count pill Top-Right
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = SangamSindooriRed.copy(alpha = 0.9f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+        ) {
+            Text(
+                text = storyUser.slides.size.toString(),
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    color = Color.White
+                ),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+        ) {
+            Text(
+                text = storyUser.name,
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = Color.White
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!firstSlide?.caption.isNullOrBlank()) {
+                Text(
+                    text = firstSlide?.caption.orEmpty(),
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 10.sp,
+                        color = SangamGoldChampagne
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SangamSuggestionCard(
+    suggestion: SangamSuggestion,
+    isBusy: Boolean,
+    onFollowClick: () -> Unit,
+    onAvatarClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SangamCreamCard,
+        border = BorderStroke(1.6.dp, SangamGold.copy(alpha = 0.78f)),
+        modifier = Modifier
+            .width(140.dp)
+            .height(200.dp)
+            .testTag("suggestion_card_${suggestion.username}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(SangamCreamCard, SangamGoldChampagne.copy(alpha = 0.45f))
+                    )
+                )
+                .padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = SangamGoldChampagne
+            ) {
+                Text(
+                    text = "सुझाव",
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = SangamMaroonPrimary
+                    ),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                )
+            }
+
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(suggestion.photo)
+                    .crossfade(false)
+                    .build(),
+                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                contentDescription = suggestion.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, SangamBhagwaOrange, CircleShape)
+                    .clickable(onClick = onAvatarClick)
+            )
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = suggestion.name,
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        color = SangamMaroonDarkInk
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "@${suggestion.username}",
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 10.sp,
+                        color = SangamMaroonPrimary.copy(alpha = 0.8f)
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Surface(
+                onClick = onFollowClick,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(10.dp),
+                color = if (suggestion.isFollowed) SangamGoldChampagne else SangamMaroonPrimary,
+                border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 36.dp)
+                    .testTag("suggestion_follow_btn_${suggestion.username}")
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                        text = if (isBusy) "..." else if (suggestion.isFollowed) "फ़ॉलोइंग ✓" else "फॉलो करें",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = if (suggestion.isFollowed) SangamMaroonDarkInk else Color.White
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SangamReelsRailSection(
+    reels: List<SangamPost>,
+    onReelClick: (SangamPost) -> Unit,
+    onViewAllClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = SangamCreamCard,
+        border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.55f)),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(vertical = 12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "🎬 दिव्य रील्स / दृश्यम",
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = SangamMaroonPrimary
+                    )
+                )
+                Text(
+                    text = "सभी देखें →",
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = SangamBhagwaOrange
+                    ),
+                    modifier = Modifier.clickable(onClick = onViewAllClick)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items = reels, key = { "reel_${it.id}" }) { reel ->
+                    Box(
+                        modifier = Modifier
+                            .width(118.dp)
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.2.dp, SangamGold, RoundedCornerShape(16.dp))
+                            .background(SangamMaroonDarkInk)
+                            .clickable { onReelClick(reel) }
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(reel.primaryCoverOrThumb)
+                                .crossfade(true)
+                                .build(),
+                            imageLoader = SanatanamNetworkClient.imageLoader(context),
+                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                            contentDescription = reel.title.ifBlank { reel.owner.name },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, SangamMaroonDarkInk.copy(alpha = 0.85f))
+                                    )
+                                )
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleFilled,
+                            contentDescription = "चलाएं",
+                            tint = SangamGoldChampagne,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(36.dp)
+                        )
+                        Text(
+                            text = reel.title.ifBlank { reel.owner.name },
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = Color.White
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

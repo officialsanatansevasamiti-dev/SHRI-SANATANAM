@@ -1,0 +1,497 @@
+package com.example.ui.sangam
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.SangamCollectionKind
+import com.example.data.SangamDestination
+import com.example.data.SangamMediaItem
+import com.example.data.SangamPost
+import com.example.data.SangamRepository
+import com.example.data.SangamStoryUser
+import com.example.data.SangamSuggestion
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SangamCollectionState(
+    val posts: List<SangamPost> = emptyList(),
+    val totalCount: Int = 0,
+    val nextOffset: Int = 0,
+    val hasMore: Boolean = false,
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
+    val error: String? = null
+)
+
+data class SangamLightboxTarget(
+    val post: SangamPost,
+    val media: SangamMediaItem,
+    val slideIndex: Int,
+    val totalSlides: Int
+)
+
+data class SangamUiState(
+    val backStack: List<SangamDestination> = listOf(SangamDestination.FEED),
+    val isFeedLoading: Boolean = false,
+    val isFeedRefreshing: Boolean = false,
+    val isFeedLoadingMore: Boolean = false,
+    val feedError: String? = null,
+    val stories: List<SangamStoryUser> = emptyList(),
+    val suggestions: List<SangamSuggestion> = emptyList(),
+    val feedPosts: List<SangamPost> = emptyList(),
+    val feedNextOffset: Int = 0,
+    val feedHasMore: Boolean = false,
+    val feedUserFilter: String = "",
+    val feedLoadedOnce: Boolean = false,
+    val collections: Map<SangamCollectionKind, SangamCollectionState> = SangamCollectionKind.entries.associateWith {
+        SangamCollectionState()
+    },
+    val followBusyUsernames: Set<String> = emptySet(),
+    val comingSoonFeatureTitle: String? = null,
+    val toastMessage: String? = null,
+    val lightboxTarget: SangamLightboxTarget? = null,
+    val sharePost: SangamPost? = null,
+    val activeStoryUserIndex: Int? = null
+) {
+    val currentDestination: SangamDestination
+        get() = backStack.lastOrNull() ?: SangamDestination.FEED
+
+    val reelsPosts: List<SangamPost>
+        get() = feedPosts.filter { it.isReelOrDrishyam }
+}
+
+class SangamViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val _uiState = MutableStateFlow(SangamUiState())
+    val uiState: StateFlow<SangamUiState> = _uiState.asStateFlow()
+
+    init {
+        loadInitialFeed()
+    }
+
+    fun navigateTo(destination: SangamDestination) {
+        _uiState.update { state ->
+            if (state.currentDestination == destination) {
+                state
+            } else if (destination == SangamDestination.FEED) {
+                state.copy(backStack = listOf(SangamDestination.FEED))
+            } else {
+                val cleanBase = state.backStack.filterNot { it == destination }
+                state.copy(backStack = cleanBase + destination)
+            }
+        }
+        when (destination) {
+            SangamDestination.FEED -> if (!_uiState.value.feedLoadedOnce) loadInitialFeed()
+            SangamDestination.LIKED -> loadCollection(SangamCollectionKind.LIKED, forceRefresh = true)
+            SangamDestination.NAMASKAR -> loadCollection(SangamCollectionKind.NAMASKAR, forceRefresh = true)
+            SangamDestination.SAVED -> loadCollection(SangamCollectionKind.SAVED, forceRefresh = true)
+            else -> Unit
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val state = _uiState.value
+        return if (state.backStack.size > 1) {
+            _uiState.update { it.copy(backStack = it.backStack.dropLast(1)) }
+            true
+        } else if (state.currentDestination != SangamDestination.FEED) {
+            _uiState.update { it.copy(backStack = listOf(SangamDestination.FEED)) }
+            true
+        } else {
+            false
+        }
+    }
+
+    fun loadInitialFeed(isRefresh: Boolean = false) {
+        if (_uiState.value.isFeedLoading && !isRefresh) return
+        _uiState.update {
+            it.copy(
+                isFeedLoading = !it.feedLoadedOnce,
+                isFeedRefreshing = isRefresh,
+                feedError = null
+            )
+        }
+        viewModelScope.launch {
+            val result = SangamRepository.fetchInitialFeed(getApplication())
+            result.onSuccess { page ->
+                _uiState.update {
+                    it.copy(
+                        isFeedLoading = false,
+                        isFeedRefreshing = false,
+                        feedLoadedOnce = true,
+                        feedError = null,
+                        stories = page.stories,
+                        suggestions = page.suggestions,
+                        feedPosts = page.posts,
+                        feedNextOffset = page.nextOffset,
+                        feedHasMore = page.hasMore,
+                        feedUserFilter = page.userFilter
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isFeedLoading = false,
+                        isFeedRefreshing = false,
+                        feedError = err.message ?: "फ़ीड लोड नहीं हो सका"
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreFeed() {
+        val current = _uiState.value
+        if (current.isFeedLoadingMore || !current.feedHasMore) return
+        _uiState.update { it.copy(isFeedLoadingMore = true) }
+        viewModelScope.launch {
+            val result = SangamRepository.fetchMoreFeedPosts(
+                context = getApplication(),
+                offset = current.feedNextOffset,
+                limit = 15,
+                user = current.feedUserFilter
+            )
+            result.onSuccess { res ->
+                if (!res.ok) {
+                    _uiState.update {
+                        it.copy(
+                            isFeedLoadingMore = false,
+                            toastMessage = res.message.ifBlank { "और पोस्ट लोड नहीं हो पाईं ⚠️" }
+                        )
+                    }
+                    return@onSuccess
+                }
+                _uiState.update { state ->
+                    val merged = (state.feedPosts + res.posts).distinctBy { it.id }
+                    state.copy(
+                        isFeedLoadingMore = false,
+                        feedPosts = merged,
+                        feedNextOffset = res.nextOffset,
+                        feedHasMore = res.hasMore
+                    )
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        isFeedLoadingMore = false,
+                        toastMessage = "नेटवर्क त्रुटि ⚠️"
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadCollection(kind: SangamCollectionKind, forceRefresh: Boolean = false) {
+        val existing = _uiState.value.collections[kind] ?: SangamCollectionState()
+        if (existing.isLoading || (existing.hasLoadedOnce && !forceRefresh)) return
+
+        _uiState.update { state ->
+            val updated = state.collections.toMutableMap()
+            updated[kind] = existing.copy(isLoading = true, error = null)
+            state.copy(collections = updated)
+        }
+        viewModelScope.launch {
+            val res = SangamRepository.fetchInitialCollection(getApplication(), kind)
+            res.onSuccess { page ->
+                _uiState.update { state ->
+                    val updated = state.collections.toMutableMap()
+                    updated[kind] = SangamCollectionState(
+                        posts = page.posts,
+                        totalCount = page.totalCount,
+                        nextOffset = page.nextOffset,
+                        hasMore = page.hasMore,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        hasLoadedOnce = true,
+                        error = null
+                    )
+                    state.copy(collections = updated)
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    val updated = state.collections.toMutableMap()
+                    updated[kind] = existing.copy(
+                        isLoading = false,
+                        error = err.message ?: "डेटा लोड नहीं हो सका"
+                    )
+                    state.copy(collections = updated)
+                }
+            }
+        }
+    }
+
+    fun loadMoreCollection(kind: SangamCollectionKind) {
+        val existing = _uiState.value.collections[kind] ?: return
+        if (existing.isLoadingMore || !existing.hasMore) return
+
+        _uiState.update { state ->
+            val updated = state.collections.toMutableMap()
+            updated[kind] = existing.copy(isLoadingMore = true)
+            state.copy(collections = updated)
+        }
+        viewModelScope.launch {
+            val result = SangamRepository.fetchMoreCollectionPosts(
+                context = getApplication(),
+                kind = kind,
+                offset = existing.nextOffset,
+                limit = 12
+            )
+            result.onSuccess { res ->
+                _uiState.update { state ->
+                    val cur = state.collections[kind] ?: SangamCollectionState()
+                    val updated = state.collections.toMutableMap()
+                    if (res.ok) {
+                        val merged = (cur.posts + res.posts).distinctBy { it.id }
+                        updated[kind] = cur.copy(
+                            posts = merged,
+                            totalCount = maxOf(cur.totalCount, merged.size),
+                            nextOffset = res.nextOffset,
+                            hasMore = res.hasMore,
+                            isLoadingMore = false
+                        )
+                    } else {
+                        updated[kind] = cur.copy(isLoadingMore = false)
+                    }
+                    state.copy(collections = updated)
+                }
+            }.onFailure {
+                _uiState.update { state ->
+                    val cur = state.collections[kind] ?: SangamCollectionState()
+                    val updated = state.collections.toMutableMap()
+                    updated[kind] = cur.copy(isLoadingMore = false)
+                    state.copy(collections = updated, toastMessage = "नेटवर्क त्रुटि ⚠️")
+                }
+            }
+        }
+    }
+
+    fun toggleLike(postId: Long) {
+        viewModelScope.launch {
+            val res = SangamRepository.performPostAction(getApplication(), "like", postId)
+            res.onSuccess { data ->
+                if (!data.ok) {
+                    showToast(data.message.ifBlank { "लाइक अपडेट नहीं हुआ ⚠️" })
+                    return@onSuccess
+                }
+                applyPostUpdate(postId) { p ->
+                    p.copy(viewerLiked = data.activeState, likes = data.count)
+                }
+                if (!data.activeState) {
+                    removePostFromCollectionIfInactive(SangamCollectionKind.LIKED, postId)
+                }
+                showToast(if (data.activeState) "लाइक किया 👍" else "लाइक हटाया 👍🏻")
+            }.onFailure {
+                showToast("नेटवर्क त्रुटि ⚠️")
+            }
+        }
+    }
+
+    fun toggleNamaskar(postId: Long) {
+        viewModelScope.launch {
+            val res = SangamRepository.performPostAction(getApplication(), "namaskar", postId)
+            res.onSuccess { data ->
+                if (!data.ok) {
+                    showToast(data.message.ifBlank { "नमस्कार अपडेट नहीं हुआ ⚠️" })
+                    return@onSuccess
+                }
+                applyPostUpdate(postId) { p ->
+                    p.copy(viewerNamaskar = data.activeState, namaskars = data.count)
+                }
+                if (!data.activeState) {
+                    removePostFromCollectionIfInactive(SangamCollectionKind.NAMASKAR, postId)
+                }
+                showToast(if (data.activeState) "नमस्कार अर्पित 🙏" else "नमस्कार हटाया 🙏🏻")
+            }.onFailure {
+                showToast("नेटवर्क त्रुटि ⚠️")
+            }
+        }
+    }
+
+    fun toggleSave(postId: Long) {
+        viewModelScope.launch {
+            val res = SangamRepository.performPostAction(getApplication(), "save", postId)
+            res.onSuccess { data ->
+                if (!data.ok) {
+                    showToast(data.message.ifBlank { "सेव अपडेट नहीं हुआ ⚠️" })
+                    return@onSuccess
+                }
+                applyPostUpdate(postId) { p ->
+                    p.copy(viewerSaved = data.activeState)
+                }
+                if (!data.activeState) {
+                    removePostFromCollectionIfInactive(SangamCollectionKind.SAVED, postId)
+                }
+                showToast(if (data.activeState) "Saved 🔖" else "Saved से हटाया 🔖")
+            }.onFailure {
+                showToast("नेटवर्क त्रुटि ⚠️")
+            }
+        }
+    }
+
+    fun openShareSheet(post: SangamPost) {
+        _uiState.update { it.copy(sharePost = post) }
+        viewModelScope.launch {
+            val res = SangamRepository.performPostAction(getApplication(), "share_bump", post.id)
+            res.onSuccess { data ->
+                if (data.ok) {
+                    applyPostUpdate(post.id) { p -> p.copy(shares = data.count) }
+                }
+            }
+        }
+    }
+
+    fun closeShareSheet() {
+        _uiState.update { it.copy(sharePost = null) }
+    }
+
+    fun toggleFollow(username: String, accountId: Long, onRequireLogin: () -> Unit = {}) {
+        val key = username.trim().lowercase()
+        if (key.isBlank() || _uiState.value.followBusyUsernames.contains(key)) return
+
+        _uiState.update { it.copy(followBusyUsernames = it.followBusyUsernames + key) }
+        viewModelScope.launch {
+            val result = SangamRepository.toggleFollow(getApplication(), username, accountId)
+            result.onSuccess { res ->
+                _uiState.update { state ->
+                    val busy = state.followBusyUsernames - key
+                    if (!res.ok) {
+                        state.copy(
+                            followBusyUsernames = busy,
+                            toastMessage = res.message.ifBlank { "फ़ॉलो अपडेट नहीं हो पाया" }
+                        )
+                    } else {
+                        val updatedFeed = state.feedPosts.map { p ->
+                            if (p.owner.username.equals(username, ignoreCase = true)) {
+                                p.copy(
+                                    isFollowed = res.isFollowing,
+                                    owner = p.owner.copy(
+                                        id = if (p.owner.id > 0L) p.owner.id else res.resolvedAccountId,
+                                        followers = if (res.followersCount > 0) res.followersCount else p.owner.followers
+                                    )
+                                )
+                            } else p
+                        }
+                        val updatedSuggestions = state.suggestions.map { s ->
+                            if (s.username.equals(username, ignoreCase = true)) {
+                                s.copy(
+                                    isFollowed = res.isFollowing,
+                                    accountId = if (s.accountId > 0L) s.accountId else res.resolvedAccountId
+                                )
+                            } else s
+                        }
+                        state.copy(
+                            followBusyUsernames = busy,
+                            feedPosts = updatedFeed,
+                            suggestions = updatedSuggestions,
+                            toastMessage = if (res.isFollowing) "अब आप फ़ॉलो कर रहे हैं ✓" else "अनफ़ॉलो किया गया"
+                        )
+                    }
+                }
+                if (res.requiresLogin) {
+                    onRequireLogin()
+                }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        followBusyUsernames = it.followBusyUsernames - key,
+                        toastMessage = "नेटवर्क त्रुटि ⚠️"
+                    )
+                }
+            }
+        }
+    }
+
+    fun openStoryViewer(userIndex: Int) {
+        if (userIndex in _uiState.value.stories.indices) {
+            _uiState.update { it.copy(activeStoryUserIndex = userIndex) }
+        }
+    }
+
+    fun closeStoryViewer() {
+        _uiState.update { it.copy(activeStoryUserIndex = null) }
+    }
+
+    fun openLightbox(post: SangamPost, media: SangamMediaItem, slideIndex: Int, totalSlides: Int) {
+        _uiState.update {
+            it.copy(
+                lightboxTarget = SangamLightboxTarget(
+                    post = post,
+                    media = media,
+                    slideIndex = slideIndex,
+                    totalSlides = totalSlides
+                )
+            )
+        }
+    }
+
+    fun closeLightbox() {
+        _uiState.update { it.copy(lightboxTarget = null) }
+    }
+
+    fun showProfileComingSoon() {
+        showToast("प्रोफ़ाइल पेज अगले अपडेट में जोड़ा जाएगा 🕉️")
+    }
+
+    fun showComingSoonDialog(featureTitle: String) {
+        _uiState.update { it.copy(comingSoonFeatureTitle = featureTitle) }
+    }
+
+    fun dismissComingSoonDialog() {
+        _uiState.update { it.copy(comingSoonFeatureTitle = null) }
+    }
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun clearToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    fun saveCoverImageToGallery(imageUrl: String, title: String) {
+        viewModelScope.launch {
+            SangamRepository.saveImageToGallery(getApplication(), imageUrl, title)
+                .onSuccess { msg -> showToast(msg) }
+                .onFailure { err -> showToast(err.message ?: "सेव करने में त्रुटि ⚠️") }
+        }
+    }
+
+    private fun applyPostUpdate(postId: Long, transform: (SangamPost) -> SangamPost) {
+        _uiState.update { state ->
+            val updatedFeed = state.feedPosts.map { if (it.id == postId) transform(it) else it }
+            val updatedCollections = state.collections.mapValues { (_, colState) ->
+                colState.copy(posts = colState.posts.map { if (it.id == postId) transform(it) else it })
+            }
+            val updatedLightbox = state.lightboxTarget?.let { lb ->
+                if (lb.post.id == postId) lb.copy(post = transform(lb.post)) else lb
+            }
+            val updatedShare = state.sharePost?.let { sp ->
+                if (sp.id == postId) transform(sp) else sp
+            }
+            state.copy(
+                feedPosts = updatedFeed,
+                collections = updatedCollections,
+                lightboxTarget = updatedLightbox,
+                sharePost = updatedShare
+            )
+        }
+    }
+
+    private fun removePostFromCollectionIfInactive(kind: SangamCollectionKind, postId: Long) {
+        _uiState.update { state ->
+            val cur = state.collections[kind] ?: return@update state
+            if (cur.posts.none { it.id == postId }) return@update state
+            val updated = state.collections.toMutableMap()
+            val remaining = cur.posts.filterNot { it.id == postId }
+            updated[kind] = cur.copy(
+                posts = remaining,
+                totalCount = (cur.totalCount - 1).coerceAtLeast(remaining.size)
+            )
+            state.copy(collections = updated)
+        }
+    }
+}

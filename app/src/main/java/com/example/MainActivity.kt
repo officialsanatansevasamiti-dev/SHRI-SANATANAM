@@ -69,6 +69,7 @@ import com.example.ui.registration.RegistrationPortalScreen
 import com.example.ui.registration.RegistrationReceiptScreen
 import com.example.ui.registration.SamitiRegistrationScreen
 import com.example.ui.registration.SanatanamRegistrationScreen
+import com.example.ui.sangam.SangamPortalScreen
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.ShriSanatanamTheme
@@ -138,7 +139,8 @@ private enum class AppStage {
     HOME,
     DASHBOARD,
     INR_WALLET,
-    GRANTHALAY
+    GRANTHALAY,
+    SANGAM
 }
 
 @Composable
@@ -234,6 +236,11 @@ fun ShriSanatanamAppFlow(
                     stage = AppStage.GRANTHALAY
                 }
             },
+            onOpenSangam = {
+                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    stage = AppStage.SANGAM
+                }
+            },
             modifier = modifier.fillMaxSize()
         ) {
             AnimatedContent(
@@ -267,6 +274,11 @@ fun ShriSanatanamAppFlow(
                                 AdMobInterstitialManager.showIfEligible(hostActivity) {
                                     pendingGranthalayUrl = url
                                     stage = AppStage.GRANTHALAY
+                                }
+                            },
+                            onOpenSangam = {
+                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                    stage = AppStage.SANGAM
                                 }
                             },
                             onProfileSynced = { synced ->
@@ -509,6 +521,32 @@ fun ShriSanatanamAppFlow(
                                 returnToGranthalayAfterLogin = true
                                 stage = AppStage.LOGIN
                             }
+                        }
+                    )
+                }
+
+                AppStage.SANGAM -> {
+                    SangamPortalScreen(
+                        onOpenSanatanamHome = {
+                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                    AppStage.HOME
+                                } else {
+                                    AppStage.WELCOME
+                                }
+                            }
+                        },
+                        onOpenDashboard = {
+                            if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                    stage = AppStage.DASHBOARD
+                                }
+                            } else {
+                                stage = AppStage.LOGIN
+                            }
+                        },
+                        onOpenLogin = {
+                            stage = AppStage.LOGIN
                         }
                     )
                 }
