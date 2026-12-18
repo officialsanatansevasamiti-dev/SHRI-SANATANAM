@@ -47,12 +47,14 @@ import com.example.ads.AdMobBanner
 import com.example.ads.AdMobInterstitialManager
 import com.example.ads.AdMobManager
 import com.example.ads.findHostActivity
-import com.example.data.BookPinLaunchTarget
 import com.example.data.DashboardProfile
-import com.example.data.GranthalayPinStore
 import com.example.data.PortalUrls
+import com.example.data.RegisterDeepLinkForm
 import com.example.data.RegistrationReceiptData
+import com.example.data.SanatanamDeepLinkRouter
+import com.example.data.SanatanamDeepLinkTarget
 import com.example.data.SanatanamNetworkClient
+import com.example.data.SangamDestination
 import com.example.ui.components.ImperialDharmaShell
 import com.example.ui.components.ImperialNavTab
 import com.example.ui.components.RemoteCircleImage
@@ -79,8 +81,7 @@ import com.example.ui.welcome.WelcomeScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private val deepLinkTargetFlow = MutableStateFlow<BookPinLaunchTarget?>(null)
-    private val appHomeDeepLinkFlow = MutableStateFlow(false)
+    private val deepLinkTargetFlow = MutableStateFlow<SanatanamDeepLinkTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,13 +94,10 @@ class MainActivity : ComponentActivity() {
         AdMobInterstitialManager.preload(applicationContext)
         setContent {
             ShriSanatanamTheme {
-                val deepLinkTarget by deepLinkTargetFlow.collectAsStateWithLifecycle()
-                val appHomeDeepLink by appHomeDeepLinkFlow.collectAsStateWithLifecycle()
+                val pendingDeepLink by deepLinkTargetFlow.collectAsStateWithLifecycle()
                 ShriSanatanamAppFlow(
-                    deepLinkBookTarget = deepLinkTarget,
-                    onConsumeDeepLinkBookTarget = { deepLinkTargetFlow.value = null },
-                    appHomeDeepLink = appHomeDeepLink,
-                    onConsumeAppHomeDeepLink = { appHomeDeepLinkFlow.value = false }
+                    pendingDeepLink = pendingDeepLink,
+                    onConsumeDeepLink = { deepLinkTargetFlow.value = null }
                 )
             }
         }
@@ -117,13 +115,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val target = GranthalayPinStore.extractBookTargetFromIntent(intent)
-        if (target != null) {
-            deepLinkTargetFlow.value = target
-            return
-        }
-        if (GranthalayPinStore.extractAppHomeDeepLink(intent)) {
-            appHomeDeepLinkFlow.value = true
+        val parsed = SanatanamDeepLinkRouter.parseIntent(intent)
+        if (parsed != null) {
+            deepLinkTargetFlow.value = parsed
         }
     }
 }
@@ -145,10 +139,8 @@ private enum class AppStage {
 
 @Composable
 fun ShriSanatanamAppFlow(
-    deepLinkBookTarget: BookPinLaunchTarget? = null,
-    onConsumeDeepLinkBookTarget: () -> Unit = {},
-    appHomeDeepLink: Boolean = false,
-    onConsumeAppHomeDeepLink: () -> Unit = {},
+    pendingDeepLink: SanatanamDeepLinkTarget? = null,
+    onConsumeDeepLink: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -158,7 +150,11 @@ fun ShriSanatanamAppFlow(
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
     var pendingGranthalayUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var returnToGranthalayAfterLogin by rememberSaveable { mutableStateOf(false) }
+    var returnToDashboardAfterLogin by rememberSaveable { mutableStateOf(false) }
     var lastOpenedGranthalayTargetUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSangamDestination by remember { mutableStateOf<SangamDestination?>(null) }
+    var pendingSangamPostTarget by remember { mutableStateOf<SanatanamDeepLinkTarget.SangamPostOrUser?>(null) }
+    var pendingReferralCode by rememberSaveable { mutableStateOf("") }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
     var headerProfile by remember {
@@ -167,15 +163,75 @@ fun ShriSanatanamAppFlow(
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
 
-    LaunchedEffect(deepLinkBookTarget, appHomeDeepLink, stage) {
-        if (deepLinkBookTarget != null && stage != AppStage.SPLASH) {
-            pendingGranthalayUrl = deepLinkBookTarget.url
-            lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
-            stage = AppStage.GRANTHALAY
-            onConsumeDeepLinkBookTarget()
-        } else if (appHomeDeepLink && stage != AppStage.SPLASH) {
-            stage = if (SanatanamNetworkClient.isLoggedIn(context)) AppStage.HOME else AppStage.WELCOME
-            onConsumeAppHomeDeepLink()
+    fun applyDeepLinkTarget(target: SanatanamDeepLinkTarget, isLoggedIn: Boolean) {
+        when (target) {
+            is SanatanamDeepLinkTarget.Home -> {
+                stage = if (isLoggedIn) AppStage.HOME else AppStage.WELCOME
+            }
+            is SanatanamDeepLinkTarget.SangamHome -> {
+                pendingSangamPostTarget = null
+                pendingSangamDestination = SangamDestination.HOME
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.Feed -> {
+                pendingSangamPostTarget = null
+                pendingSangamDestination = SangamDestination.FEED
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.Drishyam -> {
+                pendingSangamPostTarget = null
+                pendingSangamDestination = SangamDestination.DRISHYAM
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.Shruti -> {
+                pendingSangamPostTarget = null
+                pendingSangamDestination = SangamDestination.SHRUTI
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.Search -> {
+                pendingSangamPostTarget = null
+                pendingSangamDestination = SangamDestination.SEARCH
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.SangamPostOrUser -> {
+                pendingSangamDestination = SangamDestination.FEED
+                pendingSangamPostTarget = target
+                stage = AppStage.SANGAM
+            }
+            is SanatanamDeepLinkTarget.Login -> {
+                returnToGranthalayAfterLogin = false
+                returnToDashboardAfterLogin = false
+                stage = AppStage.LOGIN
+            }
+            is SanatanamDeepLinkTarget.Register -> {
+                pendingReferralCode = target.referralCode
+                stage = when (target.form) {
+                    RegisterDeepLinkForm.HUB -> AppStage.REGISTER_HUB
+                    RegisterDeepLinkForm.SANATANAM -> AppStage.REGISTER_SANATANAM
+                    RegisterDeepLinkForm.SAMITI -> AppStage.REGISTER_SAMITI
+                }
+            }
+            is SanatanamDeepLinkTarget.Dashboard -> {
+                if (isLoggedIn) {
+                    returnToDashboardAfterLogin = false
+                    stage = AppStage.DASHBOARD
+                } else {
+                    returnToDashboardAfterLogin = true
+                    stage = AppStage.LOGIN
+                }
+            }
+            is SanatanamDeepLinkTarget.Granthalay -> {
+                pendingGranthalayUrl = target.bookTarget.url
+                lastOpenedGranthalayTargetUrl = target.bookTarget.url
+                stage = AppStage.GRANTHALAY
+            }
+        }
+    }
+
+    LaunchedEffect(pendingDeepLink, stage) {
+        if (pendingDeepLink != null && stage != AppStage.SPLASH) {
+            applyDeepLinkTarget(pendingDeepLink, SanatanamNetworkClient.isLoggedIn(context))
+            onConsumeDeepLink()
         }
     }
 
@@ -332,7 +388,8 @@ fun ShriSanatanamAppFlow(
                 AppStage.SPLASH -> {
                     SplashScreen(
                         onSplashFinished = {
-                            if (SanatanamNetworkClient.isLoggedIn(context)) {
+                            val isLoggedIn = SanatanamNetworkClient.isLoggedIn(context)
+                            if (isLoggedIn) {
                                 val cached = SanatanamNetworkClient.loadCachedProfile(context)
                                 if (cached != null) {
                                     seedProfile = cached
@@ -342,25 +399,12 @@ fun ShriSanatanamAppFlow(
                                         "en" -> activeLanguage = AppLanguage.EN
                                     }
                                 }
-                                if (deepLinkBookTarget != null) {
-                                    pendingGranthalayUrl = deepLinkBookTarget.url
-                                    lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
-                                    onConsumeDeepLinkBookTarget()
-                                    stage = AppStage.GRANTHALAY
-                                } else {
-                                    if (appHomeDeepLink) onConsumeAppHomeDeepLink()
-                                    stage = AppStage.HOME
-                                }
-                            } else if (deepLinkBookTarget != null) {
-                                // Allow opening public books from Home Screen shortcut/widget even before login;
-                                // private/paid books retain backend auth/purchase enforcement.
-                                pendingGranthalayUrl = deepLinkBookTarget.url
-                                lastOpenedGranthalayTargetUrl = deepLinkBookTarget.url
-                                onConsumeDeepLinkBookTarget()
-                                stage = AppStage.GRANTHALAY
+                            }
+                            if (pendingDeepLink != null) {
+                                applyDeepLinkTarget(pendingDeepLink, isLoggedIn)
+                                onConsumeDeepLink()
                             } else {
-                                if (appHomeDeepLink) onConsumeAppHomeDeepLink()
-                                stage = AppStage.WELCOME
+                                stage = if (isLoggedIn) AppStage.HOME else AppStage.WELCOME
                             }
                         }
                     )
@@ -383,6 +427,7 @@ fun ShriSanatanamAppFlow(
                                 returnToGranthalayAfterLogin = false
                                 stage = AppStage.GRANTHALAY
                             } else {
+                                returnToDashboardAfterLogin = false
                                 stage = AppStage.WELCOME
                             }
                         },
@@ -402,6 +447,9 @@ fun ShriSanatanamAppFlow(
                                     pendingGranthalayUrl = lastOpenedGranthalayTargetUrl
                                 }
                                 stage = AppStage.GRANTHALAY
+                            } else if (returnToDashboardAfterLogin) {
+                                returnToDashboardAfterLogin = false
+                                stage = AppStage.DASHBOARD
                             } else {
                                 stage = AppStage.HOME
                             }
@@ -431,10 +479,12 @@ fun ShriSanatanamAppFlow(
                 AppStage.REGISTER_SAMITI -> {
                     SamitiRegistrationScreen(
                         initialLanguage = activeLanguage,
+                        initialReferralCode = pendingReferralCode,
                         onBackToHub = {
                             stage = AppStage.REGISTER_HUB
                         },
                         onRegistrationSuccess = { receipt ->
+                            pendingReferralCode = ""
                             activeReceipt = receipt
                             stage = AppStage.REGISTER_RECEIPT
                         }
@@ -444,10 +494,12 @@ fun ShriSanatanamAppFlow(
                 AppStage.REGISTER_SANATANAM -> {
                     SanatanamRegistrationScreen(
                         initialLanguage = activeLanguage,
+                        initialReferralCode = pendingReferralCode,
                         onBackToHub = {
                             stage = AppStage.REGISTER_HUB
                         },
                         onRegistrationSuccess = { receipt ->
+                            pendingReferralCode = ""
                             activeReceipt = receipt
                             stage = AppStage.REGISTER_RECEIPT
                         }
@@ -542,11 +594,18 @@ fun ShriSanatanamAppFlow(
                                     stage = AppStage.DASHBOARD
                                 }
                             } else {
+                                returnToDashboardAfterLogin = true
                                 stage = AppStage.LOGIN
                             }
                         },
                         onOpenLogin = {
                             stage = AppStage.LOGIN
+                        },
+                        initialDestination = pendingSangamDestination,
+                        initialPostTarget = pendingSangamPostTarget,
+                        onDeepLinkConsumed = {
+                            pendingSangamDestination = null
+                            pendingSangamPostTarget = null
                         }
                     )
                 }

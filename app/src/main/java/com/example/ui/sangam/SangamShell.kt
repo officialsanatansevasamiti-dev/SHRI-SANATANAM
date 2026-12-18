@@ -133,7 +133,7 @@ fun SangamShell(
                 },
                 onOpenShruti = {
                     scope.launch { drawerState.close() }
-                    onShowComingSoon("श्रुति (Shruti)")
+                    onSelectDestination(SangamDestination.SHRUTI)
                 },
                 onOpenSamvad = {
                     scope.launch { drawerState.close() }
@@ -805,7 +805,7 @@ private fun SangamDrawerSheet(
                 SangamDrawerEntry(
                     emoji = "🎧",
                     label = "श्रुति",
-                    selected = false,
+                    selected = currentDestination == SangamDestination.SHRUTI,
                     testTag = "drawer_item_shruti",
                     onClick = onOpenShruti
                 )

@@ -35,12 +35,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:host="granthalay"
-                    android:scheme="sanatanam" />
-                <data
-                    android:host="app"
-                    android:scheme="sanatanam" />
+                <data android:scheme="sanatanam" android:host="app" />
+                <data android:scheme="sanatanam" android:host="home" />
+                <data android:scheme="sanatanam" android:host="feed" />
+                <data android:scheme="sanatanam" android:host="granthalay" />
+                <data android:scheme="sanatanam" android:host="book" />
+                <data android:scheme="sanatanam" android:host="sangam" />
+                <data android:scheme="sanatanam" android:host="drishyam" />
+                <data android:scheme="sanatanam" android:host="shruti" />
+                <data android:scheme="sanatanam" android:host="search" />
+                <data android:scheme="sanatanam" android:host="login" />
+                <data android:scheme="sanatanam" android:host="register" />
+                <data android:scheme="sanatanam" android:host="dashboard" />
+                <data android:scheme="sanatanam" android:host="post" />
+                <data android:scheme="sanatanam" android:host="user" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -48,10 +56,27 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:host="shrisanatanam.com"
-                    android:pathPrefix="/granthalay"
-                    android:scheme="https" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:path="/" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/index.php" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/portal" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/dashboard" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/app" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/library.php" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/granthalay" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/sangam" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/drishyam" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/shruti" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/login" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/register" />
+
+                <data android:scheme="http" android:host="shrisanatanam.com" android:path="/" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/granthalay" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/sangam" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/drishyam" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/shruti" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/login" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/register" />
+                <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/portal" />
             </intent-filter>
         </activity>
 

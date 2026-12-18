@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
@@ -92,6 +93,24 @@ fun SangamDrishyamPlaceholderScreen(
         actionLabel = "संगम फ़ीड देखें",
         onAction = onOpenFeed,
         testTag = "sangam_drishyam_placeholder",
+        modifier = modifier
+    )
+}
+
+@Composable
+fun SangamShrutiPlaceholderScreen(
+    onOpenFeed: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SangamPlaceholderCanvas(
+        title = "श्रुति (Shruti)",
+        subtitle = "दिव्य ऑडियो ग्रंथ, भजन व कथाएं जल्द आ रहे हैं",
+        helperText = "यहाँ आप श्रीमद्भगवद्गीता, रामायण, स्तोत्र व आध्यात्मिक प्रवचन सुन पाएंगे।",
+        icon = Icons.Rounded.Headphones,
+        useOfficialLogo = false,
+        actionLabel = "संगम फ़ीड देखें",
+        onAction = onOpenFeed,
+        testTag = "sangam_shruti_placeholder",
         modifier = modifier
     )
 }

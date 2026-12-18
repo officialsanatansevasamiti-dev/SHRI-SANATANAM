@@ -5,10 +5,18 @@ enum class SangamDestination {
     HOME,
     SEARCH,
     DRISHYAM,
+    SHRUTI,
     LIKED,
     NAMASKAR,
     SAVED
 }
+
+data class SangamDeepLinkResolutionResult(
+    val focusedPost: SangamPost? = null,
+    val userFeed: SangamFeedPageResult? = null,
+    val resolvedUsername: String = "",
+    val notFoundMessage: String? = null
+)
 
 enum class SangamCollectionKind(
     val url: String,

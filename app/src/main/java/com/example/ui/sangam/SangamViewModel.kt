@@ -48,6 +48,10 @@ data class SangamUiState(
     val feedUserFilter: String = "",
     val feedLoadedOnce: Boolean = false,
     val feedScrollToTopNonce: Int = 0,
+    val deepLinkedFocusedPost: SangamPost? = null,
+    val deepLinkedRequestedUser: String = "",
+    val isDeepLinkPostResolving: Boolean = false,
+    val deepLinkNotice: String? = null,
     val collections: Map<SangamCollectionKind, SangamCollectionState> = SangamCollectionKind.entries.associateWith {
         SangamCollectionState()
     },
@@ -92,6 +96,93 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
             SangamDestination.NAMASKAR -> loadCollection(SangamCollectionKind.NAMASKAR, forceRefresh = true)
             SangamDestination.SAVED -> loadCollection(SangamCollectionKind.SAVED, forceRefresh = true)
             else -> Unit
+        }
+    }
+
+    fun openDeepLinkPostOrUser(
+        postId: Long,
+        username: String,
+        originalUrl: String
+    ) {
+        val cleanUser = username.trim().trimStart('@')
+        _uiState.update { state ->
+            val inMemoryMatch = if (postId > 0L) {
+                state.feedPosts.firstOrNull { it.id == postId }
+                    ?: state.collections.values.asSequence().flatMap { it.posts.asSequence() }.firstOrNull { it.id == postId }
+            } else null
+
+            state.copy(
+                backStack = listOf(SangamDestination.FEED),
+                deepLinkedFocusedPost = inMemoryMatch,
+                deepLinkedRequestedUser = cleanUser,
+                isDeepLinkPostResolving = inMemoryMatch == null && (postId > 0L || cleanUser.isNotBlank()),
+                deepLinkNotice = null,
+                feedScrollToTopNonce = state.feedScrollToTopNonce + 1
+            )
+        }
+
+        val currentMatch = _uiState.value.deepLinkedFocusedPost
+        if (currentMatch != null && (cleanUser.isBlank() || postId > 0L)) {
+            return
+        }
+
+        viewModelScope.launch {
+            val res = SangamRepository.resolveDeepLinkedPostOrUser(
+                context = getApplication(),
+                postId = postId,
+                username = cleanUser,
+                originalUrl = originalUrl
+            )
+            res.onSuccess { resolved ->
+                _uiState.update { state ->
+                    val userFeed = resolved.userFeed
+                    val nextPosts = if (userFeed != null && userFeed.posts.isNotEmpty() && resolved.resolvedUsername.isNotBlank()) {
+                        userFeed.posts
+                    } else {
+                        state.feedPosts
+                    }
+                    state.copy(
+                        isDeepLinkPostResolving = false,
+                        isFeedLoading = false,
+                        feedLoadedOnce = state.feedLoadedOnce || (userFeed != null),
+                        deepLinkedFocusedPost = resolved.focusedPost ?: state.deepLinkedFocusedPost,
+                        deepLinkedRequestedUser = resolved.resolvedUsername.ifBlank { cleanUser },
+                        feedUserFilter = if (resolved.focusedPost == null && userFeed != null) {
+                            resolved.resolvedUsername.ifBlank { cleanUser }
+                        } else {
+                            state.feedUserFilter
+                        },
+                        feedPosts = nextPosts,
+                        feedNextOffset = userFeed?.nextOffset ?: state.feedNextOffset,
+                        feedHasMore = userFeed?.hasMore ?: state.feedHasMore,
+                        deepLinkNotice = resolved.notFoundMessage,
+                        feedScrollToTopNonce = state.feedScrollToTopNonce + 1
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDeepLinkPostResolving = false,
+                        deepLinkNotice = err.message ?: "लिंक से पोस्ट लोड नहीं हो सकी ⚠️"
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearDeepLinkPostOrUserFilter() {
+        val hadUserFilter = _uiState.value.feedUserFilter.isNotBlank()
+        _uiState.update {
+            it.copy(
+                deepLinkedFocusedPost = null,
+                deepLinkedRequestedUser = "",
+                deepLinkNotice = null,
+                isDeepLinkPostResolving = false,
+                feedUserFilter = ""
+            )
+        }
+        if (hadUserFilter) {
+            loadInitialFeed(isRefresh = true)
         }
     }
 
@@ -403,10 +494,22 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                                 )
                             } else s
                         }
+                        val updatedFocused = state.deepLinkedFocusedPost?.let { fp ->
+                            if (fp.owner.username.equals(username, ignoreCase = true)) {
+                                fp.copy(
+                                    isFollowed = res.isFollowing,
+                                    owner = fp.owner.copy(
+                                        id = if (fp.owner.id > 0L) fp.owner.id else res.resolvedAccountId,
+                                        followers = if (res.followersCount > 0) res.followersCount else fp.owner.followers
+                                    )
+                                )
+                            } else fp
+                        }
                         state.copy(
                             followBusyUsernames = busy,
                             feedPosts = updatedFeed,
                             suggestions = updatedSuggestions,
+                            deepLinkedFocusedPost = updatedFocused,
                             toastMessage = if (res.isFollowing) "अब आप फ़ॉलो कर रहे हैं ✓" else "अनफ़ॉलो किया गया"
                         )
                     }
@@ -492,11 +595,15 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
             val updatedShare = state.sharePost?.let { sp ->
                 if (sp.id == postId) transform(sp) else sp
             }
+            val updatedFocused = state.deepLinkedFocusedPost?.let { fp ->
+                if (fp.id == postId) transform(fp) else fp
+            }
             state.copy(
                 feedPosts = updatedFeed,
                 collections = updatedCollections,
                 lightboxTarget = updatedLightbox,
-                sharePost = updatedShare
+                sharePost = updatedShare,
+                deepLinkedFocusedPost = updatedFocused
             )
         }
     }

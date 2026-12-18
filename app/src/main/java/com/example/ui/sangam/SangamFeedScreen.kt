@@ -85,6 +85,7 @@ fun SangamFeedScreen(
     onSaveClick: (Long) -> Unit,
     onMediaClick: (SangamPost, SangamMediaItem, Int, Int) -> Unit,
     onOpenDrishyamPlaceholder: () -> Unit,
+    onClearDeepLinkFilter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -220,6 +221,205 @@ fun SangamFeedScreen(
                         )
                     }
 
+                    // 0b) Deep-linked Post / Person Resolving or Focused Post Card
+                    if (uiState.isDeepLinkPostResolving) {
+                        item(key = "deep_link_resolving") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SangamCreamCard,
+                                border = BorderStroke(1.2.dp, SangamBhagwaOrange.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sangam_deep_link_resolving")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = SangamBhagwaOrange,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = if (uiState.deepLinkedRequestedUser.isNotBlank()) {
+                                            "@${uiState.deepLinkedRequestedUser} की पोस्ट लिंक से लोड हो रही है..."
+                                        } else {
+                                            "लिंक से पोस्ट खोली जा रही है..."
+                                        },
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = SangamMaroonDarkInk
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    uiState.deepLinkNotice?.let { notice ->
+                        item(key = "deep_link_notice") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SangamGoldChampagne.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, SangamGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sangam_deep_link_notice")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = notice,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.5.sp,
+                                            color = SangamMaroonDarkInk
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "हटाएं",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = SangamMaroonPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .clickable(onClick = onClearDeepLinkFilter)
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val focusedPost = uiState.deepLinkedFocusedPost
+                    if (focusedPost != null) {
+                        item(key = "deep_linked_focused_post_${focusedPost.id}") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.testTag("sangam_deep_linked_post_card")
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SangamMaroonPrimary,
+                                    border = BorderStroke(1.dp, SangamGold),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "🔗 लिंक से खोली गई पोस्ट",
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.5.sp,
+                                                color = SangamGoldChampagne
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            onClick = onClearDeepLinkFilter,
+                                            shape = RoundedCornerShape(50),
+                                            color = SangamGoldChampagne,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("sangam_clear_deep_link_btn")
+                                        ) {
+                                            Text(
+                                                text = "पूरी फ़ीड देखें",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.5.sp,
+                                                    color = SangamMaroonDarkInk
+                                                ),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                SangamPostCard(
+                                    post = focusedPost,
+                                    isFollowBusy = uiState.followBusyUsernames.contains(focusedPost.owner.username.lowercase()),
+                                    isShared = uiState.sharedPostIds.contains(focusedPost.id),
+                                    onProfileRestrictedClick = onProfileRestrictedClick,
+                                    onFollowClick = onFollowClick,
+                                    onMessageClick = onMessageClick,
+                                    onLikeClick = onLikeClick,
+                                    onNamaskarClick = onNamaskarClick,
+                                    onShareClick = onShareClick,
+                                    onSaveClick = onSaveClick,
+                                    onMediaClick = onMediaClick
+                                )
+                            }
+                        }
+                    } else if (uiState.feedUserFilter.isNotBlank()) {
+                        item(key = "deep_linked_user_filter") {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = SangamMaroonPrimary,
+                                border = BorderStroke(1.dp, SangamGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sangam_user_filter_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "@${uiState.feedUserFilter} की संगम पोस्ट्स",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = SangamGoldChampagne
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        onClick = onClearDeepLinkFilter,
+                                        shape = RoundedCornerShape(50),
+                                        color = SangamGoldChampagne,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("sangam_clear_deep_link_btn")
+                                    ) {
+                                        Text(
+                                            text = "सभी फ़ीड देखें",
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.5.sp,
+                                                color = SangamMaroonDarkInk
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 1) Stories & Suggestions VIP Rail
                     if (uiState.stories.isNotEmpty() || uiState.suggestions.isNotEmpty()) {
                         item(key = "stories_and_suggestions_rail") {
@@ -235,7 +435,10 @@ fun SangamFeedScreen(
                     }
 
                     // 2) Feed Posts (first 2 posts, then optional Reels Rail matching feed.php, then rest)
-                    val posts = uiState.feedPosts
+                    val posts = uiState.feedPosts.let { all ->
+                        val f = focusedPost
+                        if (f != null) all.filterNot { it.id == f.id } else all
+                    }
                     itemsIndexed(
                         items = posts,
                         key = { _, p -> "feed_post_${p.id}" }

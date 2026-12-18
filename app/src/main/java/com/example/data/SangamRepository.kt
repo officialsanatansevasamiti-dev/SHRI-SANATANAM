@@ -57,6 +57,137 @@ object SangamRepository {
             }
         }
 
+    suspend fun fetchInitialFeedForUser(
+        context: Context,
+        username: String
+    ): Result<SangamFeedPageResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanUser = username.trim().trimStart('@')
+            val client = SanatanamNetworkClient.okHttpClient(context)
+            val encodedUser = java.net.URLEncoder.encode(cleanUser, "UTF-8")
+            val req = Request.Builder()
+                .url("${PortalUrls.SANGAM_FEED}?user=$encodedUser")
+                .header("Accept", "text/html,application/xhtml+xml")
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                val html = resp.body?.string().orEmpty()
+                val parsed = SangamParsers.parseInitialFeedHtml(html)
+                parsed.posts.forEach { post ->
+                    if (post.owner.username.isNotBlank() && post.owner.id > 0L) {
+                        resolvedAccountIdsByUsername[post.owner.username.lowercase()] = post.owner.id
+                    }
+                }
+                parsed.copy(userFilter = parsed.userFilter.ifBlank { cleanUser })
+            }
+        }
+    }
+
+    suspend fun resolveDeepLinkedPostOrUser(
+        context: Context,
+        postId: Long,
+        username: String,
+        originalUrl: String
+    ): Result<SangamDeepLinkResolutionResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanUser = username.trim().trimStart('@')
+            val client = SanatanamNetworkClient.okHttpClient(context)
+            var matchedPost: SangamPost? = null
+            var userPage: SangamFeedPageResult? = null
+
+            // 1) Try original permalink URL if provided (e.g. /sangam/{user}/feed/post={id})
+            val safePermalink = PortalUrls.resolveAssetUrl(originalUrl, "")
+            if (safePermalink.startsWith("https://", ignoreCase = true) ||
+                safePermalink.startsWith("http://", ignoreCase = true)
+            ) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url(safePermalink)
+                        .header("Accept", "text/html,application/xhtml+xml")
+                        .cacheControl(CacheControl.FORCE_NETWORK)
+                        .get()
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val html = resp.body?.string().orEmpty()
+                            val parsed = SangamParsers.parseInitialFeedHtml(html)
+                            if (postId > 0L) {
+                                matchedPost = parsed.posts.firstOrNull { it.id == postId }
+                            } else if (parsed.posts.size == 1) {
+                                matchedPost = parsed.posts.first()
+                            }
+                            if (cleanUser.isNotBlank() && parsed.posts.isNotEmpty()) {
+                                userPage = parsed.copy(
+                                    posts = parsed.posts.filter {
+                                        it.owner.username.equals(cleanUser, ignoreCase = true) ||
+                                            it.owner.username.isBlank()
+                                    }.ifEmpty { parsed.posts },
+                                    userFilter = cleanUser
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2) If username is known, fetch that user's filtered feed & AJAX posts
+            if (cleanUser.isNotBlank() && (matchedPost == null || userPage == null)) {
+                val fetchedUserPage = fetchInitialFeedForUser(context, cleanUser).getOrNull()
+                if (fetchedUserPage != null) {
+                    val filteredPosts = fetchedUserPage.posts.filter {
+                        it.owner.username.equals(cleanUser, ignoreCase = true)
+                    }.ifEmpty { fetchedUserPage.posts }
+                    userPage = fetchedUserPage.copy(posts = filteredPosts, userFilter = cleanUser)
+                    if (postId > 0L && matchedPost == null) {
+                        matchedPost = fetchedUserPage.posts.firstOrNull { it.id == postId }
+                    }
+                }
+                if (postId > 0L && matchedPost == null) {
+                    val moreUserPosts = fetchMoreFeedPosts(context, offset = 0, limit = 25, user = cleanUser).getOrNull()
+                    if (moreUserPosts != null && moreUserPosts.posts.isNotEmpty()) {
+                        matchedPost = moreUserPosts.posts.firstOrNull { it.id == postId }
+                        if (userPage == null || userPage!!.posts.isEmpty()) {
+                            userPage = SangamFeedPageResult(
+                                posts = moreUserPosts.posts,
+                                nextOffset = moreUserPosts.nextOffset,
+                                hasMore = moreUserPosts.hasMore,
+                                userFilter = cleanUser
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3) Fallback: search initial feed + load_posts batch when only postId was provided
+            if (postId > 0L && matchedPost == null) {
+                val initial = fetchInitialFeed(context, forceRefresh = true).getOrNull()
+                matchedPost = initial?.posts?.firstOrNull { it.id == postId }
+                if (matchedPost == null) {
+                    val more = fetchMoreFeedPosts(context, offset = 0, limit = 30, user = "").getOrNull()
+                    matchedPost = more?.posts?.firstOrNull { it.id == postId }
+                }
+            }
+
+            val resolvedUser = matchedPost?.owner?.username?.ifBlank { cleanUser } ?: cleanUser
+            val notFoundMsg = when {
+                postId > 0L && matchedPost == null && resolvedUser.isNotBlank() ->
+                    "पोस्ट #$postId सीधे उपलब्ध नहीं हुई — @$resolvedUser की पोस्ट्स दिखाई जा रही हैं।"
+                postId > 0L && matchedPost == null ->
+                    "लिंक की गई पोस्ट (#$postId) उपलब्ध नहीं है या हटाई जा चुकी है।"
+                else -> null
+            }
+
+            SangamDeepLinkResolutionResult(
+                focusedPost = matchedPost,
+                userFeed = userPage,
+                resolvedUsername = resolvedUser,
+                notFoundMessage = notFoundMsg
+            )
+        }
+    }
+
     suspend fun fetchMoreFeedPosts(
         context: Context,
         offset: Int,

@@ -8,11 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.SanatanamDeepLinkTarget
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamDestination
@@ -22,12 +24,29 @@ fun SangamPortalScreen(
     onOpenSanatanamHome: () -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenLogin: () -> Unit,
+    initialDestination: SangamDestination? = null,
+    initialPostTarget: SanatanamDeepLinkTarget.SangamPostOrUser? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
     sangamViewModel: SangamViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val uiState by sangamViewModel.uiState.collectAsStateWithLifecycle()
     val isLoggedIn = SanatanamNetworkClient.isLoggedIn(context)
+
+    LaunchedEffect(initialDestination, initialPostTarget) {
+        if (initialPostTarget != null) {
+            sangamViewModel.openDeepLinkPostOrUser(
+                postId = initialPostTarget.postId,
+                username = initialPostTarget.username,
+                originalUrl = initialPostTarget.originalUrl
+            )
+            onDeepLinkConsumed()
+        } else if (initialDestination != null) {
+            sangamViewModel.navigateTo(initialDestination)
+            onDeepLinkConsumed()
+        }
+    }
 
     BackHandler {
         if (!sangamViewModel.navigateBack()) {
@@ -83,6 +102,9 @@ fun SangamPortalScreen(
                         },
                         onOpenDrishyamPlaceholder = {
                             sangamViewModel.navigateTo(SangamDestination.DRISHYAM)
+                        },
+                        onClearDeepLinkFilter = {
+                            sangamViewModel.clearDeepLinkPostOrUserFilter()
                         }
                     )
                 }
@@ -101,6 +123,12 @@ fun SangamPortalScreen(
 
                 SangamDestination.DRISHYAM -> {
                     SangamDrishyamPlaceholderScreen(
+                        onOpenFeed = { sangamViewModel.navigateTo(SangamDestination.FEED) }
+                    )
+                }
+
+                SangamDestination.SHRUTI -> {
+                    SangamShrutiPlaceholderScreen(
                         onOpenFeed = { sangamViewModel.navigateTo(SangamDestination.FEED) }
                     )
                 }

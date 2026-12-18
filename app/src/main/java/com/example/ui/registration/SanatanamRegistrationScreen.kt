@@ -81,11 +81,18 @@ fun SanatanamRegistrationScreen(
     initialLanguage: AppLanguage,
     onBackToHub: () -> Unit,
     onRegistrationSuccess: (RegistrationReceiptData) -> Unit,
+    initialReferralCode: String = "",
     modifier: Modifier = Modifier,
     viewModel: SanatanamRegistrationViewModel = viewModel()
 ) {
     LaunchedEffect(initialLanguage) {
         viewModel.setInitialLanguage(initialLanguage)
+    }
+    LaunchedEffect(initialReferralCode) {
+        val code = initialReferralCode.trim()
+        if (code.isNotBlank()) {
+            viewModel.onReferralCodeChange(code)
+        }
     }
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
