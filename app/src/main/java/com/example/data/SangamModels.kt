@@ -203,7 +203,8 @@ data class SangamLoadMoreResult(
     val posts: List<SangamPost> = emptyList(),
     val nextOffset: Int = 0,
     val hasMore: Boolean = false,
-    val message: String = ""
+    val message: String = "",
+    val isUnknownAction: Boolean = false
 )
 
 data class SangamCollectionPageResult(

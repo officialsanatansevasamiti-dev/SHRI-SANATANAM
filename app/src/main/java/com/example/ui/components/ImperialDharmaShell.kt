@@ -171,10 +171,10 @@ private val ImperialExtraMenuItems = listOf(
         tag = "imperial_more_granthalay"
     ),
     ExtraMenuItem(
-        titleHi = "ज्योतिष",
-        titleEn = "Astrology",
-        subtitleHi = "पंचांग, कुंडली व मुहूर्त",
-        subtitleEn = "Panchang, Kundali & Horoscope",
+        titleHi = "वैदिक एस्ट्रोलॉजी एंड गाइडेंस",
+        titleEn = "Vedic Astrology & Guidance",
+        subtitleHi = "सनातनम् ज्योतिष • पंचांग, कुंडली व मार्गदर्शन",
+        subtitleEn = "Sanatanam Astrology • Panchang, Kundali & Guidance",
         url = PortalUrls.ASTROLOGY,
         icon = ImperialDharmaIcons.JyotishStar,
         tag = "imperial_more_astrology"
@@ -206,6 +206,7 @@ fun ImperialDharmaShell(
     modifier: Modifier = Modifier,
     onOpenGranthalay: () -> Unit = {},
     onOpenSangam: () -> Unit = {},
+    onOpenAstrology: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val isHi = language == AppLanguage.HI
@@ -225,12 +226,14 @@ fun ImperialDharmaShell(
             onOpenGranthalay()
         } else if (url == PortalUrls.SANGAM) {
             onOpenSangam()
+        } else if (url == PortalUrls.ASTROLOGY || url == PortalUrls.ASTROLOGY_INDEX) {
+            onOpenAstrology()
         } else {
             val featureLabel = when (url) {
                 PortalUrls.SAMITI_HOME -> if (isHi) "सनातन सेवा समिति" else "Sanatan Seva Samiti"
                 PortalUrls.SAMVAD -> if (isHi) "संवाद (Samvad)" else "Samvad"
                 PortalUrls.MART -> if (isHi) "मार्ट (Mart)" else "Mart"
-                PortalUrls.ASTROLOGY -> if (isHi) "ज्योतिष (Astrology)" else "Astrology"
+                PortalUrls.ASTROLOGY -> if (isHi) "वैदिक एस्ट्रोलॉजी एंड गाइडेंस" else "Vedic Astrology & Guidance"
                 PortalUrls.VASTU -> if (isHi) "वास्तु (Vastu)" else "Vastu"
                 PortalUrls.NOTIFICATIONS -> if (isHi) "सूचनाएं (Notifications)" else "Notifications"
                 else -> if (isHi) "यह सेवा" else "This Service"

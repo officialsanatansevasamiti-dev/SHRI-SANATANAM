@@ -90,16 +90,26 @@ fun SangamFeedScreen(
     onMediaClick: (SangamPost, SangamMediaItem, Int, Int) -> Unit,
     onOpenDrishyamPlaceholder: () -> Unit,
     onClearDeepLinkFilter: () -> Unit = {},
+    onRetryLoadMore: () -> Unit = onLoadMore,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
 
-    val shouldAutoLoadMore by remember(uiState.feedPosts.size, uiState.feedHasMore, uiState.isFeedLoadingMore) {
+    val shouldAutoLoadMore by remember(
+        uiState.feedPosts.size,
+        uiState.feedHasMore,
+        uiState.isFeedLoadingMore,
+        uiState.feedLoadMoreError
+    ) {
         derivedStateOf {
             val total = listState.layoutInfo.totalItemsCount
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 3 && uiState.feedHasMore && !uiState.isFeedLoadingMore
+            total > 0 &&
+                lastVisible >= total - 3 &&
+                uiState.feedHasMore &&
+                !uiState.isFeedLoadingMore &&
+                uiState.feedLoadMoreError == null
         }
     }
 
@@ -569,14 +579,43 @@ fun SangamFeedScreen(
                                     )
                                 }
                                 uiState.feedHasMore -> {
+                                    if (!uiState.feedLoadMoreError.isNullOrBlank()) {
+                                        Text(
+                                            text = uiState.feedLoadMoreError,
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontSize = 12.sp,
+                                                color = SangamMaroonPrimary
+                                            ),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                                .testTag("sangam_load_more_error")
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
                                     Button(
-                                        onClick = onLoadMore,
+                                        onClick = onRetryLoadMore,
                                         colors = ButtonDefaults.buttonColors(containerColor = SangamMaroonPrimary),
                                         shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("sangam_load_more_btn")
                                     ) {
+                                        if (!uiState.feedLoadMoreError.isNullOrBlank()) {
+                                            Icon(
+                                                Icons.Rounded.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
                                         Text(
-                                            text = "और पोस्ट देखें",
+                                            text = if (!uiState.feedLoadMoreError.isNullOrBlank()) {
+                                                "पुनः प्रयास करें • और पोस्ट देखें"
+                                            } else {
+                                                "और पोस्ट देखें"
+                                            },
                                             style = TextStyle(
                                                 fontFamily = PoppinsFontFamily,
                                                 fontWeight = FontWeight.Bold,

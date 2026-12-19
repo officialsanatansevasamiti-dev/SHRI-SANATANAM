@@ -194,4 +194,43 @@ class SangamParsersAndLogicTest {
         assertEquals(1.0f, computeStoryVideoProgressFraction(positionMs = 60_000L, durationMs = 60_000L), 0.001f)
         assertEquals(0f, computeStoryVideoProgressFraction(positionMs = 5_000L, durationMs = -1L), 0.001f)
     }
+
+    @Test
+    fun parseLoadMorePostsResponseHandlesDatabasePlainTextWithoutLeakingJsonException() {
+        val dbError = "Database connection failed: SQLSTATE[HY000]"
+        val res = SangamParsers.parseLoadMorePostsResponse(dbError)
+        assertFalse(res.ok)
+        assertFalse(res.message.contains("JSONObject"))
+        assertFalse(res.message.contains("java.lang.String"))
+        assertTrue(res.message.contains("डेटाबेस"))
+    }
+
+    @Test
+    fun parseLoadMorePostsResponseFlagsUnknownActionAndMapsFriendlyMessage() {
+        val unknownJson = """{"ok":false,"msg":"Unknown action"}"""
+        val res = SangamParsers.parseLoadMorePostsResponse(unknownJson)
+        assertFalse(res.ok)
+        assertTrue(res.isUnknownAction)
+        assertTrue(res.message.contains("feed.php"))
+    }
+
+    @Test
+    fun parseLoadMorePostsResponseExtractsJsonAfterLeadingPhpNotice() {
+        val noisy = """Notice: Undefined index in feed.php on line 12
+            {"ok":true,"offset":10,"has_more":false,"posts":[{"id":77,"title":"सत्संग","owner":{"id":1,"username":"u","name":"भक्त"}}]}"""
+        val res = SangamParsers.parseLoadMorePostsResponse(noisy)
+        assertTrue(res.ok)
+        assertEquals(10, res.nextOffset)
+        assertEquals(1, res.posts.size)
+        assertEquals(77L, res.posts[0].id)
+    }
+
+    @Test
+    fun parseLoadMorePostsResponseHandlesHtmlErrorPageGracefully() {
+        val html = "<!DOCTYPE html><html><body>500 Server Error</body></html>"
+        val res = SangamParsers.parseLoadMorePostsResponse(html)
+        assertFalse(res.ok)
+        assertFalse(res.message.contains("JSONObject"))
+        assertTrue(res.message.isNotBlank())
+    }
 }

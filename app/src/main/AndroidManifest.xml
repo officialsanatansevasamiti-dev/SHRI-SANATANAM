@@ -49,6 +49,8 @@
                 <data android:scheme="sanatanam" android:host="dashboard" />
                 <data android:scheme="sanatanam" android:host="post" />
                 <data android:scheme="sanatanam" android:host="user" />
+                <data android:scheme="sanatanam" android:host="vedic-astrology" />
+                <data android:scheme="sanatanam" android:host="astrology" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -68,6 +70,8 @@
                 <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/shruti" />
                 <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/login" />
                 <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/register" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/vedic-astrology-" />
+                <data android:scheme="https" android:host="shrisanatanam.com" android:pathPrefix="/astrology" />
 
                 <data android:scheme="http" android:host="shrisanatanam.com" android:path="/" />
                 <data android:scheme="http" android:host="shrisanatanam.com" android:pathPrefix="/granthalay" />

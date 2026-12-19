@@ -196,27 +196,62 @@ object SangamRepository {
     ): Result<SangamLoadMoreResult> = withContext(Dispatchers.IO) {
         runCatching {
             val client = SanatanamNetworkClient.okHttpClient(context)
+            val cleanUser = user.trim().trimStart('@')
+            val encodedUser = if (cleanUser.isNotBlank()) {
+                "&user=" + java.net.URLEncoder.encode(cleanUser, "UTF-8")
+            } else {
+                ""
+            }
+            val url = "${PortalUrls.SANGAM_FEED}?ajax=load_posts&offset=$offset&limit=$limit$encodedUser"
             val payload = JSONObject().apply {
+                put("ajax", "load_posts")
+                put("action", "load_posts")
                 put("offset", offset)
                 put("limit", limit)
-                put("user", user)
+                put("user", cleanUser)
             }.toString()
-            val req = Request.Builder()
-                .url("${PortalUrls.SANGAM_FEED}?ajax=load_posts&offset=$offset&limit=$limit")
-                .header("Accept", "application/json")
+            val postReq = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json, text/plain, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            val postParsed = client.newCall(postReq).execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                 val raw = resp.body?.string().orEmpty()
-                val parsed = SangamParsers.parseLoadMorePostsResponse(raw)
-                parsed.posts.forEach { post ->
-                    if (post.owner.username.isNotBlank() && post.owner.id > 0L) {
-                        resolvedAccountIdsByUsername[post.owner.username.lowercase()] = post.owner.id
-                    }
-                }
-                parsed
+                SangamParsers.parseLoadMorePostsResponse(raw)
             }
+
+            // Some PHP deployments handle ?ajax=load_posts exclusively on GET.
+            // If POST returned "Unknown action", retry once with GET seamlessly.
+            val parsed = if (!postParsed.ok && postParsed.isUnknownAction) {
+                val getReq = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .cacheControl(CacheControl.FORCE_NETWORK)
+                    .get()
+                    .build()
+                runCatching {
+                    client.newCall(getReq).execute().use { resp ->
+                        if (!resp.isSuccessful) postParsed
+                        else {
+                            val raw = resp.body?.string().orEmpty()
+                            SangamParsers.parseLoadMorePostsResponse(raw)
+                        }
+                    }
+                }.getOrDefault(postParsed)
+            } else {
+                postParsed
+            }
+
+            parsed.posts.forEach { post ->
+                if (post.owner.username.isNotBlank() && post.owner.id > 0L) {
+                    resolvedAccountIdsByUsername[post.owner.username.lowercase()] = post.owner.id
+                }
+            }
+            parsed
         }
     }
 
@@ -272,18 +307,26 @@ object SangamRepository {
         runCatching {
             val client = SanatanamNetworkClient.okHttpClient(context)
             val payload = JSONObject().apply {
+                put("ajax", action)
+                put("action", action)
                 put("post_id", postId)
             }.toString()
             val req = Request.Builder()
                 .url("${PortalUrls.SANGAM_FEED}?ajax=$action")
-                .header("Accept", "application/json")
+                .header("Accept", "application/json, text/plain, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                 val raw = resp.body?.string().orEmpty()
-                val json = JSONObject(raw)
+                val json = SangamParsers.extractJsonObject(raw)
+                    ?: return@runCatching SangamPostActionResult(
+                        ok = false,
+                        message = SangamParsers.friendlyServerError(rawBody = raw)
+                    )
                 val ok = json.optBoolean("ok", false)
+                val rawMsg = json.optString("msg", "").ifBlank { json.optString("error", "") }
                 val active = when (action) {
                     "like" -> json.optBoolean("liked", false)
                     "namaskar" -> json.optBoolean("done", json.optBoolean("namaskar", false))
@@ -295,7 +338,7 @@ object SangamRepository {
                     activeState = active,
                     count = json.optInt("count", 0),
                     icon = json.optString("icon", ""),
-                    message = json.optString("msg", "")
+                    message = if (ok) rawMsg else SangamParsers.friendlyServerError(raw, rawMsg)
                 )
             }
         }
@@ -351,9 +394,14 @@ object SangamRepository {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                 val raw = resp.body?.string().orEmpty()
-                val json = JSONObject(raw)
+                val json = SangamParsers.extractJsonObject(raw)
+                    ?: return@runCatching SangamFollowResult(
+                        ok = false,
+                        resolvedAccountId = targetId,
+                        message = SangamParsers.friendlyServerError(rawBody = raw)
+                    )
                 val ok = json.optBoolean("ok", false)
-                val msg = json.optString("msg", "")
+                val msg = json.optString("msg", "").ifBlank { json.optString("error", "") }
                 val requiresLogin = msg.equals("login_required", ignoreCase = true)
                 SangamFollowResult(
                     ok = ok,
@@ -366,7 +414,7 @@ object SangamRepository {
                     } else if (ok) {
                         if (json.optBoolean("is_following", false)) "अब आप फ़ॉलो कर रहे हैं" else "अनफ़ॉलो किया गया"
                     } else {
-                        msg.ifBlank { "फ़ॉलो अपडेट नहीं हो पाया" }
+                        if (msg.isNotBlank()) SangamParsers.friendlyServerError(raw, msg) else "फ़ॉलो अपडेट नहीं हो पाया"
                     }
                 )
             }

@@ -86,7 +86,8 @@ fun SangamPortalScreen(
                     SangamFeedScreen(
                         uiState = uiState,
                         onRefresh = { sangamViewModel.loadInitialFeed(isRefresh = true) },
-                        onLoadMore = { sangamViewModel.loadMoreFeed() },
+                        onLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = false) },
+                        onRetryLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = true) },
                         onStoryClick = { userIdx -> sangamViewModel.openStoryViewer(userIdx) },
                         onFollowClick = { username, id ->
                             sangamViewModel.toggleFollow(username, id, onRequireLogin = onOpenLogin)

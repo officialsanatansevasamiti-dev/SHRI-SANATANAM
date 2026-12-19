@@ -91,24 +91,89 @@ object SangamParsers {
         )
     }
 
+    fun extractJsonObject(raw: String): JSONObject? {
+        val trimmed = raw.trim().removePrefix("\uFEFF")
+        if (trimmed.isEmpty()) return null
+        // Fast path: pure JSON object
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            return runCatching { JSONObject(trimmed) }.getOrNull()
+        }
+        // Fallback: server may have emitted PHP notice/whitespace before JSON body
+        val firstBrace = trimmed.indexOf('{')
+        val lastBrace = trimmed.lastIndexOf('}')
+        if (firstBrace in 0 until lastBrace) {
+            val candidate = trimmed.substring(firstBrace, lastBrace + 1)
+            return runCatching { JSONObject(candidate) }.getOrNull()
+        }
+        return null
+    }
+
+    fun isUnknownActionMessage(message: String): Boolean {
+        val lower = message.trim().lowercase()
+        return lower == "unknown action" ||
+            lower.contains("unknown action") ||
+            lower.contains("invalid action")
+    }
+
+    fun friendlyServerError(rawBody: String, jsonMessage: String = ""): String {
+        val cleanMsg = jsonMessage.trim()
+        if (cleanMsg.isNotEmpty()) {
+            val lower = cleanMsg.lowercase()
+            return when {
+                isUnknownActionMessage(cleanMsg) ->
+                    "सर्वर पर फ़ीड एक्शन उपलब्ध नहीं है (feed.php अपडेट आवश्यक)।"
+                lower.contains("database") || lower.contains("sql") || lower.contains("pdo") ->
+                    "सर्वर डेटाबेस में अस्थायी समस्या है। कृपया कुछ देर बाद पुनः प्रयास करें।"
+                lower.contains("login_required") || lower.contains("unauthorized") ->
+                    "कृपया आगे बढ़ने के लिए लॉगिन करें।"
+                else -> cleanMsg
+            }
+        }
+
+        val sample = rawBody.trim().take(240).lowercase()
+        return when {
+            sample.isEmpty() -> "सर्वर से कोई उत्तर नहीं मिला। कृपया पुनः प्रयास करें।"
+            sample.contains("database") || sample.contains("pdo") || sample.contains("sqlstate") || sample.contains("mysql") ->
+                "सर्वर डेटाबेस में अस्थायी समस्या है। कृपया कुछ देर बाद पुनः प्रयास करें।"
+            sample.contains("unknown action") ->
+                "सर्वर पर फ़ीड एक्शन उपलब्ध नहीं है (feed.php अपडेट आवश्यक)।"
+            sample.startsWith("<") || sample.contains("<html") || sample.contains("<!doctype") ->
+                "सर्वर से अमान्य पेज उत्तर प्राप्त हुआ। कृपया रिफ़्रेश करें।"
+            else -> "और पोस्ट लोड नहीं हो सकीं। कृपया पुनः प्रयास करें।"
+        }
+    }
+
     fun parseLoadMorePostsResponse(jsonStr: String): SangamLoadMoreResult {
+        val obj = extractJsonObject(jsonStr)
+            ?: return SangamLoadMoreResult(
+                ok = false,
+                message = friendlyServerError(rawBody = jsonStr)
+            )
         return runCatching {
-            val obj = JSONObject(jsonStr)
             val ok = obj.optBoolean("ok", false)
-            val msg = obj.optString("msg", "")
+            val rawMsg = obj.optString("msg", "").ifBlank { obj.optString("error", "") }.ifBlank { obj.optString("message", "") }
             val arr = obj.optJSONArray("posts")
             val posts = if (arr != null) parsePostsJsonArray(arr) else emptyList()
             val hasMore = obj.optBoolean("has_more", false) || obj.optInt("has_more", 0) == 1
             val offset = obj.optInt("offset", posts.size)
+            val friendlyMsg = if (ok) {
+                rawMsg
+            } else {
+                friendlyServerError(rawBody = jsonStr, jsonMessage = rawMsg)
+            }
             SangamLoadMoreResult(
                 ok = ok,
                 posts = posts,
                 nextOffset = offset,
                 hasMore = hasMore,
-                message = msg
+                message = friendlyMsg,
+                isUnknownAction = !ok && isUnknownActionMessage(rawMsg)
             )
         }.getOrElse {
-            SangamLoadMoreResult(ok = false, message = it.message ?: "Parse error")
+            SangamLoadMoreResult(
+                ok = false,
+                message = friendlyServerError(rawBody = jsonStr)
+            )
         }
     }
 

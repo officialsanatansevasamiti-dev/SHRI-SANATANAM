@@ -34,6 +34,8 @@ sealed interface SanatanamDeepLinkTarget {
     data class Granthalay(
         val bookTarget: BookPinLaunchTarget
     ) : SanatanamDeepLinkTarget
+
+    data object VedicAstrology : SanatanamDeepLinkTarget
 }
 
 object SanatanamDeepLinkRouter {
@@ -154,6 +156,8 @@ object SanatanamDeepLinkRouter {
 
             "shruti" -> SanatanamDeepLinkTarget.Shruti
 
+            "vedic-astrology", "astrology", "astro" -> SanatanamDeepLinkTarget.VedicAstrology
+
             "search" -> SanatanamDeepLinkTarget.Search
 
             "login" -> SanatanamDeepLinkTarget.Login
@@ -253,6 +257,9 @@ object SanatanamDeepLinkRouter {
             "drishyam" -> SanatanamDeepLinkTarget.Drishyam
 
             "shruti" -> SanatanamDeepLinkTarget.Shruti
+
+            "vedic-astrology-&-guidance", "vedic-astrology-%26-guidance", "astrology", "astro" ->
+                SanatanamDeepLinkTarget.VedicAstrology
 
             "sangam" -> {
                 val subSegs = segments.drop(1)

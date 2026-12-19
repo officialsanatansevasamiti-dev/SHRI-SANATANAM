@@ -39,6 +39,7 @@ data class SangamUiState(
     val isFeedLoading: Boolean = false,
     val isFeedRefreshing: Boolean = false,
     val isFeedLoadingMore: Boolean = false,
+    val feedLoadMoreError: String? = null,
     val feedError: String? = null,
     val stories: List<SangamStoryUser> = emptyList(),
     val suggestions: List<SangamSuggestion> = emptyList(),
@@ -220,6 +221,7 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(
                         isFeedLoading = false,
                         isFeedRefreshing = false,
+                        feedLoadMoreError = null,
                         feedLoadedOnce = true,
                         feedError = null,
                         stories = page.stories,
@@ -250,10 +252,11 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun loadMoreFeed() {
+    fun loadMoreFeed(manualRetry: Boolean = false) {
         val current = _uiState.value
         if (current.isFeedLoadingMore || !current.feedHasMore) return
-        _uiState.update { it.copy(isFeedLoadingMore = true) }
+        if (!manualRetry && current.feedLoadMoreError != null) return
+        _uiState.update { it.copy(isFeedLoadingMore = true, feedLoadMoreError = null) }
         viewModelScope.launch {
             val result = SangamRepository.fetchMoreFeedPosts(
                 context = getApplication(),
@@ -263,10 +266,12 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
             )
             result.onSuccess { res ->
                 if (!res.ok) {
+                    val errMsg = res.message.ifBlank { "और पोस्ट लोड नहीं हो पाईं ⚠️" }
                     _uiState.update {
                         it.copy(
                             isFeedLoadingMore = false,
-                            toastMessage = res.message.ifBlank { "और पोस्ट लोड नहीं हो पाईं ⚠️" }
+                            feedLoadMoreError = errMsg,
+                            toastMessage = errMsg
                         )
                     }
                     return@onSuccess
@@ -275,16 +280,19 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                     val merged = (state.feedPosts + res.posts).distinctBy { it.id }
                     state.copy(
                         isFeedLoadingMore = false,
+                        feedLoadMoreError = null,
                         feedPosts = merged,
                         feedNextOffset = res.nextOffset,
                         feedHasMore = res.hasMore
                     )
                 }
             }.onFailure {
+                val errMsg = "नेटवर्क त्रुटि ⚠️ कृपया पुनः प्रयास करें।"
                 _uiState.update {
                     it.copy(
                         isFeedLoadingMore = false,
-                        toastMessage = "नेटवर्क त्रुटि ⚠️"
+                        feedLoadMoreError = errMsg,
+                        toastMessage = errMsg
                     )
                 }
             }

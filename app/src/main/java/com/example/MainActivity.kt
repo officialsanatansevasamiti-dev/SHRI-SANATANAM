@@ -71,6 +71,7 @@ import com.example.ui.registration.RegistrationPortalScreen
 import com.example.ui.registration.RegistrationReceiptScreen
 import com.example.ui.registration.SamitiRegistrationScreen
 import com.example.ui.registration.SanatanamRegistrationScreen
+import com.example.ui.astrology.VedicAstrologyScreen
 import com.example.ui.sangam.SangamPortalScreen
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.PoppinsFontFamily
@@ -143,7 +144,8 @@ private enum class AppStage {
     DASHBOARD,
     INR_WALLET,
     GRANTHALAY,
-    SANGAM
+    SANGAM,
+    VEDIC_ASTROLOGY
 }
 
 @Composable
@@ -156,6 +158,7 @@ fun ShriSanatanamAppFlow(
     val hostActivity = remember(context) { context.findHostActivity() }
     var stage by rememberSaveable { mutableStateOf(AppStage.SPLASH) }
     var inrWalletReturnStage by rememberSaveable { mutableStateOf(AppStage.DASHBOARD) }
+    var astrologyReturnStage by rememberSaveable { mutableStateOf(AppStage.HOME) }
     var granthalayWalletReturnTick by rememberSaveable { mutableStateOf(0) }
     var pendingGranthalayUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var returnToGranthalayAfterLogin by rememberSaveable { mutableStateOf(false) }
@@ -234,6 +237,10 @@ fun ShriSanatanamAppFlow(
                 lastOpenedGranthalayTargetUrl = target.bookTarget.url
                 stage = AppStage.GRANTHALAY
             }
+            is SanatanamDeepLinkTarget.VedicAstrology -> {
+                astrologyReturnStage = if (isLoggedIn) AppStage.HOME else AppStage.WELCOME
+                stage = AppStage.VEDIC_ASTROLOGY
+            }
         }
     }
 
@@ -304,6 +311,12 @@ fun ShriSanatanamAppFlow(
             onOpenSangam = {
                 AdMobInterstitialManager.showIfEligible(hostActivity) {
                     stage = AppStage.SANGAM
+                }
+            },
+            onOpenAstrology = {
+                astrologyReturnStage = stage
+                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    stage = AppStage.VEDIC_ASTROLOGY
                 }
             },
             modifier = modifier.fillMaxSize()
@@ -615,6 +628,20 @@ fun ShriSanatanamAppFlow(
                         onDeepLinkConsumed = {
                             pendingSangamDestination = null
                             pendingSangamPostTarget = null
+                        }
+                    )
+                }
+
+                AppStage.VEDIC_ASTROLOGY -> {
+                    VedicAstrologyScreen(
+                        initialLanguage = activeLanguage,
+                        onLanguageChange = { activeLanguage = it },
+                        onBackClick = {
+                            stage = if (astrologyReturnStage == AppStage.VEDIC_ASTROLOGY) {
+                                if (SanatanamNetworkClient.isLoggedIn(context)) AppStage.HOME else AppStage.WELCOME
+                            } else {
+                                astrologyReturnStage
+                            }
                         }
                     )
                 }
