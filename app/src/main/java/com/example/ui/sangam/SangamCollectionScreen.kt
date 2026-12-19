@@ -48,6 +48,7 @@ import com.example.ads.SanatanamNativeAd
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamMediaItem
 import com.example.data.SangamPost
+import com.example.data.SangamPostOwner
 import com.example.ui.theme.PoppinsFontFamily
 
 @Composable
@@ -59,7 +60,8 @@ fun SangamCollectionScreen(
     onBackToFeed: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
-    onProfileRestrictedClick: () -> Unit,
+    onProfileRestrictedClick: () -> Unit = {},
+    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null,
     onFollowClick: (username: String, accountId: Long) -> Unit,
     onMessageClick: () -> Unit,
     onLikeClick: (Long) -> Unit,
@@ -266,6 +268,7 @@ fun SangamCollectionScreen(
                                     isFollowBusy = followBusyUsernames.contains(post.owner.username.lowercase()),
                                     isShared = sharedPostIds.contains(post.id),
                                     onProfileRestrictedClick = onProfileRestrictedClick,
+                                    onProfileClick = onProfileClick,
                                     onFollowClick = onFollowClick,
                                     onMessageClick = onMessageClick,
                                     onLikeClick = onLikeClick,

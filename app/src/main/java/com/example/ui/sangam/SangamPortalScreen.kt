@@ -18,6 +18,7 @@ import com.example.data.SanatanamDeepLinkTarget
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamDestination
+import com.example.util.QrAndCardHelper
 
 @Composable
 fun SangamPortalScreen(
@@ -54,61 +55,89 @@ fun SangamPortalScreen(
         }
     }
 
-    SangamShell(
-        uiState = uiState,
-        isLoggedIn = isLoggedIn,
-        onSelectDestination = { dest ->
-            if (dest == SangamDestination.FEED && uiState.currentDestination == SangamDestination.FEED) {
-                sangamViewModel.loadInitialFeed(isRefresh = true)
-            } else {
-                sangamViewModel.navigateTo(dest)
-            }
-        },
-        onOpenSanatanamHome = onOpenSanatanamHome,
-        onOpenDashboard = onOpenDashboard,
-        onOpenLogin = onOpenLogin,
-        onShowComingSoon = { title -> sangamViewModel.showComingSoonDialog(title) },
-        onDismissComingSoon = { sangamViewModel.dismissComingSoonDialog() },
-        onClearToast = { sangamViewModel.clearToast() },
-        modifier = modifier
-    ) {
-        AnimatedContent(
-            targetState = uiState.currentDestination,
-            transitionSpec = {
-                fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
-                    fadeOut(animationSpec = tween(durationMillis = 120))
-            },
-            label = "sangam_destination_transition",
-            modifier = Modifier.fillMaxSize()
-        ) { destination ->
-            when (destination) {
-                SangamDestination.FEED -> {
-                    SangamFeedScreen(
-                        uiState = uiState,
-                        onRefresh = { sangamViewModel.loadInitialFeed(isRefresh = true) },
-                        onLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = false) },
-                        onRetryLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = true) },
-                        onStoryClick = { userIdx -> sangamViewModel.openStoryViewer(userIdx) },
-                        onFollowClick = { username, id ->
-                            sangamViewModel.toggleFollow(username, id, onRequireLogin = onOpenLogin)
-                        },
-                        onProfileRestrictedClick = { sangamViewModel.showProfileComingSoon() },
-                        onMessageClick = { sangamViewModel.showComingSoonDialog("संवाद (Samvad)") },
-                        onLikeClick = { postId -> sangamViewModel.toggleLike(postId) },
-                        onNamaskarClick = { postId -> sangamViewModel.toggleNamaskar(postId) },
-                        onShareClick = { post -> sangamViewModel.openShareSheet(post) },
-                        onSaveClick = { postId -> sangamViewModel.toggleSave(postId) },
-                        onMediaClick = { post, media, slideIdx, total ->
-                            sangamViewModel.openLightbox(post, media, slideIdx, total)
-                        },
-                        onOpenDrishyamPlaceholder = {
-                            sangamViewModel.navigateTo(SangamDestination.DRISHYAM)
-                        },
-                        onClearDeepLinkFilter = {
-                            sangamViewModel.clearDeepLinkPostOrUserFilter()
-                        }
-                    )
+    if (uiState.currentDestination == SangamDestination.USER_PROFILE) {
+        val isHi = SanatanamNetworkClient.loadCachedProfile(context)?.preferredLanguage?.equals("en", ignoreCase = true) != true
+        val activeUserKey = uiState.activeProfileUsername.trim().lowercase()
+        SangamUserProfileScreen(
+            username = uiState.activeProfileUsername,
+            profile = uiState.userProfileData,
+            isLoading = uiState.isProfileLoading,
+            errorMessage = uiState.profileError,
+            isFollowBusy = uiState.followBusyUsernames.contains(activeUserKey),
+            isHi = isHi,
+            onBackClick = {
+                if (!sangamViewModel.navigateBack()) {
+                    onOpenSanatanamHome()
                 }
+            },
+            onRetry = { sangamViewModel.retryActiveProfile() },
+            onToggleFollow = { sangamViewModel.toggleActiveProfileFollow(onRequireLogin = onOpenLogin) },
+            onOpenDashboard = onOpenDashboard,
+            onOpenSearch = { sangamViewModel.navigateTo(SangamDestination.SEARCH) },
+            onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
+            onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
+            modifier = modifier
+        )
+    } else {
+        SangamShell(
+            uiState = uiState,
+            isLoggedIn = isLoggedIn,
+            onSelectDestination = { dest ->
+                if (dest == SangamDestination.FEED && uiState.currentDestination == SangamDestination.FEED) {
+                    sangamViewModel.loadInitialFeed(isRefresh = true)
+                } else {
+                    sangamViewModel.navigateTo(dest)
+                }
+            },
+            onOpenSanatanamHome = onOpenSanatanamHome,
+            onOpenDashboard = onOpenDashboard,
+            onOpenLogin = onOpenLogin,
+            onOpenOwnProfile = { sangamViewModel.openOwnProfile(onRequireLogin = onOpenLogin) },
+            onShowComingSoon = { title -> sangamViewModel.showComingSoonDialog(title) },
+            onDismissComingSoon = { sangamViewModel.dismissComingSoonDialog() },
+            onClearToast = { sangamViewModel.clearToast() },
+            modifier = modifier
+        ) {
+            AnimatedContent(
+                targetState = uiState.currentDestination,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(durationMillis = 160)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 120))
+                },
+                label = "sangam_destination_transition",
+                modifier = Modifier.fillMaxSize()
+            ) { destination ->
+                when (destination) {
+                    SangamDestination.FEED -> {
+                        SangamFeedScreen(
+                            uiState = uiState,
+                            onRefresh = { sangamViewModel.loadInitialFeed(isRefresh = true) },
+                            onLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = false) },
+                            onRetryLoadMore = { sangamViewModel.loadMoreFeed(manualRetry = true) },
+                            onStoryClick = { userIdx -> sangamViewModel.openStoryViewer(userIdx) },
+                            onFollowClick = { username, id ->
+                                sangamViewModel.toggleFollow(username, id, onRequireLogin = onOpenLogin)
+                            },
+                            onProfileRestrictedClick = { sangamViewModel.showProfileComingSoon() },
+                            onProfileClick = { username, owner ->
+                                sangamViewModel.openUserProfile(username = username, seedOwner = owner)
+                            },
+                            onMessageClick = { sangamViewModel.showComingSoonDialog("संवाद (Samvad)") },
+                            onLikeClick = { postId -> sangamViewModel.toggleLike(postId) },
+                            onNamaskarClick = { postId -> sangamViewModel.toggleNamaskar(postId) },
+                            onShareClick = { post -> sangamViewModel.openShareSheet(post) },
+                            onSaveClick = { postId -> sangamViewModel.toggleSave(postId) },
+                            onMediaClick = { post, media, slideIdx, total ->
+                                sangamViewModel.openLightbox(post, media, slideIdx, total)
+                            },
+                            onOpenDrishyamPlaceholder = {
+                                sangamViewModel.navigateTo(SangamDestination.DRISHYAM)
+                            },
+                            onClearDeepLinkFilter = {
+                                sangamViewModel.clearDeepLinkPostOrUserFilter()
+                            }
+                        )
+                    }
 
                 SangamDestination.HOME -> {
                     SangamHomePlaceholderScreen(
@@ -153,6 +182,9 @@ fun SangamPortalScreen(
                         onRetry = { sangamViewModel.loadCollection(kind, forceRefresh = true) },
                         onLoadMore = { sangamViewModel.loadMoreCollection(kind) },
                         onProfileRestrictedClick = { sangamViewModel.showProfileComingSoon() },
+                        onProfileClick = { username, owner ->
+                            sangamViewModel.openUserProfile(username = username, seedOwner = owner)
+                        },
                         onFollowClick = { username, id ->
                             sangamViewModel.toggleFollow(username, id, onRequireLogin = onOpenLogin)
                         },
@@ -166,7 +198,10 @@ fun SangamPortalScreen(
                         }
                     )
                 }
+
+                SangamDestination.USER_PROFILE -> Unit
             }
+        }
         }
     }
 

@@ -8,7 +8,8 @@ enum class SangamDestination {
     SHRUTI,
     LIKED,
     NAMASKAR,
-    SAVED
+    SAVED,
+    USER_PROFILE
 }
 
 data class SangamDeepLinkResolutionResult(

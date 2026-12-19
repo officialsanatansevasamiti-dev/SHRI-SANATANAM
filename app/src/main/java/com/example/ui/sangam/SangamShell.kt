@@ -92,6 +92,7 @@ fun SangamShell(
     onOpenSanatanamHome: () -> Unit,
     onOpenDashboard: () -> Unit,
     onOpenLogin: () -> Unit,
+    onOpenOwnProfile: () -> Unit = {},
     onShowComingSoon: (String) -> Unit,
     onDismissComingSoon: () -> Unit,
     onClearToast: () -> Unit,
@@ -142,6 +143,10 @@ fun SangamShell(
                 onOpenDashboard = {
                     scope.launch { drawerState.close() }
                     onOpenDashboard()
+                },
+                onOpenOwnProfile = {
+                    scope.launch { drawerState.close() }
+                    onOpenOwnProfile()
                 },
                 onOpenLogin = {
                     scope.launch { drawerState.close() }
@@ -709,6 +714,7 @@ private fun SangamDrawerSheet(
     onOpenShruti: () -> Unit,
     onOpenSamvad: () -> Unit,
     onOpenDashboard: () -> Unit,
+    onOpenOwnProfile: () -> Unit,
     onOpenLogin: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -852,6 +858,13 @@ private fun SangamDrawerSheet(
                 )
 
                 if (isLoggedIn) {
+                    SangamDrawerEntry(
+                        emoji = "🪪",
+                        label = "मेरी प्रोफ़ाइल",
+                        selected = currentDestination == SangamDestination.USER_PROFILE,
+                        testTag = "drawer_item_my_profile",
+                        onClick = onOpenOwnProfile
+                    )
                     SangamDrawerEntry(
                         emoji = "👤",
                         label = "मेरा डैशबोर्ड",

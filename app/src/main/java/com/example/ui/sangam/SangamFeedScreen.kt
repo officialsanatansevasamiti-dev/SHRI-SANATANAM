@@ -69,6 +69,7 @@ import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamMediaItem
 import com.example.data.SangamPost
+import com.example.data.SangamPostOwner
 import com.example.data.SangamStoryUser
 import com.example.data.SangamSuggestion
 import com.example.ui.theme.PoppinsFontFamily
@@ -81,7 +82,8 @@ fun SangamFeedScreen(
     onLoadMore: () -> Unit,
     onStoryClick: (Int) -> Unit,
     onFollowClick: (username: String, accountId: Long) -> Unit,
-    onProfileRestrictedClick: () -> Unit,
+    onProfileRestrictedClick: () -> Unit = {},
+    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null,
     onMessageClick: () -> Unit,
     onLikeClick: (Long) -> Unit,
     onNamaskarClick: (Long) -> Unit,
@@ -373,6 +375,7 @@ fun SangamFeedScreen(
                                     isFollowBusy = uiState.followBusyUsernames.contains(focusedPost.owner.username.lowercase()),
                                     isShared = uiState.sharedPostIds.contains(focusedPost.id),
                                     onProfileRestrictedClick = onProfileRestrictedClick,
+                                    onProfileClick = onProfileClick,
                                     onFollowClick = onFollowClick,
                                     onMessageClick = onMessageClick,
                                     onLikeClick = onLikeClick,
@@ -443,7 +446,8 @@ fun SangamFeedScreen(
                                 followBusyUsernames = uiState.followBusyUsernames,
                                 onStoryClick = onStoryClick,
                                 onFollowSuggestion = onFollowClick,
-                                onProfileRestrictedClick = onProfileRestrictedClick
+                                onProfileRestrictedClick = onProfileRestrictedClick,
+                                onProfileClick = onProfileClick
                             )
                         }
                     }
@@ -463,6 +467,7 @@ fun SangamFeedScreen(
                                 isFollowBusy = uiState.followBusyUsernames.contains(post.owner.username.lowercase()),
                                 isShared = uiState.sharedPostIds.contains(post.id),
                                 onProfileRestrictedClick = onProfileRestrictedClick,
+                                onProfileClick = onProfileClick,
                                 onFollowClick = onFollowClick,
                                 onMessageClick = onMessageClick,
                                 onLikeClick = onLikeClick,
@@ -656,7 +661,8 @@ private fun SangamStoriesAndSuggestionsSection(
     followBusyUsernames: Set<String>,
     onStoryClick: (Int) -> Unit,
     onFollowSuggestion: (username: String, accountId: Long) -> Unit,
-    onProfileRestrictedClick: () -> Unit
+    onProfileRestrictedClick: () -> Unit,
+    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -733,7 +739,21 @@ private fun SangamStoriesAndSuggestionsSection(
                         onFollowClick = {
                             onFollowSuggestion(suggestion.username, suggestion.accountId)
                         },
-                        onAvatarClick = onProfileRestrictedClick
+                        onAvatarClick = {
+                            if (onProfileClick != null && suggestion.username.isNotBlank()) {
+                                onProfileClick(
+                                    suggestion.username,
+                                    SangamPostOwner(
+                                        id = suggestion.accountId,
+                                        username = suggestion.username,
+                                        name = suggestion.name,
+                                        photo = suggestion.photo
+                                    )
+                                )
+                            } else {
+                                onProfileRestrictedClick()
+                            }
+                        }
                     )
                 }
             }

@@ -3,13 +3,18 @@ package com.example.ui.sangam
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamDestination
 import com.example.data.SangamMediaItem
 import com.example.data.SangamPost
+import com.example.data.SangamPostOwner
 import com.example.data.SangamRepository
 import com.example.data.SangamStoryUser
 import com.example.data.SangamSuggestion
+import com.example.data.SangamUserProfileData
+import com.example.data.SangamUserProfileRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,7 +67,11 @@ data class SangamUiState(
     val toastMessage: String? = null,
     val lightboxTarget: SangamLightboxTarget? = null,
     val sharePost: SangamPost? = null,
-    val activeStoryUserIndex: Int? = null
+    val activeStoryUserIndex: Int? = null,
+    val activeProfileUsername: String = "",
+    val userProfileData: SangamUserProfileData? = null,
+    val isProfileLoading: Boolean = false,
+    val profileError: String? = null
 ) {
     val currentDestination: SangamDestination
         get() = backStack.lastOrNull() ?: SangamDestination.FEED
@@ -75,6 +84,7 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(SangamUiState())
     val uiState: StateFlow<SangamUiState> = _uiState.asStateFlow()
+    private var profileLoadJob: Job? = null
 
     init {
         loadInitialFeed()
@@ -513,11 +523,28 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                                 )
                             } else fp
                         }
+                        val updatedActiveProfile = state.userProfileData?.let { prof ->
+                            if (prof.username.equals(username, ignoreCase = true)) {
+                                val nextFollowers = if (res.followersCount > 0) {
+                                    res.followersCount
+                                } else {
+                                    val delta = if (res.isFollowing && !prof.isFollowing) 1
+                                    else if (!res.isFollowing && prof.isFollowing) -1 else 0
+                                    (prof.followersCount + delta).coerceAtLeast(0)
+                                }
+                                prof.copy(
+                                    isFollowing = res.isFollowing,
+                                    followersCount = nextFollowers,
+                                    sangamId = if (prof.sangamId > 0L) prof.sangamId else res.resolvedAccountId
+                                )
+                            } else prof
+                        }
                         state.copy(
                             followBusyUsernames = busy,
                             feedPosts = updatedFeed,
                             suggestions = updatedSuggestions,
                             deepLinkedFocusedPost = updatedFocused,
+                            userProfileData = updatedActiveProfile,
                             toastMessage = if (res.isFollowing) "अब आप फ़ॉलो कर रहे हैं ✓" else "अनफ़ॉलो किया गया"
                         )
                     }
@@ -561,6 +588,146 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeLightbox() {
         _uiState.update { it.copy(lightboxTarget = null) }
+    }
+
+    fun openUserProfile(
+        username: String,
+        seedOwner: SangamPostOwner? = null,
+        seedProfile: SangamUserProfileData? = null
+    ) {
+        val cleanUser = username.trim().trimStart('@')
+        if (cleanUser.isBlank()) {
+            showToast("प्रोफ़ाइल उपलब्ध नहीं है")
+            return
+        }
+
+        val cachedOwn = SanatanamNetworkClient.loadCachedProfile(getApplication())
+        val isLikelyOwn = cachedOwn != null && cachedOwn.username.equals(cleanUser, ignoreCase = true)
+
+        val resolvedSeed = seedProfile ?: seedOwner?.let { owner ->
+            val knownPosts = _uiState.value.feedPosts.filter {
+                it.owner.username.equals(cleanUser, ignoreCase = true)
+            }
+            SangamUserProfileData(
+                username = cleanUser,
+                sangamId = owner.id,
+                nameHi = owner.name,
+                nameEn = owner.name,
+                profilePhotoUrl = owner.photo,
+                profileFrameUrl = owner.frame,
+                badgeIconUrl = owner.badge,
+                membershipLabel = owner.badgeLabel,
+                followersCount = owner.followers,
+                isOwnProfile = isLikelyOwn,
+                isFollowing = knownPosts.firstOrNull()?.isFollowed ?: false,
+                profileUrl = "https://shrisanatanam.com/sangam/$cleanUser"
+            )
+        } ?: if (isLikelyOwn && cachedOwn != null) {
+            val locParts = listOf(cachedOwn.tahsil, cachedOwn.district, cachedOwn.state, cachedOwn.country)
+                .filter { it.isNotBlank() }
+                .distinct()
+            SangamUserProfileData(
+                username = cleanUser,
+                nameHi = cachedOwn.naamHindi,
+                nameEn = cachedOwn.nameEnglish,
+                profilePhotoUrl = cachedOwn.profilePhoto1x1,
+                coverPhotoUrl = cachedOwn.coverPhoto16x9,
+                profileFrameUrl = cachedOwn.profileFrame,
+                badgeIconUrl = cachedOwn.badgeIcon,
+                membershipLabel = cachedOwn.membershipLabel,
+                padTitle = cachedOwn.padTitle.ifBlank { cachedOwn.pad },
+                bio = cachedOwn.bio,
+                locationText = locParts.joinToString(", "),
+                isOwnProfile = true,
+                orgName = cachedOwn.orgName,
+                orgTagline = cachedOwn.orgTagline,
+                orgPhotoUrl = cachedOwn.orgPhoto,
+                orgLink = cachedOwn.orgLink,
+                profileUrl = "https://shrisanatanam.com/sangam/$cleanUser"
+            )
+        } else {
+            null
+        }
+
+        _uiState.update { state ->
+            val nextStack = if (state.currentDestination == SangamDestination.USER_PROFILE) {
+                state.backStack
+            } else {
+                state.backStack.filterNot { it == SangamDestination.USER_PROFILE } + SangamDestination.USER_PROFILE
+            }
+            state.copy(
+                backStack = nextStack,
+                activeProfileUsername = cleanUser,
+                userProfileData = resolvedSeed,
+                isProfileLoading = true,
+                profileError = null
+            )
+        }
+
+        profileLoadJob?.cancel()
+        profileLoadJob = viewModelScope.launch {
+            val result = SangamUserProfileRepository.fetchUserProfile(
+                context = getApplication(),
+                username = cleanUser,
+                seed = resolvedSeed
+            )
+            result.onSuccess { fetched ->
+                _uiState.update { state ->
+                    if (!state.activeProfileUsername.equals(cleanUser, ignoreCase = true)) {
+                        state
+                    } else {
+                        state.copy(
+                            userProfileData = fetched,
+                            isProfileLoading = false,
+                            profileError = null
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update { state ->
+                    if (!state.activeProfileUsername.equals(cleanUser, ignoreCase = true)) {
+                        state
+                    } else {
+                        state.copy(
+                            isProfileLoading = false,
+                            profileError = if (state.userProfileData == null) {
+                                err.message ?: "प्रोफ़ाइल लोड नहीं हो सकी"
+                            } else {
+                                null
+                            },
+                            toastMessage = if (state.userProfileData != null) {
+                                "ताज़ा प्रोफ़ाइल जानकारी लोड नहीं हो सकी ⚠️"
+                            } else {
+                                state.toastMessage
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryActiveProfile() {
+        val state = _uiState.value
+        val uname = state.activeProfileUsername
+        if (uname.isNotBlank()) {
+            openUserProfile(username = uname, seedProfile = state.userProfileData)
+        }
+    }
+
+    fun openOwnProfile(onRequireLogin: () -> Unit) {
+        val cached = SanatanamNetworkClient.loadCachedProfile(getApplication())
+        val uname = cached?.username.orEmpty().trim().trimStart('@')
+        if (uname.isBlank() || uname == "sanatan_member") {
+            onRequireLogin()
+            return
+        }
+        openUserProfile(username = uname)
+    }
+
+    fun toggleActiveProfileFollow(onRequireLogin: () -> Unit = {}) {
+        val prof = _uiState.value.userProfileData ?: return
+        toggleFollow(prof.username, prof.sangamId, onRequireLogin = onRequireLogin)
     }
 
     fun showProfileComingSoon() {

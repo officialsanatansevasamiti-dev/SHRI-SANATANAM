@@ -60,6 +60,7 @@ import com.example.R
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamMediaItem
 import com.example.data.SangamPost
+import com.example.data.SangamPostOwner
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.util.QrAndCardHelper
 
@@ -68,7 +69,8 @@ fun SangamPostCard(
     post: SangamPost,
     isFollowBusy: Boolean,
     isShared: Boolean = false,
-    onProfileRestrictedClick: () -> Unit,
+    onProfileRestrictedClick: () -> Unit = {},
+    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null,
     onFollowClick: (username: String, accountId: Long) -> Unit,
     onMessageClick: () -> Unit,
     onLikeClick: (Long) -> Unit,
@@ -101,12 +103,18 @@ fun SangamPostCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Clickable author identity -> shows Profile coming-soon notice (explicitly NOT opening profile page)
+                // Clickable author identity -> opens Sangam User Profile (user.php template)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onProfileRestrictedClick)
+                        .clickable {
+                            if (onProfileClick != null && post.owner.username.isNotBlank()) {
+                                onProfileClick(post.owner.username, post.owner)
+                            } else {
+                                onProfileRestrictedClick()
+                            }
+                        }
                         .testTag("post_author_header_${post.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -317,7 +325,14 @@ fun SangamPostCard(
                                 )
                             },
                             text = { Text("प्रोफ़ाइल", fontFamily = PoppinsFontFamily, fontSize = 13.5.sp, color = SangamMaroonDarkInk) },
-                            onClick = { menuExpanded = false; onProfileRestrictedClick() }
+                            onClick = {
+                                menuExpanded = false
+                                if (onProfileClick != null && post.owner.username.isNotBlank()) {
+                                    onProfileClick(post.owner.username, post.owner)
+                                } else {
+                                    onProfileRestrictedClick()
+                                }
+                            }
                         )
                         DropdownMenuItem(
                             leadingIcon = {
