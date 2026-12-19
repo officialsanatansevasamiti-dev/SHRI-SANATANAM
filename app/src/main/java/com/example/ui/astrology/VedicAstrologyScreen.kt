@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -57,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,7 +73,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.data.AstroHistoryCategory
+import com.example.data.AstroHistoryEntry
 import com.example.data.AstroSlideshow
+import com.example.data.AstrologyLocalStore
+import com.example.data.SanatanamNetworkClient
+import com.example.data.SanatanamRepository
+import com.example.data.SavedKundaliEntry
 import com.example.data.VedicAstrologyRepository
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.theme.PoppinsFontFamily
@@ -90,6 +96,11 @@ fun VedicAstrologyScreen(
     initialLanguage: AppLanguage = AppLanguage.HI,
     onLanguageChange: (AppLanguage) -> Unit = {},
     onBackClick: () -> Unit,
+    onOpenAppHome: () -> Unit = onBackClick,
+    isLoggedInOverride: Boolean? = null,
+    userNameOverride: String? = null,
+    userHandleOverride: String? = null,
+    userPhotoUrlOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -98,12 +109,34 @@ fun VedicAstrologyScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    var activeTab by rememberSaveable { mutableStateOf(AstroTab.DASHBOARD) }
+    var samvadModeKey by rememberSaveable { mutableStateOf<String?>(null) }
+
     var topSlideshow by remember { mutableStateOf(AstroSlideshow()) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
+
+    // Real user session & profile (photo + name) — NO Login/Register button in drawer
+    val isLoggedIn = isLoggedInOverride ?: remember(context) { SanatanamNetworkClient.isLoggedIn(context) }
+    var loadedProfile by remember(context) { mutableStateOf(SanatanamNetworkClient.loadCachedProfile(context)) }
+
+    // Real persisted local records (no mock/fake items)
+    var savedKundalis by remember(context) { mutableStateOf(AstrologyLocalStore.loadKundalis(context)) }
+    var historyItems by remember(context) { mutableStateOf(AstrologyLocalStore.loadHistory(context)) }
 
     // Fetch live server-rendered [slideshow id="2"] from render_slideshow.php output
     LaunchedEffect(Unit) {
         topSlideshow = VedicAstrologyRepository.fetchTopSlideshow(context)
+    }
+
+    // Refresh logged-in user profile in background so avatar photo & name are always fresh
+    LaunchedEffect(isLoggedIn) {
+        if (isLoggedIn && userNameOverride == null) {
+            runCatching {
+                SanatanamRepository(context).fetchDashboard().onSuccess { fresh ->
+                    loadedProfile = fresh
+                }
+            }
+        }
     }
 
     LaunchedEffect(toastMsg) {
@@ -113,19 +146,59 @@ fun VedicAstrologyScreen(
         }
     }
 
+    val effectiveUserName = remember(userNameOverride, loadedProfile, isHi, isLoggedIn) {
+        if (!isLoggedIn) ""
+        else userNameOverride ?: loadedProfile?.let { p ->
+            if (isHi) p.naamHindi.ifBlank { p.nameEnglish }.ifBlank { p.username }
+            else p.nameEnglish.ifBlank { p.naamHindi }.ifBlank { p.username }
+        }.orEmpty()
+    }
+
+    val effectiveUserHandle = remember(userHandleOverride, loadedProfile, isLoggedIn) {
+        if (!isLoggedIn) ""
+        else userHandleOverride ?: loadedProfile?.username.orEmpty()
+    }
+
+    val effectiveUserPhoto = remember(userPhotoUrlOverride, loadedProfile, isLoggedIn) {
+        if (!isLoggedIn) ""
+        else userPhotoUrlOverride ?: loadedProfile?.profilePhoto1x1.orEmpty()
+    }
+
+    val effectiveUserSubtitle = remember(loadedProfile, isHi, isLoggedIn) {
+        if (!isLoggedIn) ""
+        else loadedProfile?.effectiveMembershipLabel?.ifBlank {
+            if (isHi) "सनातनम् साधक" else "Sanatanam Member"
+        } ?: if (isHi) "सनातनम् साधक" else "Sanatanam Member"
+    }
+
     val setLanguage: (AppLanguage) -> Unit = { target ->
         activeLanguage = target
         onLanguageChange(target)
     }
 
-    val showComingSoon: () -> Unit = {
-        toastMsg = if (isHi) "जल्द उपलब्ध होगा" else "Coming soon"
+    val showToast: (String) -> Unit = { msg -> toastMsg = msg }
+
+    val logHistory: (AstroHistoryEntry) -> Unit = { entry ->
+        historyItems = AstrologyLocalStore.addHistoryEntry(context, entry)
     }
 
-    val openUrlOrToast: (String) -> Unit = { url ->
+    val openUrlOrToast: (String, String?, String?) -> Unit = { url, titleHi, titleEn ->
         if (url.isBlank()) {
-            showComingSoon()
+            toastMsg = if (isHi) "जल्द उपलब्ध होगा" else "Coming soon"
         } else {
+            if (!titleHi.isNullOrBlank() || !titleEn.isNullOrBlank()) {
+                logHistory(
+                    AstroHistoryEntry(
+                        category = AstroHistoryCategory.SERVICE,
+                        titleHi = titleHi.orEmpty().ifBlank { titleEn.orEmpty() },
+                        titleEn = titleEn.orEmpty().ifBlank { titleHi.orEmpty() },
+                        subtitleHi = "पोर्टल सेवा खोली गई",
+                        subtitleEn = "Portal service opened",
+                        statusHi = "देखा गया",
+                        statusEn = "Viewed"
+                    )
+                )
+            }
             openAstroExternalUrl(context, url) {
                 toastMsg = if (isHi) "लिंक खोला नहीं जा सका" else "Unable to open link"
             }
@@ -133,7 +206,37 @@ fun VedicAstrologyScreen(
     }
 
     val handleServiceClick: (AstroServiceDef) -> Unit = { def ->
-        openUrlOrToast(def.url)
+        when (def.key) {
+            "bookCall", "bookMeeting", "contactAstro", "prashnVishleshan" -> {
+                samvadModeKey = def.key
+                activeTab = AstroTab.SAMVAD
+            }
+            "history" -> {
+                activeTab = AstroTab.HISTORY
+            }
+            "myKundali", "allKundali", "kundaliBanwayein", "patrika" -> {
+                activeTab = AstroTab.MY_KUNDALI
+            }
+            else -> {
+                if (def.url.isNotBlank()) {
+                    openUrlOrToast(def.url, def.titleHi, def.titleEn)
+                } else {
+                    logHistory(
+                        AstroHistoryEntry(
+                            category = AstroHistoryCategory.SERVICE,
+                            titleHi = def.titleHi,
+                            titleEn = def.titleEn,
+                            subtitleHi = "ज्योतिषीय सेवा परामर्श के लिए संवाद में जाएँ",
+                            subtitleEn = "Opened from Vedic Astrology dashboard",
+                            statusHi = "परामर्श",
+                            statusEn = "Consult"
+                        )
+                    )
+                    samvadModeKey = "prashnVishleshan"
+                    activeTab = AstroTab.SAMVAD
+                }
+            }
+        }
     }
 
     val greeting = remember(isHi) {
@@ -151,10 +254,10 @@ fun VedicAstrologyScreen(
     }
 
     BackHandler {
-        if (drawerState.isOpen) {
-            scope.launch { drawerState.close() }
-        } else {
-            onBackClick()
+        when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            activeTab != AstroTab.DASHBOARD -> activeTab = AstroTab.DASHBOARD
+            else -> onBackClick()
         }
     }
 
@@ -163,18 +266,19 @@ fun VedicAstrologyScreen(
         drawerContent = {
             AstroFullDrawerSheet(
                 isHi = isHi,
+                isLoggedIn = isLoggedIn,
+                userDisplayName = effectiveUserName,
+                userHandle = effectiveUserHandle,
+                userSubtitle = effectiveUserSubtitle,
+                userPhotoUrl = effectiveUserPhoto,
                 onClose = { scope.launch { drawerState.close() } },
-                onLoginClick = {
-                    scope.launch { drawerState.close() }
-                    openUrlOrToast(VedicAstrologyContent.LINK_LOGIN)
-                },
                 onItemClick = { def ->
                     scope.launch { drawerState.close() }
                     handleServiceClick(def)
                 },
                 onBackToPortal = {
                     scope.launch { drawerState.close() }
-                    onBackClick()
+                    onOpenAppHome()
                 }
             )
         },
@@ -207,145 +311,296 @@ fun VedicAstrologyScreen(
                     onSelectLanguage = setLanguage
                 )
 
-                // Scrollable Dashboard Content
-                LazyColumn(
-                    contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp, start = 18.dp, end = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(28.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                ) {
-                    // 1) Top Server-Rendered Slideshow ([slideshow id="2"] from render_slideshow.php)
-                    if (topSlideshow.slides.isNotEmpty()) {
-                        item(key = "astro_top_slideshow") {
-                            AstroTopSlideshowBanner(
-                                slideshow = topSlideshow,
-                                onSlideClick = { link -> openUrlOrToast(link) }
-                            )
-                        }
-                    }
+                // Active Tab Body
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Crossfade(
+                        targetState = activeTab,
+                        animationSpec = tween(200),
+                        label = "astro_tab_switch"
+                    ) { tab ->
+                        when (tab) {
+                            AstroTab.DASHBOARD -> {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(
+                                        top = 14.dp,
+                                        bottom = 122.dp,
+                                        start = 18.dp,
+                                        end = 18.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(28.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    // 1) Top Server-Rendered Slideshow ([slideshow id="2"] from render_slideshow.php)
+                                    if (topSlideshow.slides.isNotEmpty()) {
+                                        item(key = "astro_top_slideshow") {
+                                            AstroTopSlideshowBanner(
+                                                slideshow = topSlideshow,
+                                                onSlideClick = { link -> openUrlOrToast(link, "बैनर विवरण", "Banner Link") }
+                                            )
+                                        }
+                                    }
 
-                    // 2) Hero Section with Spinning Hindi Zodiac Wheel & Search Bar
-                    item(key = "astro_hero") {
-                        AstroHeroSection(
-                            isHi = isHi,
-                            greeting = greeting,
-                            onSearchClick = { openUrlOrToast(VedicAstrologyContent.LINK_SEARCH) }
-                        )
-                    }
+                                    // 2) Hero Section with Spinning Hindi Zodiac Wheel & Search Bar
+                                    item(key = "astro_hero") {
+                                        AstroHeroSection(
+                                            isHi = isHi,
+                                            greeting = greeting,
+                                            onSearchClick = {
+                                                openUrlOrToast(
+                                                    VedicAstrologyContent.LINK_SEARCH,
+                                                    "जन्म कुंडली खोजें",
+                                                    "Search Janm Kundali"
+                                                )
+                                            }
+                                        )
+                                    }
 
-                    // 3) Today's Sanatan Panchang Card
-                    item(key = "astro_panchang") {
-                        AstroPanchangBannerCard(
-                            isHi = isHi,
-                            todayFormatted = todayFormatted,
-                            onClick = { openUrlOrToast(VedicAstrologyContent.LINK_PANCHANG) }
-                        )
-                    }
+                                    // 3) Today's Sanatan Panchang Card
+                                    item(key = "astro_panchang") {
+                                        AstroPanchangBannerCard(
+                                            isHi = isHi,
+                                            todayFormatted = todayFormatted,
+                                            onClick = {
+                                                openUrlOrToast(
+                                                    VedicAstrologyContent.LINK_PANCHANG,
+                                                    "सनातन पंचांग",
+                                                    "Sanatan Panchang"
+                                                )
+                                            }
+                                        )
+                                    }
 
-                    // 4) Core Services — Kundali Services
-                    item(key = "astro_kundali_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            AstroSectionHeading(
-                                eyebrow = if (isHi) "मुख्य सेवाएँ" else "Core services",
-                                titleStart = if (isHi) "कुंडली " else "Kundali ",
-                                titleGradient = if (isHi) "सेवाएँ" else "services"
-                            )
-                            AstroFeaturedKundaliRow(
-                                isHi = isHi,
-                                onCreateClick = showComingSoon,
-                                onMilanClick = showComingSoon
-                            )
-                            AstroDashedServiceGrid(
-                                items = VedicAstrologyContent.kundaliGridKeys.map {
-                                    VedicAstrologyContent.servicesByKey.getValue(it)
-                                },
-                                isHi = isHi,
-                                onItemClick = handleServiceClick
-                            )
-                        }
-                    }
+                                    // 4) Core Services — Kundali Services
+                                    item(key = "astro_kundali_section") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            AstroSectionHeading(
+                                                eyebrow = if (isHi) "मुख्य सेवाएँ" else "Core services",
+                                                titleStart = if (isHi) "कुंडली " else "Kundali ",
+                                                titleGradient = if (isHi) "सेवाएँ" else "services"
+                                            )
+                                            AstroFeaturedKundaliRow(
+                                                isHi = isHi,
+                                                onCreateClick = { activeTab = AstroTab.MY_KUNDALI },
+                                                onMilanClick = {
+                                                    samvadModeKey = "contactAstro"
+                                                    activeTab = AstroTab.SAMVAD
+                                                }
+                                            )
+                                            AstroDashedServiceGrid(
+                                                items = VedicAstrologyContent.kundaliGridKeys.map {
+                                                    VedicAstrologyContent.servicesByKey.getValue(it)
+                                                },
+                                                isHi = isHi,
+                                                onItemClick = handleServiceClick
+                                            )
+                                        }
+                                    }
 
-                    // 5) 18-Slide Question Analysis Carousel (exact s0..s6 gradients, bobbing icon, quote box, dots, chips)
-                    item(key = "astro_prashn_section") {
-                        AstroQuestionSlideshowSection(
-                            isHi = isHi,
-                            onAskQuestion = showComingSoon
-                        )
-                    }
+                                    // 5) 18-Slide Question Analysis Carousel
+                                    item(key = "astro_prashn_section") {
+                                        AstroQuestionSlideshowSection(
+                                            isHi = isHi,
+                                            onAskQuestion = {
+                                                samvadModeKey = "prashnVishleshan"
+                                                activeTab = AstroTab.SAMVAD
+                                            }
+                                        )
+                                    }
 
-                    // 6) Guidance & Remedies (alt gold-gradient tiles)
-                    item(key = "astro_guidance_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            AstroSectionHeading(
-                                eyebrow = if (isHi) "परामर्श सेवाएँ" else "Guidance",
-                                titleStart = if (isHi) "मार्गदर्शन व " else "Guidance & ",
-                                titleGradient = if (isHi) "उपाय" else "remedies"
-                            )
-                            AstroDashedServiceGrid(
-                                items = VedicAstrologyContent.guidanceGridKeys.map {
-                                    VedicAstrologyContent.servicesByKey.getValue(it)
-                                },
-                                isHi = isHi,
-                                onItemClick = handleServiceClick
-                            )
-                        }
-                    }
+                                    // 6) Guidance & Remedies (alt gold-gradient tiles)
+                                    item(key = "astro_guidance_section") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            AstroSectionHeading(
+                                                eyebrow = if (isHi) "परामर्श सेवाएँ" else "Guidance",
+                                                titleStart = if (isHi) "मार्गदर्शन व " else "Guidance & ",
+                                                titleGradient = if (isHi) "उपाय" else "remedies"
+                                            )
+                                            AstroDashedServiceGrid(
+                                                items = VedicAstrologyContent.guidanceGridKeys.map {
+                                                    VedicAstrologyContent.servicesByKey.getValue(it)
+                                                },
+                                                isHi = isHi,
+                                                onItemClick = handleServiceClick
+                                            )
+                                        }
+                                    }
 
-                    // 7) Consult an Astrologer
-                    item(key = "astro_consult_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            AstroSectionHeading(
-                                eyebrow = if (isHi) "ज्योतिषी परामर्श" else "Consult an Astrologer",
-                                titleStart = if (isHi) "सीधे " else "Talk to an ",
-                                titleGradient = if (isHi) "ज्योतिषी से मिलें" else "astrologer"
-                            )
-                            VedicAstrologyContent.consultKeys.forEach { key ->
-                                val def = VedicAstrologyContent.servicesByKey.getValue(key)
-                                AstroConsultRowCard(
-                                    def = def,
+                                    // 7) Consult an Astrologer
+                                    item(key = "astro_consult_section") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            AstroSectionHeading(
+                                                eyebrow = if (isHi) "ज्योतिषी परामर्श" else "Consult an Astrologer",
+                                                titleStart = if (isHi) "सीधे " else "Talk to an ",
+                                                titleGradient = if (isHi) "ज्योतिषी से मिलें" else "astrologer"
+                                            )
+                                            VedicAstrologyContent.consultKeys.forEach { key ->
+                                                val def = VedicAstrologyContent.servicesByKey.getValue(key)
+                                                AstroConsultRowCard(
+                                                    def = def,
+                                                    isHi = isHi,
+                                                    onClick = { handleServiceClick(def) }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 8) More Services
+                                    item(key = "astro_more_section") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                            AstroSectionHeading(
+                                                eyebrow = if (isHi) "अन्य ज्योतिषीय सेवाएँ" else "Other Jyotish services",
+                                                titleStart = if (isHi) "और भी " else "More ",
+                                                titleGradient = if (isHi) "सेवाएँ" else "services"
+                                            )
+                                            AstroDashedServiceGrid(
+                                                items = VedicAstrologyContent.otherGridKeys.map {
+                                                    VedicAstrologyContent.servicesByKey.getValue(it)
+                                                },
+                                                isHi = isHi,
+                                                onItemClick = handleServiceClick
+                                            )
+                                        }
+                                    }
+
+                                    // 9) Our Jyotish Parampara Card
+                                    item(key = "astro_parampara_section") {
+                                        AstroParamparaCard(
+                                            isHi = isHi,
+                                            onClick = {
+                                                openUrlOrToast(
+                                                    VedicAstrologyContent.LINK_PARAMPARA,
+                                                    "हमारी ज्योतिषीय परंपरा",
+                                                    "Our Jyotish Parampara"
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    // 10) Big Astro Image Frame (https://shrisanatanam.com/media/astro.php)
+                                    item(key = "astro_big_image_section") {
+                                        AstroBigImageFrame(isHi = isHi)
+                                    }
+                                }
+                            }
+
+                            AstroTab.SAMVAD -> {
+                                AstroSamvadPage(
                                     isHi = isHi,
-                                    onClick = { handleServiceClick(def) }
+                                    defaultName = effectiveUserName,
+                                    initialModeKey = samvadModeKey,
+                                    onSubmitRequest = { modeHi, modeEn, topic, detailSummary ->
+                                        logHistory(
+                                            AstroHistoryEntry(
+                                                category = AstroHistoryCategory.SAMVAD,
+                                                titleHi = modeHi,
+                                                titleEn = modeEn,
+                                                subtitleHi = topic,
+                                                subtitleEn = topic,
+                                                statusHi = "अनुरोध दर्ज",
+                                                statusEn = "Recorded",
+                                                detail = detailSummary
+                                            )
+                                        )
+                                    },
+                                    onOpenHistory = { activeTab = AstroTab.HISTORY },
+                                    onOpenSearch = {
+                                        openUrlOrToast(
+                                            VedicAstrologyContent.LINK_SEARCH,
+                                            "जन्म कुंडली खोजें",
+                                            "Search Janm Kundali"
+                                        )
+                                    },
+                                    onShowToast = showToast
+                                )
+                            }
+
+                            AstroTab.HISTORY -> {
+                                AstroHistoryPage(
+                                    isHi = isHi,
+                                    historyItems = historyItems,
+                                    onDeleteItem = { id ->
+                                        historyItems = AstrologyLocalStore.deleteHistoryEntry(context, id)
+                                    },
+                                    onClearAll = {
+                                        historyItems = AstrologyLocalStore.clearHistory(context)
+                                        showToast(if (isHi) "इतिहास साफ़ कर दिया गया" else "History cleared")
+                                    },
+                                    onGoSamvad = { activeTab = AstroTab.SAMVAD },
+                                    onGoKundali = { activeTab = AstroTab.MY_KUNDALI }
+                                )
+                            }
+
+                            AstroTab.MY_KUNDALI -> {
+                                AstroMyKundaliPage(
+                                    isHi = isHi,
+                                    isLoggedIn = isLoggedIn,
+                                    userDisplayName = effectiveUserName,
+                                    userHandle = effectiveUserHandle,
+                                    userPhotoUrl = effectiveUserPhoto,
+                                    kundalis = savedKundalis,
+                                    onSaveKundali = { entry: SavedKundaliEntry ->
+                                        savedKundalis = AstrologyLocalStore.saveKundali(context, entry)
+                                        logHistory(
+                                            AstroHistoryEntry(
+                                                category = AstroHistoryCategory.KUNDALI,
+                                                titleHi = "कुंडली: ${entry.name}",
+                                                titleEn = "Kundali: ${entry.name}",
+                                                subtitleHi = listOf(entry.birthDate, entry.birthTime, entry.birthPlace)
+                                                    .filter { it.isNotBlank() }.joinToString(" • "),
+                                                subtitleEn = listOf(entry.birthDate, entry.birthTime, entry.birthPlace)
+                                                    .filter { it.isNotBlank() }.joinToString(" • "),
+                                                statusHi = "सहेजी गई",
+                                                statusEn = "Saved"
+                                            )
+                                        )
+                                    },
+                                    onDeleteKundali = { id ->
+                                        savedKundalis = AstrologyLocalStore.deleteKundali(context, id)
+                                        showToast(if (isHi) "कुंडली विवरण हटाया गया" else "Kundali entry removed")
+                                    },
+                                    onOpenSearch = {
+                                        openUrlOrToast(
+                                            VedicAstrologyContent.LINK_SEARCH,
+                                            "जन्म कुंडली खोजें",
+                                            "Search Janm Kundali"
+                                        )
+                                    },
+                                    onOpenPanchang = {
+                                        openUrlOrToast(
+                                            VedicAstrologyContent.LINK_PANCHANG,
+                                            "सनातन पंचांग",
+                                            "Sanatan Panchang"
+                                        )
+                                    },
+                                    onOpenSamvad = {
+                                        samvadModeKey = "bookCall"
+                                        activeTab = AstroTab.SAMVAD
+                                    },
+                                    onShowToast = showToast
                                 )
                             }
                         }
                     }
-
-                    // 8) More Services
-                    item(key = "astro_more_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            AstroSectionHeading(
-                                eyebrow = if (isHi) "अन्य ज्योतिषीय सेवाएँ" else "Other Jyotish services",
-                                titleStart = if (isHi) "और भी " else "More ",
-                                titleGradient = if (isHi) "सेवाएँ" else "services"
-                            )
-                            AstroDashedServiceGrid(
-                                items = VedicAstrologyContent.otherGridKeys.map {
-                                    VedicAstrologyContent.servicesByKey.getValue(it)
-                                },
-                                isHi = isHi,
-                                onItemClick = handleServiceClick
-                            )
-                        }
-                    }
-
-                    // 9) Our Jyotish Parampara Card
-                    item(key = "astro_parampara_section") {
-                        AstroParamparaCard(
-                            isHi = isHi,
-                            onClick = { openUrlOrToast(VedicAstrologyContent.LINK_PARAMPARA) }
-                        )
-                    }
-
-                    // 10) Big Astro Image Frame (https://shrisanatanam.com/media/astro.php)
-                    item(key = "astro_big_image_section") {
-                        AstroBigImageFrame(isHi = isHi)
-                    }
                 }
             }
 
-            // Floating Dark Toast Pill matching #toast
+            // Docked 5-slot Astrology Footer with elevated Center Shri Sanatanam Logo -> App Home Page
+            VedicAstrologyFooterBar(
+                isHi = isHi,
+                selectedTab = activeTab,
+                onSelectTab = { tab ->
+                    activeTab = tab
+                    if (tab == AstroTab.SAMVAD && samvadModeKey == null) {
+                        samvadModeKey = "bookCall"
+                    }
+                },
+                onOpenAppHome = onOpenAppHome,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(30f)
+            )
+
+            // Floating Dark Toast Pill matching #toast (above footer bar)
             AnimatedVisibility(
                 visible = !toastMsg.isNullOrBlank(),
                 enter = fadeIn() + slideInVertically { it / 2 },
@@ -353,7 +608,7 @@ fun VedicAstrologyScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 26.dp, start = 20.dp, end = 20.dp)
+                    .padding(bottom = 104.dp, start = 20.dp, end = 20.dp)
                     .zIndex(50f)
             ) {
                 Surface(

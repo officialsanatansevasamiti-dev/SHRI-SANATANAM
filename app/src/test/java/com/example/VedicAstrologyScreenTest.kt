@@ -95,4 +95,63 @@ class VedicAstrologyScreenTest {
             SanatanamDeepLinkRouter.parseUri(Uri.parse("https://shrisanatanam.com/vedic-astrology-%26-guidance/index.php"))
         )
     }
+
+    @Test
+    fun footerNavigatesAllTabsAndCenterLogoOpensAppHome() {
+        var openedAppHome = false
+        composeRule.setContent {
+            ShriSanatanamTheme {
+                VedicAstrologyScreen(
+                    initialLanguage = AppLanguage.HI,
+                    onBackClick = {},
+                    onOpenAppHome = { openedAppHome = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("astro_footer_bar").assertIsDisplayed()
+
+        // Navigate to ज्योतिषीय संवाद
+        composeRule.onNodeWithTag("astro_footer_samvad").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("astro_samvad_page").assertIsDisplayed()
+
+        // Navigate to पूरा इतिहास
+        composeRule.onNodeWithTag("astro_footer_history").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("astro_history_page").assertIsDisplayed()
+
+        // Navigate to आपकी कुंडली
+        composeRule.onNodeWithTag("astro_footer_kundali").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("astro_kundali_page").assertIsDisplayed()
+
+        // Return to होम (Astrology Dashboard)
+        composeRule.onNodeWithTag("astro_footer_home").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("astro_panchang_card").assertIsDisplayed()
+
+        // Tap center Shri Sanatanam logo -> main app home
+        composeRule.onNodeWithTag("astro_footer_sanatanam_logo").assertIsDisplayed().performClick()
+        assertTrue(openedAppHome)
+    }
+
+    @Test
+    fun drawerShowsLoggedInUserAndHidesLoginRegisterButton() {
+        composeRule.setContent {
+            ShriSanatanamTheme {
+                VedicAstrologyScreen(
+                    initialLanguage = AppLanguage.HI,
+                    onBackClick = {},
+                    isLoggedInOverride = true,
+                    userNameOverride = "आचार्य श्रीराम शर्मा",
+                    userHandleOverride = "shriram_ji",
+                    userPhotoUrlOverride = ""
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("astro_menu_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("astro_drawer_avatar").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("आचार्य श्रीराम शर्मा").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("लॉगिन / पंजीकरण").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Login / Register").fetchSemanticsNodes().isEmpty())
+    }
 }

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
@@ -95,6 +94,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.data.AstroSlideshow
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.theme.PoppinsFontFamily
@@ -1221,18 +1222,25 @@ private fun AstroCornerOrnament(modifier: Modifier, flipX: Boolean, flipY: Boole
 @Composable
 internal fun AstroFullDrawerSheet(
     isHi: Boolean,
+    isLoggedIn: Boolean,
+    userDisplayName: String,
+    userHandle: String,
+    userSubtitle: String,
+    userPhotoUrl: String,
     onClose: () -> Unit,
-    onLoginClick: () -> Unit,
     onItemClick: (AstroServiceDef) -> Unit,
     onBackToPortal: () -> Unit
 ) {
+    val context = LocalContext.current
+    var photoLoadFailed by remember(userPhotoUrl) { mutableStateOf(false) }
+
     ModalDrawerSheet(
         drawerContainerColor = AstroBg,
         drawerShape = RoundedCornerShape(topEnd = 34.dp, bottomEnd = 34.dp),
         modifier = Modifier.width(308.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Gradient Drawer Header (.dh)
+            // Gradient Drawer Header (.dh) — shows logged-in user's real photo & name, NO Login/Register button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1262,59 +1270,93 @@ internal fun AstroFullDrawerSheet(
                     Icon(Icons.Rounded.Close, if (isHi) "बंद करें" else "Close", tint = Color.White)
                 }
 
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 44.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(60.dp)
+                            .size(64.dp)
+                            .shadow(8.dp, CircleShape)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(3.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                            .border(3.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                            .testTag("astro_drawer_avatar"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Person, null, tint = AstroOrange, modifier = Modifier.size(30.dp))
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = if (isHi) "नमस्ते, साधक" else "Namaste, Seeker",
-                        style = TextStyle(
-                            fontFamily = TiroDevanagariFontFamily,
-                            fontSize = 26.sp,
-                            lineHeight = 29.sp,
-                            color = Color.White
-                        )
-                    )
-                    Text(
-                        text = if (isHi) "अपनी कुंडली देखने के लिए लॉगिन करें" else "Login to access your kundali",
-                        style = TextStyle(
-                            fontFamily = PoppinsFontFamily,
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.95f)
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        onClick = onLoginClick,
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Login, null, tint = AstroDeep, modifier = Modifier.size(17.dp))
-                            Text(
-                                text = if (isHi) "लॉगिन / पंजीकरण" else "Login / Register",
-                                style = TextStyle(
-                                    fontFamily = PoppinsFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.5.sp,
-                                    color = AstroDeep
-                                )
+                        if (isLoggedIn && userPhotoUrl.isNotBlank() && !photoLoadFailed) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(userPhotoUrl)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .crossfade(true)
+                                    .build(),
+                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                onError = { photoLoadFailed = true },
+                                contentDescription = userDisplayName.ifBlank { if (isHi) "उपयोगकर्ता फ़ोटो" else "User Photo" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = if (isHi) "साधक" else "Seeker",
+                                tint = AstroOrange,
+                                modifier = Modifier.size(32.dp)
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (isLoggedIn && userDisplayName.isNotBlank()) {
+                            userDisplayName
+                        } else {
+                            if (isHi) "नमस्ते, साधक" else "Namaste, Seeker"
+                        },
+                        style = TextStyle(
+                            fontFamily = TiroDevanagariFontFamily,
+                            fontSize = 25.sp,
+                            lineHeight = 29.sp,
+                            color = Color.White
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("astro_drawer_user_name")
+                    )
+                    if (isLoggedIn && userHandle.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (userHandle.startsWith("@")) userHandle else "@$userHandle",
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = Color(0xFFFFF1D0)
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (isLoggedIn && userSubtitle.isNotBlank()) {
+                            userSubtitle
+                        } else {
+                            if (isHi) "वैदिक एस्ट्रोलॉजी एंड गाइडेंस" else "Vedic Astrology & Guidance"
+                        },
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontSize = 11.5.sp,
+                            color = Color.White.copy(alpha = 0.92f)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

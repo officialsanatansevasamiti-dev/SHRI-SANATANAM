@@ -642,6 +642,15 @@ fun ShriSanatanamAppFlow(
                             } else {
                                 astrologyReturnStage
                             }
+                        },
+                        onOpenAppHome = {
+                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                    AppStage.HOME
+                                } else {
+                                    AppStage.WELCOME
+                                }
+                            }
                         }
                     )
                 }
