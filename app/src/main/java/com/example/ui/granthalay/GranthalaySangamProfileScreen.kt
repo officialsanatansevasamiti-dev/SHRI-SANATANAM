@@ -781,6 +781,12 @@ private fun SangamLiveWebDialog(
                         loadUrl(url)
                     }
                 },
+                onRelease = { view ->
+                    runCatching {
+                        view.stopLoading()
+                        view.destroy()
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }

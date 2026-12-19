@@ -60,7 +60,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdController
 import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamMediaItem
@@ -471,6 +475,32 @@ fun SangamFeedScreen(
                                         }
                                     },
                                     onViewAllClick = onOpenDrishyamPlaceholder
+                                )
+                            }
+
+                            // Clearly separated Native Advanced Ad at configured frequency (every 6-8 posts)
+                            if (AdController.shouldShowNativeAdAfterItem(
+                                    placement = AdPlacement.SANGAM_FEED,
+                                    itemIndexZeroBased = index,
+                                    totalItems = posts.size,
+                                    isLoading = uiState.isFeedLoading,
+                                    isError = uiState.feedError != null && posts.isEmpty()
+                                )
+                            ) {
+                                val slotKey = AdController.slotKey(
+                                    placement = AdPlacement.SANGAM_FEED,
+                                    itemIndexZeroBased = index,
+                                    scopeId = uiState.feedUserFilter.ifBlank { "global" }
+                                )
+                                SanatanamNativeAd(
+                                    placement = AdPlacement.SANGAM_FEED,
+                                    slotKey = slotKey,
+                                    style = NativeAdStyle.FEED_MEDIUM,
+                                    hasContent = posts.isNotEmpty(),
+                                    isLoadingContent = uiState.isFeedLoading,
+                                    isErrorContent = uiState.feedError != null && posts.isEmpty(),
+                                    testTag = "sangam_feed_native_ad_$index",
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 )
                             }
                         }

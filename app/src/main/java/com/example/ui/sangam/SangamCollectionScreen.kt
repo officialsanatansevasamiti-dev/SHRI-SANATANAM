@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,7 +40,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ads.AdController
 import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamMediaItem
 import com.example.data.SangamPost
@@ -252,23 +256,50 @@ fun SangamCollectionScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(
+                        itemsIndexed(
                             items = collectionState.posts,
-                            key = { "${kind.name}_${it.id}" }
-                        ) { post ->
-                            SangamPostCard(
-                                post = post,
-                                isFollowBusy = followBusyUsernames.contains(post.owner.username.lowercase()),
-                                isShared = sharedPostIds.contains(post.id),
-                                onProfileRestrictedClick = onProfileRestrictedClick,
-                                onFollowClick = onFollowClick,
-                                onMessageClick = onMessageClick,
-                                onLikeClick = onLikeClick,
-                                onNamaskarClick = onNamaskarClick,
-                                onShareClick = onShareClick,
-                                onSaveClick = onSaveClick,
-                                onMediaClick = onMediaClick
-                            )
+                            key = { _, p -> "${kind.name}_${p.id}" }
+                        ) { index, post ->
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                SangamPostCard(
+                                    post = post,
+                                    isFollowBusy = followBusyUsernames.contains(post.owner.username.lowercase()),
+                                    isShared = sharedPostIds.contains(post.id),
+                                    onProfileRestrictedClick = onProfileRestrictedClick,
+                                    onFollowClick = onFollowClick,
+                                    onMessageClick = onMessageClick,
+                                    onLikeClick = onLikeClick,
+                                    onNamaskarClick = onNamaskarClick,
+                                    onShareClick = onShareClick,
+                                    onSaveClick = onSaveClick,
+                                    onMediaClick = onMediaClick
+                                )
+
+                                if (AdController.shouldShowNativeAdAfterItem(
+                                        placement = AdPlacement.SANGAM_COLLECTION,
+                                        itemIndexZeroBased = index,
+                                        totalItems = collectionState.posts.size,
+                                        isLoading = collectionState.isLoading,
+                                        isError = collectionState.error != null
+                                    )
+                                ) {
+                                    val slotKey = AdController.slotKey(
+                                        placement = AdPlacement.SANGAM_COLLECTION,
+                                        itemIndexZeroBased = index,
+                                        scopeId = kind.name
+                                    )
+                                    SanatanamNativeAd(
+                                        placement = AdPlacement.SANGAM_COLLECTION,
+                                        slotKey = slotKey,
+                                        style = NativeAdStyle.FEED_MEDIUM,
+                                        hasContent = collectionState.posts.isNotEmpty(),
+                                        isLoadingContent = collectionState.isLoading,
+                                        isErrorContent = collectionState.error != null,
+                                        testTag = "sangam_collection_${kind.name.lowercase()}_native_ad_$index",
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
 
                         item(key = "${kind.name}_footer") {

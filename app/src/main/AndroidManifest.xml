@@ -50,7 +50,7 @@
                 <data android:scheme="sanatanam" android:host="post" />
                 <data android:scheme="sanatanam" android:host="user" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />

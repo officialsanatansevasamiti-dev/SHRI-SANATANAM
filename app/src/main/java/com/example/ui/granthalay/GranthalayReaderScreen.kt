@@ -93,7 +93,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdMobBanner
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayReaderBlock
 import com.example.data.GranthalayReaderData
@@ -628,12 +627,6 @@ fun GranthalayReaderScreen(
                                     )
                                 }
                             }
-
-                            AdMobBanner(
-                                backgroundColor = bgColor,
-                                dividerColor = GlGold.copy(alpha = 0.35f),
-                                testTag = "granthalay_reader_ad_banner"
-                            )
                         }
                     }
                 }

@@ -67,7 +67,11 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdController
 import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayAuthorBlock
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayCategoryBlock
@@ -337,6 +341,34 @@ fun GranthalayHomeScreen(
                                 modifier = Modifier.padding(horizontal = 14.dp)
                             )
                         }
+                    }
+                }
+
+                // Single restrained Native Advanced Ad between Granthalay home content sections (max 1)
+                if (homeData.featuredBooks.isNotEmpty() &&
+                    (homeData.authorBlocks.isNotEmpty() || homeData.categoryBlocks.isNotEmpty()) &&
+                    AdController.isPlacementAllowed(
+                        placement = AdPlacement.GRANTHALAY_HOME,
+                        hasContent = homeData.hasAnyContent(),
+                        isLoading = isLoading,
+                        isError = errorMessage != null && !homeData.hasAnyContent()
+                    )
+                ) {
+                    item(key = "granthalay_home_native_ad") {
+                        SanatanamNativeAd(
+                            placement = AdPlacement.GRANTHALAY_HOME,
+                            slotKey = AdController.slotKey(
+                                placement = AdPlacement.GRANTHALAY_HOME,
+                                itemIndexZeroBased = 0,
+                                scopeId = "main"
+                            ),
+                            style = NativeAdStyle.LISTING_COMPACT,
+                            hasContent = homeData.hasAnyContent(),
+                            isLoadingContent = isLoading,
+                            isErrorContent = errorMessage != null && !homeData.hasAnyContent(),
+                            testTag = "granthalay_home_native_ad",
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                        )
                     }
                 }
 

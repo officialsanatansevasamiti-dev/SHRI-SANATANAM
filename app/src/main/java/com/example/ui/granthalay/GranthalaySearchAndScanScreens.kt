@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,7 +110,11 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdController
 import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayCategoryItem
 import com.example.data.GranthalayPreviewTarget
@@ -396,8 +401,35 @@ fun GranthalaySearchScreen(
                         }
                     }
                 } else {
-                    items(liveSuggestedBooks, key = { "sr_" + it.bookUrl + "_" + it.id }) { book ->
-                        SearchBookResultRow(book = book, onClick = { onBookClick(book) })
+                    itemsIndexed(
+                        items = liveSuggestedBooks,
+                        key = { _, b -> "sr_" + b.bookUrl + "_" + b.id }
+                    ) { index, book ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SearchBookResultRow(book = book, onClick = { onBookClick(book) })
+                            if (AdController.shouldShowNativeAdAfterItem(
+                                    placement = AdPlacement.GRANTHALAY_SEARCH,
+                                    itemIndexZeroBased = index,
+                                    totalItems = liveSuggestedBooks.size,
+                                    isLoading = isLoading,
+                                    isError = errorMessage != null && pageData == null
+                                )
+                            ) {
+                                SanatanamNativeAd(
+                                    placement = AdPlacement.GRANTHALAY_SEARCH,
+                                    slotKey = AdController.slotKey(
+                                        placement = AdPlacement.GRANTHALAY_SEARCH,
+                                        itemIndexZeroBased = index,
+                                        scopeId = "query"
+                                    ),
+                                    style = NativeAdStyle.LISTING_COMPACT,
+                                    hasContent = liveSuggestedBooks.isNotEmpty(),
+                                    isLoadingContent = isLoading,
+                                    isErrorContent = errorMessage != null && pageData == null,
+                                    testTag = "granthalay_search_results_native_ad_$index"
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -534,8 +566,35 @@ fun GranthalaySearchScreen(
                             count = catalogPool.size.coerceAtLeast(liveSuggestedBooks.size)
                         )
                     }
-                    items(liveSuggestedBooks, key = { "pop_" + it.bookUrl + "_" + it.id }) { book ->
-                        SearchBookResultRow(book = book, onClick = { onBookClick(book) })
+                    itemsIndexed(
+                        items = liveSuggestedBooks,
+                        key = { _, b -> "pop_" + b.bookUrl + "_" + b.id }
+                    ) { index, book ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SearchBookResultRow(book = book, onClick = { onBookClick(book) })
+                            if (AdController.shouldShowNativeAdAfterItem(
+                                    placement = AdPlacement.GRANTHALAY_SEARCH,
+                                    itemIndexZeroBased = index,
+                                    totalItems = liveSuggestedBooks.size,
+                                    isLoading = isLoading,
+                                    isError = errorMessage != null && pageData == null
+                                )
+                            ) {
+                                SanatanamNativeAd(
+                                    placement = AdPlacement.GRANTHALAY_SEARCH,
+                                    slotKey = AdController.slotKey(
+                                        placement = AdPlacement.GRANTHALAY_SEARCH,
+                                        itemIndexZeroBased = index,
+                                        scopeId = "popular"
+                                    ),
+                                    style = NativeAdStyle.LISTING_COMPACT,
+                                    hasContent = liveSuggestedBooks.isNotEmpty(),
+                                    isLoadingContent = isLoading,
+                                    isErrorContent = errorMessage != null && pageData == null,
+                                    testTag = "granthalay_search_popular_native_ad_$index"
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,7 +74,11 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdController
 import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookGridResult
 import com.example.data.GranthalayCategoryPageData
@@ -315,124 +320,148 @@ private fun AllBooksScreenContent(
                 GlEmptyCard("कोई पुस्तक नहीं मिली।", onRefresh = onRefresh)
             }
         } else {
-            items(filtered, key = { "ab_" + it.id + "_" + it.bookUrl }) { book ->
+            itemsIndexed(
+                items = filtered,
+                key = { _, b -> "ab_" + b.id + "_" + b.bookUrl }
+            ) { index, book ->
                 val unlocked = book.isUnlocked || book.isFree || book.isPurchased
-                Surface(
-                    onClick = { onBookClick(book) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (unlocked) GlCardWhite else Color(0xFFFFFBF0),
-                    border = BorderStroke(
-                        width = if (unlocked) 1.dp else 1.4.dp,
-                        color = if (unlocked) GlGold.copy(alpha = 0.55f) else GlGoldBright
-                    ),
-                    shadowElevation = if (unlocked) 2.dp else 4.dp
-                ) {
-                    Column {
-                        if (!unlocked) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(GlHeaderBrush)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "⭐ फ़ीचर्ड प्रीमियम बुक्स",
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
-                                        color = GlGoldLight
-                                    )
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 62.dp, height = 84.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(GlCardWarmTint),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
-                                        .crossfade(true)
-                                        .build(),
-                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                    contentDescription = book.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = book.title,
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = GlInkDark
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (book.authorName.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        onClick = { onBookClick(book) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (unlocked) GlCardWhite else Color(0xFFFFFBF0),
+                        border = BorderStroke(
+                            width = if (unlocked) 1.dp else 1.4.dp,
+                            color = if (unlocked) GlGold.copy(alpha = 0.55f) else GlGoldBright
+                        ),
+                        shadowElevation = if (unlocked) 2.dp else 4.dp
+                    ) {
+                        Column {
+                            if (!unlocked) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(GlHeaderBrush)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
                                     Text(
-                                        text = "✍️ ${book.authorName}",
-                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "⭐ फ़ीचर्ड प्रीमियम बुक्स",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = GlGoldLight
+                                        )
                                     )
                                 }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 62.dp, height = 84.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(GlCardWarmTint),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    if (book.bookCode.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                            .crossfade(true)
+                                            .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                        contentDescription = book.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = book.title,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = GlInkDark
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (book.authorName.isNotBlank()) {
+                                        Text(
+                                            text = "✍️ ${book.authorName}",
+                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.5.sp, color = GlInkMuted),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (book.bookCode.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = GlCardWarmTint,
+                                                border = BorderStroke(0.8.dp, GlGold)
+                                            ) {
+                                                Text(
+                                                    text = "कोड: ${book.bookCode}",
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlMaroonDeep),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(50),
-                                            color = GlCardWarmTint,
-                                            border = BorderStroke(0.8.dp, GlGold)
+                                            color = if (unlocked) GlFreeGreen else GlMaroonDeep
                                         ) {
                                             Text(
-                                                text = "कोड: ${book.bookCode}",
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlMaroonDeep),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                text = if (unlocked) {
+                                                    if (book.isPurchased && !book.isFree) "✓ खरीदी गई" else "✓ निःशुल्क"
+                                                } else {
+                                                    "⭐ प्रीमियम • ${book.priceText.ifBlank { "खरीदें" }}"
+                                                },
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (unlocked) GlFreeGreen else GlMaroonDeep
-                                    ) {
-                                        Text(
-                                            text = if (unlocked) {
-                                                if (book.isPurchased && !book.isFree) "✓ खरीदी गई" else "✓ निःशुल्क"
-                                            } else {
-                                                "⭐ प्रीमियम • ${book.priceText.ifBlank { "खरीदें" }}"
-                                            },
-                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
                                 }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "खोलें",
+                                    tint = GlMaroonDeep
+                                )
                             }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "खोलें",
-                                tint = GlMaroonDeep
-                            )
                         }
+                    }
+
+                    if (AdController.shouldShowNativeAdAfterItem(
+                            placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
+                            itemIndexZeroBased = index,
+                            totalItems = filtered.size
+                        )
+                    ) {
+                        SanatanamNativeAd(
+                            placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
+                            slotKey = AdController.slotKey(
+                                placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
+                                itemIndexZeroBased = index,
+                                scopeId = accessFilter
+                            ),
+                            style = NativeAdStyle.LISTING_COMPACT,
+                            hasContent = filtered.isNotEmpty(),
+                            testTag = "granthalay_all_books_native_ad_$index"
+                        )
                     }
                 }
             }
@@ -584,90 +613,114 @@ private fun MyBooksScreenContent(
                 GlEmptyCard("कोई खरीदी गई पुस्तक नहीं मिली।", onRefresh = onRefresh)
             }
         } else {
-            items(filtered, key = { "mb_" + it.id + "_" + it.bookUrl }) { book ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = GlCardWhite,
-                    border = BorderStroke(1.dp, GlGold.copy(alpha = 0.65f)),
-                    shadowElevation = 2.dp
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
-                                    .crossfade(true)
-                                    .build(),
-                                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                contentDescription = book.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(width = 60.dp, height = 82.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(GlCardWarmTint)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = book.title,
-                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = GlInkDark),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+            itemsIndexed(
+                items = filtered,
+                key = { _, b -> "mb_" + b.id + "_" + b.bookUrl }
+            ) { index, book ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = GlCardWhite,
+                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.65f)),
+                        shadowElevation = 2.dp
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                        .crossfade(true)
+                                        .build(),
+                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                    contentDescription = book.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(width = 60.dp, height = 82.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(GlCardWarmTint)
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (book.bookCode.isNotBlank()) {
-                                        Surface(shape = RoundedCornerShape(50), color = GlCardWarmTint, border = BorderStroke(0.8.dp, GlGold)) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = book.title,
+                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = GlInkDark),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (book.bookCode.isNotBlank()) {
+                                            Surface(shape = RoundedCornerShape(50), color = GlCardWarmTint, border = BorderStroke(0.8.dp, GlGold)) {
+                                                Text(
+                                                    text = "कोड: ${book.bookCode}",
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlMaroonDeep),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(shape = RoundedCornerShape(50), color = GlFreeGreen) {
                                             Text(
-                                                text = "कोड: ${book.bookCode}",
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.sp, color = GlMaroonDeep),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                text = book.priceText.ifBlank { "✓ अनलॉक" },
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
-                                    Surface(shape = RoundedCornerShape(50), color = GlFreeGreen) {
+                                    if (book.purchasedAt.isNotBlank()) {
                                         Text(
-                                            text = book.priceText.ifBlank { "✓ अनलॉक" },
-                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            text = "खरीदी तिथि: ${book.purchasedAt}",
+                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = GlInkMuted)
                                         )
                                     }
                                 }
-                                if (book.purchasedAt.isNotBlank()) {
-                                    Text(
-                                        text = "खरीदी तिथि: ${book.purchasedAt}",
-                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = GlInkMuted)
-                                    )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { onReadBook(book) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 18.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { onDetailBook(book) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, GlMaroonDeep),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                ) {
+                                    Text("विवरण", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
                                 }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { onReadBook(book) },
-                                colors = ButtonDefaults.buttonColors(containerColor = GlMaroonDeep),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GlGoldLight, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("पढ़ना शुरू करें", color = GlGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, lineHeight = 18.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { onDetailBook(book) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, GlMaroonDeep),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("विवरण", color = GlMaroonDeep, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 18.sp)
-                            }
-                        }
+                    }
+
+                    if (AdController.shouldShowNativeAdAfterItem(
+                            placement = AdPlacement.GRANTHALAY_MY_BOOKS,
+                            itemIndexZeroBased = index,
+                            totalItems = filtered.size
+                        )
+                    ) {
+                        SanatanamNativeAd(
+                            placement = AdPlacement.GRANTHALAY_MY_BOOKS,
+                            slotKey = AdController.slotKey(
+                                placement = AdPlacement.GRANTHALAY_MY_BOOKS,
+                                itemIndexZeroBased = index,
+                                scopeId = if (recentOnly) "recent" else "all"
+                            ),
+                            style = NativeAdStyle.LISTING_COMPACT,
+                            hasContent = filtered.isNotEmpty(),
+                            testTag = "granthalay_my_books_native_ad_$index"
+                        )
                     }
                 }
             }
@@ -901,94 +954,126 @@ private fun CategoryViewScreenContent(
                     })
                 }
             } else {
-                items(data.books, key = { "cat_" + it.bookUrl }) { book ->
-                    Surface(
-                        onClick = { onBookClick(book) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = GlCardWhite,
-                        border = BorderStroke(1.dp, if (book.isFeatured) GlGoldBright else GlGold.copy(alpha = 0.5f)),
-                        shadowElevation = 3.dp
-                    ) {
-                        Column {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(0.75f)
-                                    .background(GlCardWarmTint)
-                            ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
-                                        .crossfade(true)
-                                        .build(),
-                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                    contentDescription = book.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (book.isFeatured) {
-                                    Surface(
-                                        shape = RoundedCornerShape(bottomEnd = 10.dp),
-                                        color = GlMaroonDeep,
-                                        modifier = Modifier.align(Alignment.TopStart)
-                                    ) {
-                                        Text(
-                                            text = "⭐ Featured",
-                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = GlGoldBright),
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = book.title,
-                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GlInkDark),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    minLines = 2
-                                )
-                                if (book.tagline.isNotBlank()) {
-                                    Text(
-                                        text = book.tagline,
-                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.5.sp, color = GlInkMuted),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                val catAdFreq = AdController.frequencyFor(AdPlacement.GRANTHALAY_CATEGORY).coerceAtLeast(1)
+                val catChunks = data.books.chunked(catAdFreq)
+                catChunks.forEachIndexed { chunkIndex, chunkBooks ->
+                    items(chunkBooks, key = { "cat_" + it.bookUrl }) { book ->
+                        Surface(
+                            onClick = { onBookClick(book) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = GlCardWhite,
+                            border = BorderStroke(1.dp, if (book.isFeatured) GlGoldBright else GlGold.copy(alpha = 0.5f)),
+                            shadowElevation = 3.dp
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.75f)
+                                        .background(GlCardWarmTint)
                                 ) {
-                                    if (book.priceText.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                            .crossfade(true)
+                                            .build(),
+                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                        contentDescription = book.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    if (book.isFeatured) {
                                         Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = if (book.isFree) GlFreeGreen else GlMaroonDeep
+                                            shape = RoundedCornerShape(bottomEnd = 10.dp),
+                                            color = GlMaroonDeep,
+                                            modifier = Modifier.align(Alignment.TopStart)
                                         ) {
                                             Text(
-                                                text = book.priceText,
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                text = "⭐ Featured",
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = GlGoldBright),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
-                                    if (book.originalPriceText.isNotBlank()) {
+                                }
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = book.title,
+                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = GlInkDark),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        minLines = 2
+                                    )
+                                    if (book.tagline.isNotBlank()) {
                                         Text(
-                                            text = book.originalPriceText,
-                                            style = TextStyle(
-                                                fontFamily = PoppinsFontFamily,
-                                                fontSize = 10.sp,
-                                                color = GlInkMuted,
-                                                textDecoration = TextDecoration.LineThrough
-                                            )
+                                            text = book.tagline,
+                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 10.5.sp, color = GlInkMuted),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (book.priceText.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (book.isFree) GlFreeGreen else GlMaroonDeep
+                                            ) {
+                                                Text(
+                                                    text = book.priceText,
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (book.originalPriceText.isNotBlank()) {
+                                            Text(
+                                                text = book.originalPriceText,
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontSize = 10.sp,
+                                                    color = GlInkMuted,
+                                                    textDecoration = TextDecoration.LineThrough
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    val lastIndexInChunk = ((chunkIndex + 1) * catAdFreq) - 1
+                    if (AdController.shouldShowNativeAdAfterItem(
+                            placement = AdPlacement.GRANTHALAY_CATEGORY,
+                            itemIndexZeroBased = lastIndexInChunk,
+                            totalItems = data.books.size,
+                            isLoading = isLoading
+                        )
+                    ) {
+                        item(
+                            key = "cat_native_ad_${data.categoryCode}_$chunkIndex",
+                            span = { GridItemSpan(columns) }
+                        ) {
+                            SanatanamNativeAd(
+                                placement = AdPlacement.GRANTHALAY_CATEGORY,
+                                slotKey = AdController.slotKey(
+                                    placement = AdPlacement.GRANTHALAY_CATEGORY,
+                                    itemIndexZeroBased = lastIndexInChunk,
+                                    scopeId = data.categoryCode.ifBlank { "cat" }
+                                ),
+                                style = NativeAdStyle.LISTING_COMPACT,
+                                hasContent = data.books.isNotEmpty(),
+                                isLoadingContent = isLoading,
+                                testTag = "granthalay_category_native_ad_$chunkIndex",
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
                         }
                     }
                 }
@@ -1163,87 +1248,115 @@ fun GranthalayHistoryScreen(
                     }
                 }
             } else {
-                items(filtered, key = { "hist_" + it.id + "_" + it.bookUrl }) { entry ->
+                itemsIndexed(
+                    items = filtered,
+                    key = { _, e -> "hist_" + e.id + "_" + e.bookUrl }
+                ) { index, entry ->
                     val isCompleted = entry.completed || entry.progress >= 95
                     val pct = entry.progress.coerceIn(0, 100)
-                    Surface(
-                        onClick = { onEntryClick(entry) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = GlCardWhite,
-                        border = BorderStroke(1.dp, GlGold.copy(alpha = 0.55f)),
-                        shadowElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            onClick = { onEntryClick(entry) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = GlCardWhite,
+                            border = BorderStroke(1.dp, GlGold.copy(alpha = 0.55f)),
+                            shadowElevation = 2.dp
                         ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(entry.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
-                                    .crossfade(true)
-                                    .build(),
-                                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                contentDescription = entry.title,
-                                contentScale = ContentScale.Crop,
+                            Row(
                                 modifier = Modifier
-                                    .size(width = 56.dp, height = 78.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(GlCardWarmTint)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = entry.title,
-                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlInkDark),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(entry.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                        .crossfade(true)
+                                        .build(),
+                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                    contentDescription = entry.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(width = 56.dp, height = 78.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(GlCardWarmTint)
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (entry.bookCode.isNotBlank()) {
-                                        Surface(shape = RoundedCornerShape(50), color = GlCardWarmTint, border = BorderStroke(0.8.dp, GlGold)) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = entry.title,
+                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = GlInkDark),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (entry.bookCode.isNotBlank()) {
+                                            Surface(shape = RoundedCornerShape(50), color = GlCardWarmTint, border = BorderStroke(0.8.dp, GlGold)) {
+                                                Text(
+                                                    text = entry.bookCode,
+                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 9.5.sp, color = GlMaroonDeep),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (isCompleted) GlFreeGreen else GlMaroonWarm
+                                        ) {
                                             Text(
-                                                text = entry.bookCode,
-                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 9.5.sp, color = GlMaroonDeep),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                text = if (isCompleted) "✓ पूर्ण (100%)" else "पढ़ना जारी ($pct%)",
+                                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = Color.White),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (isCompleted) GlFreeGreen else GlMaroonWarm
-                                    ) {
+                                    LinearProgressIndicator(
+                                        progress = { (pct / 100f).coerceIn(0.03f, 1f) },
+                                        color = if (isCompleted) GlFreeGreen else GlMaroonDeep,
+                                        trackColor = GlGold.copy(alpha = 0.25f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                    )
+                                    if (entry.lastReadAt.isNotBlank()) {
                                         Text(
-                                            text = if (isCompleted) "✓ पूर्ण (100%)" else "पढ़ना जारी ($pct%)",
-                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = Color.White),
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            text = "🕒 ${entry.lastReadAt}",
+                                            style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = GlInkMuted)
                                         )
                                     }
                                 }
-                                LinearProgressIndicator(
-                                    progress = { (pct / 100f).coerceIn(0.03f, 1f) },
-                                    color = if (isCompleted) GlFreeGreen else GlMaroonDeep,
-                                    trackColor = GlGold.copy(alpha = 0.25f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                )
-                                if (entry.lastReadAt.isNotBlank()) {
-                                    Text(
-                                        text = "🕒 ${entry.lastReadAt}",
-                                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 11.sp, color = GlInkMuted)
-                                    )
+                                IconButton(
+                                    onClick = { onRemoveEntry(entry) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "हटाएं", tint = GlInkMuted, modifier = Modifier.size(18.dp))
                                 }
                             }
-                            IconButton(
-                                onClick = { onRemoveEntry(entry) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "हटाएं", tint = GlInkMuted, modifier = Modifier.size(18.dp))
-                            }
+                        }
+
+                        if (AdController.shouldShowNativeAdAfterItem(
+                                placement = AdPlacement.GRANTHALAY_HISTORY,
+                                itemIndexZeroBased = index,
+                                totalItems = filtered.size,
+                                isLoading = isLoading,
+                                isError = errorMessage != null && entries.isEmpty()
+                            )
+                        ) {
+                            SanatanamNativeAd(
+                                placement = AdPlacement.GRANTHALAY_HISTORY,
+                                slotKey = AdController.slotKey(
+                                    placement = AdPlacement.GRANTHALAY_HISTORY,
+                                    itemIndexZeroBased = index,
+                                    scopeId = filterMode
+                                ),
+                                style = NativeAdStyle.LISTING_COMPACT,
+                                hasContent = filtered.isNotEmpty(),
+                                isLoadingContent = isLoading,
+                                isErrorContent = errorMessage != null && entries.isEmpty(),
+                                testTag = "granthalay_history_native_ad_$index"
+                            )
                         }
                     }
                 }
@@ -1309,40 +1422,70 @@ private fun ResponsiveFallbackBookGrid(
                     style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.5.sp, color = GlInkDark)
                 )
             }
-            items(books, key = { it.bookUrl }) { book ->
-                Surface(
-                    onClick = { onBookClick(book) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlCardWhite,
-                    border = BorderStroke(0.9.dp, GlGold.copy(alpha = 0.55f)),
-                    shadowElevation = 3.dp
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(0.72f)
-                                .background(GlCardWarmTint)
-                        ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
-                                    .crossfade(true)
-                                    .build(),
-                                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                contentDescription = book.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+            val gridAdFreq = AdController.frequencyFor(AdPlacement.GRANTHALAY_FALLBACK_GRID).coerceAtLeast(1)
+            val bookChunks = books.chunked(gridAdFreq)
+            bookChunks.forEachIndexed { chunkIndex, chunkBooks ->
+                items(chunkBooks, key = { it.bookUrl }) { book ->
+                    Surface(
+                        onClick = { onBookClick(book) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = GlCardWhite,
+                        border = BorderStroke(0.9.dp, GlGold.copy(alpha = 0.55f)),
+                        shadowElevation = 3.dp
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.72f)
+                                    .background(GlCardWarmTint)
+                            ) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(book.coverUrl.ifBlank { PortalUrls.FALLBACK_LOGO })
+                                        .crossfade(true)
+                                        .build(),
+                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                    contentDescription = book.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Text(
+                                text = book.title,
+                                style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = GlInkDark),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                minLines = 2,
+                                modifier = Modifier.padding(7.dp)
                             )
                         }
-                        Text(
-                            text = book.title,
-                            style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = GlInkDark),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            minLines = 2,
-                            modifier = Modifier.padding(7.dp)
+                    }
+                }
+
+                val lastIdx = ((chunkIndex + 1) * gridAdFreq) - 1
+                if (AdController.shouldShowNativeAdAfterItem(
+                        placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
+                        itemIndexZeroBased = lastIdx,
+                        totalItems = books.size
+                    )
+                ) {
+                    item(
+                        key = "fallback_grid_native_ad_${title.hashCode()}_$chunkIndex",
+                        span = { GridItemSpan(columns) }
+                    ) {
+                        SanatanamNativeAd(
+                            placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
+                            slotKey = AdController.slotKey(
+                                placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
+                                itemIndexZeroBased = lastIdx,
+                                scopeId = title.take(24)
+                            ),
+                            style = NativeAdStyle.LISTING_COMPACT,
+                            hasContent = books.isNotEmpty(),
+                            testTag = "granthalay_fallback_native_ad_$chunkIndex",
+                            modifier = Modifier.padding(vertical = 4.dp)
                         )
                     }
                 }

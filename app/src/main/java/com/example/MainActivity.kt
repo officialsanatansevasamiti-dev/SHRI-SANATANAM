@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ads.AdMobBanner
+import com.example.ads.AdController
 import com.example.ads.AdMobInterstitialManager
 import com.example.ads.AdMobManager
 import com.example.ads.findHostActivity
@@ -78,7 +78,9 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val deepLinkTargetFlow = MutableStateFlow<SanatanamDeepLinkTarget?>(null)
@@ -90,9 +92,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
-        AdMobManager.initializeOnce(applicationContext)
-        AdMobInterstitialManager.preload(applicationContext)
         setContent {
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.Default) {
+                    AdMobManager.initializeOnce(applicationContext)
+                }
+                AdMobInterstitialManager.preload(applicationContext)
+            }
             ShriSanatanamTheme {
                 val pendingDeepLink by deepLinkTargetFlow.collectAsStateWithLifecycle()
                 ShriSanatanamAppFlow(
@@ -105,6 +111,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         AdMobInterstitialManager.onActivityDestroyed(this)
+        if (isFinishing) {
+            AdController.releaseAll()
+        }
         super.onDestroy()
     }
 
@@ -683,9 +692,5 @@ private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
                 )
             }
         }
-        AdMobBanner(
-            backgroundColor = DashBgCream,
-            testTag = "home_ad_banner"
-        )
     }
 }

@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.AdMobBanner
 import com.example.data.PortalUrls
 import com.example.R
 import com.example.ui.components.ImperialDharmaIcons
@@ -247,9 +246,5 @@ private fun SangamPlaceholderCanvas(
                 }
             }
         }
-        AdMobBanner(
-            backgroundColor = SangamCreamBg,
-            testTag = "${testTag}_ad_banner"
-        )
     }
 }
