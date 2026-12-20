@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,25 +37,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.PersonAddAlt1
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SmartDisplay
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,8 +78,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -100,13 +107,14 @@ import com.example.data.SangamUserProfileTab
 import com.example.data.SangamUserSuggestionItem
 import com.example.data.formatSangamCount
 import com.example.data.formatSssId
-import com.example.ui.theme.CinzelDecorativeFontFamily
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.util.QrAndCardHelper
 import kotlinx.coroutines.delay
 
-// Exact CSS tokens from /sangam/profile/user.php
+// =====================================================================
+// EXACT DESIGN REFRESH TOKENS from /sangam/profile/user.php
+// =====================================================================
 private val UserSindoor = Color(0xFFD83A1B)
 private val UserSindoorDeep = Color(0xFF9E1F12)
 private val UserSaffron = Color(0xFFF57C16)
@@ -117,26 +125,73 @@ private val UserSurface = Color(0xFFFFFFFF)
 private val UserInk = Color(0xFF361B15)
 private val UserMuted = Color(0xFF8D6150)
 private val UserLine = Color(0xFFF1E1C8)
-private val UserHandleTint = Color(0xFF9E552E)
-private val UserDanger = Color(0xFFB71C1C)
+private val UserHandleTint = Color(0xFFA2562C)
+private val UserDanger = Color(0xFFC92218)
 
-private val UserPageBgBrush = Brush.verticalGradient(
-    colors = listOf(Color(0xFFFFF4E4), Color(0xFFFAEFE1), Color(0xFFF6E7D4))
+private val UserOuterBg = Color(0xFFFBF1E1)
+private val UserShellBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFFDF8), Color(0xFFFFFAF1))
 )
 private val UserCoverFallbackBrush = Brush.linearGradient(
     colors = listOf(UserSaffron, UserSindoor)
 )
-private val UserAvatarRingBrush = Brush.linearGradient(
-    colors = listOf(Color(0xFFFFF3AB), Color(0xFFE79D18), Color(0xFFFFF2AD), UserSaffron)
+private val UserCoverStripeBrush = Brush.horizontalGradient(
+    colors = listOf(UserSindoor, UserSaffron, UserGold, UserSaffron, UserSindoor)
+)
+private val UserAartiRingBrush = Brush.sweepGradient(
+    colors = listOf(
+        Color(0xFFFFE28A),
+        Color(0xFFF0A21B),
+        Color(0xFFFF7A18),
+        UserSindoor,
+        Color(0xFFF0A21B),
+        Color(0xFFFFE28A)
+    )
+)
+private val UserNameGradientBrush = Brush.horizontalGradient(
+    colors = listOf(Color(0xFF8F1C10), UserSindoor, Color(0xFFE8891A))
+)
+private val UserVerifiedBrush = Brush.linearGradient(
+    colors = listOf(UserSaffron, Color(0xFFE03131))
+)
+private val UserMembershipPillBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFF8EC), Color(0xFFFFECCD))
 )
 private val UserPadPillBrush = Brush.linearGradient(
-    colors = listOf(Color(0xFFFFF0C8), Color(0xFFFFDEA0))
+    colors = listOf(Color(0xFFE03131), UserSaffron)
+)
+private val UserStatCardBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF8EC))
 )
 private val UserPrimaryBtnBrush = Brush.linearGradient(
-    colors = listOf(UserSaffron, UserSindoor)
+    colors = listOf(Color(0xFFFF8A1F), Color(0xFFE8501A), Color(0xFFC9301A))
+)
+private val UserFollowingBtnBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF1DF))
+)
+private val UserOrgCardBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF6E6))
+)
+private val UserSuggestCardBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF7EA))
+)
+private val UserSuggestFollowBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFFF8A1F), Color(0xFFE8501A))
+)
+private val UserActiveTabBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFFF8A1F), UserSindoor)
+)
+private val UserEmptyCardBrush = Brush.verticalGradient(
+    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF8EC))
+)
+private val UserOmBrush = Brush.linearGradient(
+    colors = listOf(Color(0xFFF0A21B), UserSindoor)
+)
+private val UserToastBrush = Brush.linearGradient(
+    colors = listOf(UserSindoorDeep, UserSindoor)
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SangamUserProfileScreen(
     username: String,
@@ -152,6 +207,8 @@ fun SangamUserProfileScreen(
     onOpenSearch: () -> Unit,
     onOpenUser: (String) -> Unit,
     onOpenPost: (String) -> Unit,
+    followBusyUsernames: Set<String> = emptySet(),
+    onFollowSuggestion: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -160,10 +217,11 @@ fun SangamUserProfileScreen(
     var fullImageTitle by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var localToast by remember { mutableStateOf<String?>(null) }
+    val suggestionFollowState = remember(username) { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(localToast) {
         if (localToast != null) {
-            delay(2400L)
+            delay(2600L)
             localToast = null
         }
     }
@@ -179,9 +237,22 @@ fun SangamUserProfileScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(UserPageBgBrush)
+            .background(UserOuterBg)
             .testTag("sangam_user_profile_screen")
     ) {
+        // Radial warm saffron glow at top matching body CSS
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFD9A8), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width / 2f, -size.height * 0.06f),
+                    radius = size.width * 1.15f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width / 2f, -size.height * 0.06f),
+                radius = size.width * 1.15f
+            )
+        }
+
         when {
             profile?.isUnavailable == true -> {
                 SangamProfileUnavailableCard(
@@ -247,7 +318,7 @@ fun SangamUserProfileScreen(
                                 Button(
                                     onClick = onRetry,
                                     colors = ButtonDefaults.buttonColors(containerColor = UserSindoor),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(50),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -256,14 +327,14 @@ fun SangamUserProfileScreen(
                                 }
                                 Surface(
                                     onClick = onBackClick,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(50),
                                     color = UserSaffronSoft,
                                     border = BorderStroke(1.dp, UserLine),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
                                     Box(
                                         contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                        modifier = Modifier.padding(horizontal = 18.dp)
                                     ) {
                                         Text(
                                             text = if (isHi) "वापस" else "Back",
@@ -285,93 +356,107 @@ fun SangamUserProfileScreen(
                 val cleanSss = formatSssId(profile.sssId)
                 val hasSss = profile.sssId.isNotBlank() && cleanSss != "SSS — — —"
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(UserShellBrush)
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.TopCenter)
                 ) {
-                    // Subtle live sync indicator when refreshing with cached/seed data
-                    if (isLoading) {
-                        item(key = "profile_sync_bar") {
-                            LinearProgressIndicator(
-                                color = UserSaffron,
-                                trackColor = UserSaffronSoft,
-                                modifier = Modifier.fillMaxWidth().height(3.dp)
-                            )
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Optional top linear sync bar while live data refreshes
+                        if (isLoading) {
+                            item(key = "profile_sync_bar") {
+                                LinearProgressIndicator(
+                                    color = UserSaffron,
+                                    trackColor = UserSaffronSoft,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                )
+                            }
                         }
-                    }
 
-                    // 1) Profile Shell Card (Cover + Avatar + Identity + Pills + Bio + Location + Stats + Actions)
-                    item(key = "profile_hero_card") {
-                        Surface(
-                            shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-                            color = UserCream,
-                            border = BorderStroke(1.dp, UserLine),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 600.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                // Cover Banner (230.dp) with Back button and More menu
+                        // 1) COVER (230.dp, bottom radius 34.dp, 4.dp rainbow bar) + OVERLAPPING LEFT-ALIGNED IDENTITY ROW
+                        item(key = "profile_cover_and_identity") {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                // Cover Banner
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(230.dp)
-                                        .background(UserCoverFallbackBrush)
-                                        .clickable {
-                                            fullImageUrl = coverUrl
-                                            fullImageTitle = displayName
-                                        }
                                         .testTag("profile_cover_image")
                                 ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(coverUrl)
-                                            .crossfade(true)
-                                            .build(),
-                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                        contentDescription = "$displayName cover",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    // Subtle vignette shade matching user.php .cover-wrap::after
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        Color.Black.copy(alpha = 0.24f),
-                                                        Color.Transparent,
-                                                        Color.Black.copy(alpha = 0.34f)
+                                            .clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp))
+                                            .background(UserCoverFallbackBrush)
+                                            .clickable {
+                                                fullImageUrl = coverUrl
+                                                fullImageTitle = displayName
+                                            }
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(coverUrl)
+                                                .crossfade(true)
+                                                .build(),
+                                            imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                            contentDescription = "$displayName cover",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        // Exact .cover-shade overlay
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        0f to Color(0x473C0804),
+                                                        0.35f to Color.Transparent,
+                                                        1f to Color(0x61781C0A)
                                                     )
                                                 )
-                                            )
+                                        )
+                                    }
+
+                                    // Exact 4.dp bottom sindoor-saffron-gold stripe (.cover-wrap::after)
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp)
+                                            .offset(y = 1.dp)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(UserCoverStripeBrush)
                                     )
 
-                                    // Top-left Back Button (48.dp touch target)
+                                    // Top-left circular frosted back button (48.dp touch target)
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .statusBarsPadding()
-                                            .padding(10.dp)
+                                            .padding(8.dp)
                                             .size(48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(CircleShape)
                                             .clickable(onClick = onBackClick)
                                             .testTag("profile_back_btn"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(Color.White.copy(alpha = 0.92f))
-                                                .border(1.dp, UserLine, RoundedCornerShape(12.dp)),
+                                                .size(42.dp)
+                                                .shadow(6.dp, CircleShape, ambientColor = Color(0xFF781C0A).copy(alpha = 0.2f))
+                                                .clip(CircleShape)
+                                                .background(Color(0xE0FFFAF0))
+                                                .border(1.dp, Color.White.copy(alpha = 0.88f), CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -383,27 +468,28 @@ fun SangamUserProfileScreen(
                                         }
                                     }
 
-                                    // Top-right white rounded more-btn (48.dp touch target)
+                                    // Top-right circular frosted more-btn matching user.php (.more-btn)
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .statusBarsPadding()
-                                            .padding(10.dp)
+                                            .padding(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(CircleShape)
                                                 .clickable { menuExpanded = true }
                                                 .testTag("profile_more_btn"),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color.White.copy(alpha = 0.94f))
-                                                    .border(1.dp, UserLine, RoundedCornerShape(12.dp)),
+                                                    .size(42.dp)
+                                                    .shadow(6.dp, CircleShape, ambientColor = Color(0xFF781C0A).copy(alpha = 0.2f))
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xE0FFFAF0))
+                                                    .border(1.dp, Color.White.copy(alpha = 0.88f), CircleShape),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
@@ -414,6 +500,7 @@ fun SangamUserProfileScreen(
                                                 )
                                             }
                                         }
+
                                         DropdownMenu(
                                             expanded = menuExpanded,
                                             onDismissRequest = { menuExpanded = false },
@@ -422,17 +509,18 @@ fun SangamUserProfileScreen(
                                             DropdownMenuItem(
                                                 leadingIcon = {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Share,
+                                                        imageVector = Icons.Rounded.IosShare,
                                                         contentDescription = null,
-                                                        tint = UserSindoorDeep,
-                                                        modifier = Modifier.size(18.dp)
+                                                        tint = UserInk,
+                                                        modifier = Modifier.size(17.dp)
                                                     )
                                                 },
                                                 text = {
                                                     Text(
-                                                        text = if (isHi) "प्रोफ़ाइल शेयर करें" else "Share Profile",
+                                                        text = "प्रोफ़ाइल शेयर करें",
                                                         fontFamily = PoppinsFontFamily,
-                                                        fontWeight = FontWeight.Medium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.5.sp,
                                                         color = UserInk
                                                     )
                                                 },
@@ -441,7 +529,7 @@ fun SangamUserProfileScreen(
                                                     SangamProfileCardUtils.sharePlainText(
                                                         context = context,
                                                         title = displayName,
-                                                        text = "${displayName} (@${profile.username})\n${profile.profileUrl}"
+                                                        text = "$displayName (@${profile.username})\n${profile.profileUrl}"
                                                     )
                                                 }
                                             )
@@ -453,20 +541,21 @@ fun SangamUserProfileScreen(
                                                             imageVector = Icons.Rounded.Block,
                                                             contentDescription = null,
                                                             tint = UserDanger,
-                                                            modifier = Modifier.size(18.dp)
+                                                            modifier = Modifier.size(17.dp)
                                                         )
                                                     },
                                                     text = {
                                                         Text(
-                                                            text = if (isHi) "ब्लॉक करें" else "Block",
+                                                            text = "ब्लॉक करें",
                                                             fontFamily = PoppinsFontFamily,
-                                                            fontWeight = FontWeight.Medium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 13.5.sp,
                                                             color = UserDanger
                                                         )
                                                     },
                                                     onClick = {
                                                         menuExpanded = false
-                                                        localToast = if (isHi) "ब्लॉक विकल्प जल्द उपलब्ध होगा" else "Block option coming soon"
+                                                        localToast = "ब्लॉक विकल्प जल्द उपलब्ध होगा"
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -474,21 +563,22 @@ fun SangamUserProfileScreen(
                                                         Icon(
                                                             imageVector = Icons.Rounded.Flag,
                                                             contentDescription = null,
-                                                            tint = UserDanger,
-                                                            modifier = Modifier.size(18.dp)
+                                                            tint = UserInk,
+                                                            modifier = Modifier.size(17.dp)
                                                         )
                                                     },
                                                     text = {
                                                         Text(
-                                                            text = if (isHi) "रिपोर्ट करें" else "Report",
+                                                            text = "रिपोर्ट करें",
                                                             fontFamily = PoppinsFontFamily,
-                                                            fontWeight = FontWeight.Medium,
-                                                            color = UserDanger
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 13.5.sp,
+                                                            color = UserInk
                                                         )
                                                     },
                                                     onClick = {
                                                         menuExpanded = false
-                                                        localToast = if (isHi) "रिपोर्ट विकल्प जल्द उपलब्ध होगा" else "Report option coming soon"
+                                                        localToast = "रिपोर्ट विकल्प जल्द उपलब्ध होगा"
                                                     }
                                                 )
                                             }
@@ -496,360 +586,516 @@ fun SangamUserProfileScreen(
                                     }
                                 }
 
-                                // Overlapping 108.dp Circular Avatar with gold-orange ring + frame + ribbon
-                                Box(
-                                    modifier = Modifier
-                                        .offset(y = (-54).dp)
-                                        .size(120.dp)
-                                        .clickable {
-                                            fullImageUrl = profile.profilePhotoUrl
-                                            fullImageTitle = displayName
-                                        }
-                                        .testTag("profile_avatar_box"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(108.dp)
-                                            .shadow(8.dp, CircleShape)
-                                            .clip(CircleShape)
-                                            .background(UserAvatarRingBrush)
-                                            .padding(3.5.dp)
-                                            .clip(CircleShape)
-                                            .background(UserCream)
-                                            .padding(2.5.dp)
-                                            .clip(CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(profile.profilePhotoUrl)
-                                                .crossfade(false)
-                                                .build(),
-                                            imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                            contentDescription = displayName,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                        )
-                                    }
-
-                                    if (profile.profileFrameUrl.isNotBlank()) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(profile.profileFrameUrl)
-                                                .crossfade(true)
-                                                .build(),
-                                            imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-
-                                    if (profile.frameRibbon.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = UserSindoor,
-                                            border = BorderStroke(1.dp, UserGold),
-                                            shadowElevation = 3.dp,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .offset(y = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = profile.frameRibbon,
-                                                style = TextStyle(
-                                                    fontFamily = PoppinsFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 9.5.sp,
-                                                    color = Color.White
-                                                ),
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Name, @username, Verified Badge & Pills (pulled up after overlapping avatar)
-                                Column(
+                                // Exact .identity HORIZONTAL LEFT-ALIGNED ROW overlapping cover by 48.dp (top = 182.dp)
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .offset(y = (-42).dp)
-                                        .padding(horizontal = 18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                        .padding(top = 180.dp, start = 15.dp, end = 15.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
+                                    // 104.dp Avatar with outer white halo + golden conic aarti ring
+                                    Box(
+                                        modifier = Modifier
+                                            .size(116.dp)
+                                            .clickable {
+                                                fullImageUrl = profile.profilePhotoUrl
+                                                fullImageTitle = displayName
+                                            }
+                                            .testTag("profile_avatar_box"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(112.dp)
+                                                .shadow(
+                                                    elevation = 10.dp,
+                                                    shape = CircleShape,
+                                                    ambientColor = Color(0xFFD85A14).copy(alpha = 0.35f),
+                                                    spotColor = Color(0xFFD85A14).copy(alpha = 0.35f)
+                                                )
+                                                .clip(CircleShape)
+                                                .background(Color(0xF2FFFCF7))
+                                                .padding(4.dp)
+                                                .clip(CircleShape)
+                                                .background(UserAartiRingBrush)
+                                                .padding(4.5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFFFAF0))
+                                                .padding(2.5.dp)
+                                                .clip(CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(profile.profilePhotoUrl)
+                                                    .crossfade(false)
+                                                    .build(),
+                                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                contentDescription = displayName,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                            )
+                                            if (profile.profileFrameUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = ImageRequest.Builder(context)
+                                                        .data(profile.profileFrameUrl)
+                                                        .crossfade(true)
+                                                        .build(),
+                                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                        }
+
+                                        if (profile.frameRibbon.isNotBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .offset(y = 2.dp)
+                                                    .shadow(4.dp, RoundedCornerShape(50))
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(UserVerifiedBrush)
+                                                    .border(2.dp, Color.White, RoundedCornerShape(50))
+                                                    .padding(horizontal = 9.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = profile.frameRibbon,
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 9.5.sp,
+                                                        color = Color.White
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Name & @username right beside avatar (padding-bottom: 6.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(bottom = 8.dp),
+                                        horizontalAlignment = Alignment.Start
                                     ) {
                                         Text(
                                             text = displayName,
                                             style = TextStyle(
                                                 fontFamily = TiroDevanagariFontFamily,
-                                                fontWeight = FontWeight.Bold,
+                                                fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 23.sp,
-                                                color = UserSindoorDeep
+                                                lineHeight = 27.sp,
+                                                brush = UserNameGradientBrush
                                             ),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
                                             modifier = Modifier.testTag("profile_display_name")
                                         )
-                                        if (profile.badgeIconUrl.isNotBlank()) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(profile.badgeIconUrl)
-                                                    .crossfade(true)
-                                                    .build(),
-                                                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                                contentDescription = if (isHi) "सत्यापित बैज" else "Verified badge",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .border(1.dp, UserGold, CircleShape)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "@${profile.username}",
-                                        style = TextStyle(
-                                            fontFamily = PoppinsFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.5.sp,
-                                            color = UserHandleTint
-                                        )
-                                    )
-
-                                    // Pills Row: Membership, Gradient Pad, SSS ID
-                                    if (profile.membershipLabel.isNotBlank() || profile.padTitle.isNotBlank() || hasSss) {
-                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Spacer(modifier = Modifier.height(3.dp))
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
-                                            if (profile.membershipLabel.isNotBlank()) {
-                                                ProfileInfoPill(
-                                                    text = profile.membershipLabel,
-                                                    icon = Icons.Rounded.WorkspacePremium,
-                                                    bgColor = UserSaffronSoft,
-                                                    borderColor = UserSaffron.copy(alpha = 0.45f),
-                                                    textColor = UserSindoorDeep
-                                                )
-                                            }
-                                            if (profile.padTitle.isNotBlank()) {
+                                            Text(
+                                                text = "@${profile.username}",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                    color = UserHandleTint
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (profile.badgeIconUrl.isNotBlank()) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(50))
-                                                        .background(UserPadPillBrush)
-                                                        .border(1.dp, UserGold.copy(alpha = 0.75f), RoundedCornerShape(50))
-                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                        .size(21.dp)
+                                                        .shadow(3.dp, CircleShape)
+                                                        .clip(CircleShape)
+                                                        .background(UserVerifiedBrush)
                                                 ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.AutoAwesome,
-                                                            contentDescription = null,
-                                                            tint = UserSindoorDeep,
-                                                            modifier = Modifier.size(13.dp)
-                                                        )
-                                                        Text(
-                                                            text = profile.padTitle,
-                                                            style = TextStyle(
-                                                                fontFamily = PoppinsFontFamily,
-                                                                fontWeight = FontWeight.Bold,
-                                                                fontSize = 11.sp,
-                                                                color = UserSindoorDeep
-                                                            ),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
+                                                    AsyncImage(
+                                                        model = ImageRequest.Builder(context)
+                                                            .data(profile.badgeIconUrl)
+                                                            .crossfade(true)
+                                                            .build(),
+                                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                        contentDescription = "Verified",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
                                                 }
-                                            }
-                                            if (hasSss) {
-                                                ProfileInfoPill(
-                                                    text = cleanSss,
-                                                    icon = Icons.Rounded.VerifiedUser,
-                                                    bgColor = Color(0xFFFFF8EC),
-                                                    borderColor = UserLine,
-                                                    textColor = UserInk
-                                                )
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
 
-                                    // Bio
-                                    if (profile.bio.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = profile.bio,
-                                            style = TextStyle(
-                                                fontFamily = PoppinsFontFamily,
-                                                fontSize = 13.sp,
-                                                lineHeight = 19.sp,
-                                                color = UserInk
-                                            ),
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-
-                                    // Location pill
-                                    if (profile.locationText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(9.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = UserSurface,
-                                            border = BorderStroke(1.dp, UserLine)
-                                        ) {
+                        // 2) MAIN BODY: Pills -> Bio Card -> Location Pill -> Stats Boxes -> Actions -> Org Card
+                        item(key = "profile_main_details") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 15.dp)
+                            ) {
+                                // Details Pills (left-aligned wrapping FlowRow)
+                                if (profile.membershipLabel.isNotBlank() || profile.padTitle.isNotBlank() || hasSss) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (profile.membershipLabel.isNotBlank()) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                modifier = Modifier
+                                                    .shadow(2.dp, RoundedCornerShape(50), ambientColor = Color(0xFFBE6414).copy(alpha = 0.14f))
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(UserMembershipPillBrush)
+                                                    .border(1.dp, Color(0xFFF0CF9A), RoundedCornerShape(50))
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.LocationOn,
+                                                    imageVector = Icons.Rounded.StarOutline,
                                                     contentDescription = null,
-                                                    tint = UserSindoor,
+                                                    tint = Color(0xFF944E29),
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
-                                                    text = profile.locationText,
+                                                    text = "सदस्यता: ${profile.membershipLabel}",
                                                     style = TextStyle(
                                                         fontFamily = PoppinsFontFamily,
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontSize = 11.5.sp,
-                                                        color = UserMuted
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = Color(0xFF944E29)
+                                                    )
                                                 )
                                             }
                                         }
-                                    }
 
-                                    Spacer(modifier = Modifier.height(16.dp))
-
-                                    // 3-col Stats Boxes (पोस्ट, फॉलोअर्स, फॉलोइंग)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        ProfileStatBox(
-                                            value = formatSangamCount(profile.postsCount),
-                                            label = if (isHi) "पोस्ट" else "Posts",
-                                            icon = Icons.Rounded.GridView,
-                                            iconBg = Color(0xFFFFEDE0),
-                                            iconTint = UserSaffron,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        ProfileStatBox(
-                                            value = formatSangamCount(profile.followersCount),
-                                            label = if (isHi) "फॉलोअर्स" else "Followers",
-                                            icon = Icons.Rounded.Group,
-                                            iconBg = Color(0xFFFFE6E2),
-                                            iconTint = UserSindoor,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        ProfileStatBox(
-                                            value = formatSangamCount(profile.followingCount),
-                                            label = if (isHi) "फॉलोइंग" else "Following",
-                                            icon = Icons.Rounded.PersonAdd,
-                                            iconBg = Color(0xFFFFF5D8),
-                                            iconTint = Color(0xFFC2870E),
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Action Row: Own (डैशबोर्ड + शेयर करें) / Other (Follow/Following + शेयर करें)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        if (profile.isOwnProfile) {
-                                            Box(
+                                        if (profile.padTitle.isNotBlank()) {
+                                            Row(
                                                 modifier = Modifier
-                                                    .weight(1f)
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(UserPrimaryBtnBrush)
-                                                    .clickable(onClick = onOpenDashboard)
-                                                    .testTag("profile_dashboard_btn"),
-                                                contentAlignment = Alignment.Center
+                                                    .shadow(4.dp, RoundedCornerShape(50), ambientColor = Color(0xFFE03131).copy(alpha = 0.25f))
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(UserPadPillBrush)
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = "पद: ${profile.padTitle}",
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = Color.White
+                                                    )
+                                                )
+                                            }
+                                        }
+
+                                        if (hasSss) {
+                                            Box(
+                                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White)
+                                            ) {
+                                                Canvas(modifier = Modifier.matchParentSize()) {
+                                                    drawRoundRect(
+                                                        color = Color(0xFFEAD6B9),
+                                                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                                        style = Stroke(
+                                                            width = 1.2.dp.toPx(),
+                                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                                                        )
+                                                    )
+                                                }
                                                 Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Dashboard,
+                                                        imageVector = Icons.Rounded.Badge,
                                                         contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(18.dp)
+                                                        tint = Color(0xFF785244),
+                                                        modifier = Modifier.size(14.dp)
                                                     )
                                                     Text(
-                                                        text = if (isHi) "डैशबोर्ड" else "Dashboard",
+                                                        text = cleanSss,
                                                         style = TextStyle(
                                                             fontFamily = PoppinsFontFamily,
                                                             fontWeight = FontWeight.Bold,
-                                                            fontSize = 13.5.sp,
-                                                            color = Color.White
+                                                            fontSize = 12.sp,
+                                                            color = Color(0xFF785244)
                                                         )
                                                     )
                                                 }
                                             }
-                                        } else {
+                                        }
+                                    }
+                                }
+
+                                // Bio Card with 4.dp solid #f57c16 left accent border
+                                if (profile.bio.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xFFFFFDF8))
+                                            .border(1.dp, Color(0xFFF3E2C3), RoundedCornerShape(14.dp))
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxWidth()) {
                                             Box(
                                                 modifier = Modifier
+                                                    .width(4.dp)
+                                                    .defaultMinSize(minHeight = 44.dp)
+                                                    .background(UserSaffron)
+                                            )
+                                            Text(
+                                                text = profile.bio,
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontSize = 14.sp,
+                                                    lineHeight = 22.sp,
+                                                    color = Color(0xFF5A382C)
+                                                ),
+                                                modifier = Modifier
                                                     .weight(1f)
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .then(
-                                                        if (profile.isFollowing) {
-                                                            Modifier
-                                                                .background(UserSaffronSoft)
-                                                                .border(1.2.dp, UserSaffron.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                                                        } else {
-                                                            Modifier.background(UserPrimaryBtnBrush)
-                                                        }
-                                                    )
-                                                    .clickable(enabled = !isFollowBusy, onClick = onToggleFollow)
-                                                    .testTag("profile_follow_btn"),
-                                                contentAlignment = Alignment.Center
+                                                    .padding(horizontal = 13.dp, vertical = 12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Location Pill (left-aligned rounded-full)
+                                if (profile.locationText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(13.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White,
+                                        border = BorderStroke(1.dp, Color(0xFFF0D3A2)),
+                                        shadowElevation = 2.dp
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LocationOn,
+                                                contentDescription = null,
+                                                tint = UserSindoorDeep,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = profile.locationText,
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    color = UserSindoorDeep
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                // 3-col HORIZONTAL Stats Boxes with 3.dp TOP colored bars matching user.php
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    UserRefreshStatBox(
+                                        value = formatSangamCount(profile.postsCount),
+                                        label = "पोस्ट",
+                                        icon = Icons.Rounded.GridView,
+                                        topBarBrush = Brush.horizontalGradient(listOf(UserSaffron, UserSindoor)),
+                                        iconBgBrush = Brush.linearGradient(listOf(Color(0xFFFFF1DF), Color(0xFFFFE3C4))),
+                                        iconBorder = Color(0xFFF5D5AB),
+                                        iconTint = UserSindoor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UserRefreshStatBox(
+                                        value = formatSangamCount(profile.followersCount),
+                                        label = "फॉलोअर्स",
+                                        icon = Icons.Rounded.Group,
+                                        topBarBrush = Brush.horizontalGradient(listOf(UserSindoor, Color(0xFFB8230F))),
+                                        iconBgBrush = Brush.linearGradient(listOf(Color(0xFFFFECE6), Color(0xFFFFD6C8))),
+                                        iconBorder = Color(0xFFFFC2B0),
+                                        iconTint = Color(0xFFC92814),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    UserRefreshStatBox(
+                                        value = formatSangamCount(profile.followingCount),
+                                        label = "फॉलोइंग",
+                                        icon = Icons.Rounded.PersonAddAlt1,
+                                        topBarBrush = Brush.horizontalGradient(listOf(UserGold, UserSaffron)),
+                                        iconBgBrush = Brush.linearGradient(listOf(Color(0xFFFFF6DC), Color(0xFFFFE7A3))),
+                                        iconBorder = Color(0xFFF6D479),
+                                        iconTint = Color(0xFFB56B00),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                // Action Row: exact pill buttons (Own: white डैशबोर्ड + gradient शेयर करें; Other: gradient Follow/Following + white शेयर करें)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (profile.isOwnProfile) {
+                                        // Left: Secondary white डैशबोर्ड
+                                        Surface(
+                                            onClick = onOpenDashboard,
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.White,
+                                            border = BorderStroke(1.5.dp, Color(0xFFE9B968)),
+                                            shadowElevation = 2.dp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("profile_dashboard_btn")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                                             ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Edit,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF8F1C10),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text(
+                                                    text = "डैशबोर्ड",
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        color = Color(0xFF8F1C10)
+                                                    )
+                                                )
+                                            }
+                                        }
+
+                                        // Right: Primary gradient शेयर करें
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .shadow(6.dp, RoundedCornerShape(50), ambientColor = Color(0xFFD84614).copy(alpha = 0.35f))
+                                                .clip(RoundedCornerShape(50))
+                                                .background(UserPrimaryBtnBrush)
+                                                .clickable { activeTab = SangamUserProfileTab.SHARE }
+                                                .testTag("profile_share_btn"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.IosShare,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "शेयर करें",
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 14.sp,
+                                                        color = Color.White
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        // Left: Primary gradient Follow / Following pill
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .shadow(
+                                                    elevation = if (profile.isFollowing) 2.dp else 6.dp,
+                                                    shape = RoundedCornerShape(50),
+                                                    ambientColor = Color(0xFFD84614).copy(alpha = 0.32f)
+                                                )
+                                                .clip(RoundedCornerShape(50))
+                                                .then(
+                                                    if (profile.isFollowing) {
+                                                        Modifier
+                                                            .background(UserFollowingBtnBrush)
+                                                            .border(1.5.dp, Color(0xFFE5A858), RoundedCornerShape(50))
+                                                    } else {
+                                                        Modifier.background(UserPrimaryBtnBrush)
+                                                    }
+                                                )
+                                                .clickable(enabled = !isFollowBusy, onClick = onToggleFollow)
+                                                .testTag("profile_follow_btn"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (!isFollowBusy) {
+                                                    Icon(
+                                                        imageVector = if (profile.isFollowing) Icons.Rounded.Check else Icons.Rounded.Add,
+                                                        contentDescription = null,
+                                                        tint = if (profile.isFollowing) Color(0xFFA83814) else Color.White,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
                                                 Text(
                                                     text = when {
                                                         isFollowBusy -> "..."
-                                                        profile.isFollowing -> if (isHi) "फ़ॉलोइंग ✓" else "Following ✓"
-                                                        else -> if (isHi) "फॉलो करें" else "Follow"
+                                                        profile.isFollowing -> "Following"
+                                                        else -> "Follow"
                                                     },
                                                     style = TextStyle(
                                                         fontFamily = PoppinsFontFamily,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 13.5.sp,
-                                                        color = if (profile.isFollowing) UserSindoorDeep else Color.White
+                                                        fontSize = 14.sp,
+                                                        color = if (profile.isFollowing) Color(0xFFA83814) else Color.White
                                                     )
                                                 )
                                             }
                                         }
 
+                                        // Right: Secondary white शेयर करें
                                         Surface(
                                             onClick = { activeTab = SangamUserProfileTab.SHARE },
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = UserSurface,
-                                            border = BorderStroke(1.2.dp, UserLine),
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.White,
+                                            border = BorderStroke(1.5.dp, Color(0xFFE9B968)),
+                                            shadowElevation = 2.dp,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
@@ -858,352 +1104,375 @@ fun SangamUserProfileScreen(
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.Center,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Share,
+                                                    imageVector = Icons.Rounded.IosShare,
                                                     contentDescription = null,
-                                                    tint = UserSindoorDeep,
-                                                    modifier = Modifier.size(18.dp)
+                                                    tint = Color(0xFF8F1C10),
+                                                    modifier = Modifier.size(16.dp)
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Spacer(modifier = Modifier.width(7.dp))
                                                 Text(
-                                                    text = if (isHi) "शेयर करें" else "Share",
+                                                    text = "शेयर करें",
                                                     style = TextStyle(
                                                         fontFamily = PoppinsFontFamily,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 13.5.sp,
-                                                        color = UserSindoorDeep
+                                                        fontSize = 14.sp,
+                                                        color = Color(0xFF8F1C10)
                                                     )
                                                 )
                                             }
                                         }
                                     }
-
-                                    Spacer(modifier = Modifier.height(4.dp))
                                 }
-                            }
-                        }
-                    }
 
-                    // 2) .org-card
-                    if (profile.orgName.isNotBlank()) {
-                        item(key = "profile_org_card") {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Surface(
-                                onClick = {
-                                    val target = profile.orgLink.ifBlank { "https://shrisanatanam.com/sangam/shri_sanatanam" }
-                                    QrAndCardHelper.openExternalUrl(context, target)
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                color = UserSurface,
-                                border = BorderStroke(1.dp, UserLine),
-                                shadowElevation = 2.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 600.dp)
-                                    .padding(horizontal = 14.dp)
-                                    .defaultMinSize(minHeight = 68.dp)
-                                    .testTag("profile_org_card")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(profile.orgPhotoUrl)
-                                            .crossfade(false)
-                                            .build(),
-                                        imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                                        contentDescription = profile.orgName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .border(1.dp, UserLine, RoundedCornerShape(12.dp))
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = profile.orgName,
-                                            style = TextStyle(
-                                                fontFamily = PoppinsFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
-                                                color = UserSindoorDeep
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (profile.orgTagline.isNotBlank()) {
-                                            Text(
-                                                text = profile.orgTagline,
-                                                style = TextStyle(
-                                                    fontFamily = PoppinsFontFamily,
-                                                    fontSize = 11.5.sp,
-                                                    color = UserMuted
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                                // ORG CARD (.org-card): Circular 54.dp logo + 3 lines + circular gradient ↗ icon
+                                if (profile.orgName.isNotBlank()) {
+                                    val targetOrgUrl = profile.orgLink.ifBlank { "https://shrisanatanam.com/sangam/shri_sanatanam" }
+                                    Spacer(modifier = Modifier.height(18.dp))
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(UserSaffronSoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                            contentDescription = null,
-                                            tint = UserSindoor,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 3) आपके लिए सुझाव Horizontal Carousel (134.dp cards)
-                    if (profile.suggestions.isNotEmpty()) {
-                        item(key = "profile_suggestions_section") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 600.dp)
-                                    .padding(top = 16.dp)
-                            ) {
-                                Text(
-                                    text = if (isHi) "आपके लिए सुझाव" else "Suggested for you",
-                                    style = TextStyle(
-                                        fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = UserSindoorDeep
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    items(
-                                        items = profile.suggestions,
-                                        key = { it.username }
-                                    ) { item ->
-                                        UserProfileSuggestionCard(
-                                            item = item,
-                                            isHi = isHi,
-                                            onClick = { onOpenUser(item.username) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4) Sticky 5-tab section-nav (पोस्ट, दृश्यम, अचीवमेंट, आईडी कार्ड, शेयर)
-                    stickyHeader(key = "profile_sticky_tabs") {
-                        Surface(
-                            color = UserCream,
-                            shadowElevation = 3.dp,
-                            border = BorderStroke(1.dp, UserLine),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 600.dp)
-                                .padding(top = 14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                ProfileTabButton(
-                                    label = if (isHi) "पोस्ट" else "Posts",
-                                    icon = Icons.Rounded.GridView,
-                                    selected = activeTab == SangamUserProfileTab.POSTS,
-                                    testTag = "profile_tab_posts",
-                                    onClick = { activeTab = SangamUserProfileTab.POSTS },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ProfileTabButton(
-                                    label = if (isHi) "दृश्यम" else "Drishyam",
-                                    icon = Icons.Rounded.SmartDisplay,
-                                    selected = activeTab == SangamUserProfileTab.REELS,
-                                    testTag = "profile_tab_reels",
-                                    onClick = { activeTab = SangamUserProfileTab.REELS },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ProfileTabButton(
-                                    label = if (isHi) "अचीवमेंट" else "Achieve",
-                                    icon = Icons.Rounded.EmojiEvents,
-                                    selected = activeTab == SangamUserProfileTab.ACHIEVEMENTS,
-                                    testTag = "profile_tab_achievements",
-                                    onClick = { activeTab = SangamUserProfileTab.ACHIEVEMENTS },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ProfileTabButton(
-                                    label = if (isHi) "आईडी कार्ड" else "ID Card",
-                                    icon = Icons.Rounded.Badge,
-                                    selected = activeTab == SangamUserProfileTab.ID_CARD,
-                                    testTag = "profile_tab_idcard",
-                                    onClick = { activeTab = SangamUserProfileTab.ID_CARD },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ProfileTabButton(
-                                    label = if (isHi) "शेयर" else "Share",
-                                    icon = Icons.Rounded.QrCode2,
-                                    selected = activeTab == SangamUserProfileTab.SHARE,
-                                    testTag = "profile_tab_share",
-                                    onClick = { activeTab = SangamUserProfileTab.SHARE },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    // 5) Active Tab Content
-                    item(key = "profile_tab_body_${activeTab.key}") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 600.dp)
-                                .padding(horizontal = 12.dp, vertical = 14.dp)
-                        ) {
-                            when (activeTab) {
-                                SangamUserProfileTab.POSTS -> {
-                                    if (profile.recentPosts.isEmpty()) {
-                                        ProfileEmptyCard(
-                                            emoji = "🖼️",
-                                            message = "अभी कोई पोस्ट उपलब्ध नहीं है।",
-                                            testTag = "profile_posts_empty"
-                                        )
-                                    } else {
-                                        ProfileMediaGrid(
-                                            items = profile.recentPosts,
-                                            aspectRatio = 4f / 5f,
-                                            isReelMode = false,
-                                            onTileClick = { tile ->
-                                                if (tile.permalink.isNotBlank()) onOpenPost(tile.permalink)
-                                            }
-                                        )
-                                    }
-                                }
-
-                                SangamUserProfileTab.REELS -> {
-                                    if (profile.drishyaPosts.isEmpty()) {
-                                        ProfileEmptyCard(
-                                            emoji = "🎬",
-                                            message = "अभी कोई दृश्यम उपलब्ध नहीं है।",
-                                            testTag = "profile_reels_empty"
-                                        )
-                                    } else {
-                                        ProfileMediaGrid(
-                                            items = profile.drishyaPosts,
-                                            aspectRatio = 9f / 16f,
-                                            isReelMode = true,
-                                            onTileClick = { tile ->
-                                                if (tile.permalink.isNotBlank()) onOpenPost(tile.permalink)
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // Explicitly EMPTY per user instruction — exact text required!
-                                SangamUserProfileTab.ACHIEVEMENTS -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = UserSurface,
-                                        border = BorderStroke(1.dp, UserLine),
-                                        shadowElevation = 2.dp,
-                                        modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("profile_achievements_empty")
+                                            .shadow(5.dp, RoundedCornerShape(20.dp), ambientColor = Color(0xFFBE6414).copy(alpha = 0.14f))
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(UserOrgCardBrush)
+                                            .border(1.dp, Color(0xFFF0D9B4), RoundedCornerShape(20.dp))
+                                            .clickable { QrAndCardHelper.openExternalUrl(context, targetOrgUrl) }
+                                            .padding(13.dp)
+                                            .testTag("profile_org_card")
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 24.dp, vertical = 42.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
                                                     .size(58.dp)
                                                     .clip(CircleShape)
-                                                    .background(UserSaffronSoft)
-                                                    .border(1.dp, UserGold.copy(alpha = 0.5f), CircleShape),
+                                                    .background(Color(0xFFFFF3D6))
+                                                    .padding(3.dp)
+                                                    .clip(CircleShape)
+                                                    .border(2.5.dp, UserGold, CircleShape)
+                                            ) {
+                                                AsyncImage(
+                                                    model = ImageRequest.Builder(context)
+                                                        .data(profile.orgPhotoUrl)
+                                                        .crossfade(false)
+                                                        .build(),
+                                                    imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
+                                                    contentDescription = profile.orgName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(CircleShape)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = profile.orgName,
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 14.5.sp,
+                                                        color = UserInk
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (profile.orgTagline.isNotBlank()) {
+                                                    Text(
+                                                        text = profile.orgTagline,
+                                                        style = TextStyle(
+                                                            fontFamily = PoppinsFontFamily,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 12.sp,
+                                                            color = Color(0xFFB36B3C)
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Text(
+                                                    text = targetOrgUrl,
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontSize = 11.5.sp,
+                                                        color = Color(0xFF876B5C)
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(UserCoverFallbackBrush),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.EmojiEvents,
+                                                    imageVector = Icons.Rounded.NorthEast,
                                                     contentDescription = null,
-                                                    tint = UserGold,
-                                                    modifier = Modifier.size(30.dp)
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
-                                            Text(
-                                                text = "अभी कोई उपलब्धता प्राप्त नहीं की है",
-                                                style = TextStyle(
-                                                    fontFamily = PoppinsFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 14.5.sp,
-                                                    color = UserMuted
-                                                ),
-                                                textAlign = TextAlign.Center
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3) SUGGESTIONS ("आपके लिए सुझाव" + fading line + + Follow pill buttons)
+                        if (profile.suggestions.isNotEmpty()) {
+                            item(key = "profile_suggestions_section") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 20.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 15.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Group,
+                                            contentDescription = null,
+                                            tint = UserSindoorDeep,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "आपके लिए सुझाव",
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 16.sp,
+                                                color = UserSindoorDeep
+                                            )
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(1.dp)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(0xFFF0D3A2), Color.Transparent)
+                                                    )
+                                                )
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(
+                                            items = profile.suggestions,
+                                            key = { it.username }
+                                        ) { item ->
+                                            val isSugFollowing = suggestionFollowState[item.username.lowercase()] == true
+                                            val isSugBusy = followBusyUsernames.contains(item.username.lowercase())
+                                            UserRefreshSuggestionCard(
+                                                item = item,
+                                                isFollowing = isSugFollowing,
+                                                isBusy = isSugBusy,
+                                                onCardClick = { onOpenUser(item.username) },
+                                                onFollowClick = {
+                                                    if (onFollowSuggestion != null) {
+                                                        suggestionFollowState[item.username.lowercase()] = !isSugFollowing
+                                                        onFollowSuggestion(item.username)
+                                                    } else {
+                                                        onOpenUser(item.username)
+                                                    }
+                                                }
                                             )
                                         }
                                     }
                                 }
+                            }
+                        }
 
-                                SangamUserProfileTab.ID_CARD -> {
-                                    SangamRoyalIdCardView(
-                                        data = profile.effectiveIdCard,
-                                        onToast = { msg -> localToast = msg },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-
-                                SangamUserProfileTab.SHARE -> {
-                                    SangamShareQrCardView(
-                                        profile = profile,
-                                        isHi = isHi,
-                                        onToast = { msg -> localToast = msg },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                        // 4) STICKY PILL SEGMENTED CONTROL (5 tabs: पोस्ट, दृश्यम, अचीवमेंट, आईडी कार्ड, शेयर)
+                        stickyHeader(key = "profile_sticky_tabs") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF5FAF1).copy(alpha = 0f))
+                                    .padding(horizontal = 15.dp, vertical = 10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .shadow(6.dp, RoundedCornerShape(20.dp), ambientColor = Color(0xFFBE6414).copy(alpha = 0.16f))
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Color(0xF5FFFBF2))
+                                        .border(1.dp, Color(0xFFF0DCBA), RoundedCornerShape(20.dp))
+                                        .padding(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        UserRefreshTabButton(
+                                            label = "पोस्ट",
+                                            icon = Icons.Rounded.GridView,
+                                            selected = activeTab == SangamUserProfileTab.POSTS,
+                                            testTag = "profile_tab_posts",
+                                            onClick = { activeTab = SangamUserProfileTab.POSTS },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        UserRefreshTabButton(
+                                            label = "दृश्यम",
+                                            icon = Icons.Rounded.PlayArrow,
+                                            selected = activeTab == SangamUserProfileTab.REELS,
+                                            testTag = "profile_tab_reels",
+                                            onClick = { activeTab = SangamUserProfileTab.REELS },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        UserRefreshTabButton(
+                                            label = "अचीवमेंट",
+                                            icon = Icons.Rounded.EmojiEvents,
+                                            selected = activeTab == SangamUserProfileTab.ACHIEVEMENTS,
+                                            testTag = "profile_tab_achievements",
+                                            onClick = { activeTab = SangamUserProfileTab.ACHIEVEMENTS },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        UserRefreshTabButton(
+                                            label = "आईडी कार्ड",
+                                            icon = Icons.Rounded.Badge,
+                                            selected = activeTab == SangamUserProfileTab.ID_CARD,
+                                            testTag = "profile_tab_idcard",
+                                            onClick = { activeTab = SangamUserProfileTab.ID_CARD },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        UserRefreshTabButton(
+                                            label = "शेयर",
+                                            icon = Icons.Rounded.Share,
+                                            selected = activeTab == SangamUserProfileTab.SHARE,
+                                            testTag = "profile_tab_share",
+                                            onClick = { activeTab = SangamUserProfileTab.SHARE },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // 6) Exact Footer Signature from user.php
-                    item(key = "profile_footer_text") {
-                        Text(
-                            text = "SANATANAM • सत्यम् सनातनम् • अनन्तम् सनातनम्",
-                            style = TextStyle(
-                                fontFamily = CinzelDecorativeFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                                letterSpacing = 0.5.sp,
-                                color = UserMuted.copy(alpha = 0.85f)
-                            ),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 18.dp, start = 16.dp, end = 16.dp)
-                        )
+                        // 5) Active Tab Content
+                        item(key = "profile_tab_body_${activeTab.key}") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 15.dp, vertical = 6.dp)
+                            ) {
+                                when (activeTab) {
+                                    SangamUserProfileTab.POSTS -> {
+                                        if (profile.recentPosts.isEmpty()) {
+                                            UserDashedEmptyCard(
+                                                message = "अभी कोई पोस्ट उपलब्ध नहीं है।",
+                                                testTag = "profile_posts_empty"
+                                            )
+                                        } else {
+                                            UserRefreshMediaGrid(
+                                                items = profile.recentPosts,
+                                                aspectRatio = 4f / 5f,
+                                                isReelMode = false,
+                                                onTileClick = { tile ->
+                                                    if (tile.permalink.isNotBlank()) onOpenPost(tile.permalink)
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    SangamUserProfileTab.REELS -> {
+                                        if (profile.drishyaPosts.isEmpty()) {
+                                            UserDashedEmptyCard(
+                                                message = "अभी कोई दृश्यम उपलब्ध नहीं है।",
+                                                testTag = "profile_reels_empty"
+                                            )
+                                        } else {
+                                            UserRefreshMediaGrid(
+                                                items = profile.drishyaPosts,
+                                                aspectRatio = 9f / 16f,
+                                                isReelMode = true,
+                                                onTileClick = { tile ->
+                                                    if (tile.permalink.isNotBlank()) onOpenPost(tile.permalink)
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    // Explicitly EMPTY per user instruction — exact required Hindi text!
+                                    SangamUserProfileTab.ACHIEVEMENTS -> {
+                                        UserDashedEmptyCard(
+                                            message = "अभी कोई उपलब्धता प्राप्त नहीं की है",
+                                            testTag = "profile_achievements_empty"
+                                        )
+                                    }
+
+                                    SangamUserProfileTab.ID_CARD -> {
+                                        SangamRoyalIdCardView(
+                                            data = profile.effectiveIdCard,
+                                            onToast = { msg -> localToast = msg },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    SangamUserProfileTab.SHARE -> {
+                                        SangamShareQrCardView(
+                                            profile = profile,
+                                            isHi = isHi,
+                                            onToast = { msg -> localToast = msg },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6) Exact Footer Signature with gradient ॐ above text
+                        item(key = "profile_footer_text") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 26.dp, bottom = 14.dp, start = 16.dp, end = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "ॐ",
+                                    style = TextStyle(
+                                        fontSize = 26.sp,
+                                        lineHeight = 28.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        brush = UserOmBrush
+                                    )
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "SANATANAM • सत्यम् सनातनम् • अनन्तम् सनातनम्",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 0.3.sp,
+                                        color = UserHandleTint
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Floating #9e1f12 toast pill
+        // Floating toast pill (linear-gradient #9e1f12 -> #d83a1b)
         AnimatedVisibility(
             visible = !localToast.isNullOrBlank(),
             enter = fadeIn(),
@@ -1214,27 +1483,28 @@ fun SangamUserProfileScreen(
                 .padding(bottom = 22.dp, start = 20.dp, end = 20.dp)
                 .zIndex(30f)
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = UserSindoorDeep,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, UserGold.copy(alpha = 0.7f))
+            Box(
+                modifier = Modifier
+                    .shadow(8.dp, RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(50))
+                    .background(UserToastBrush)
+                    .padding(horizontal = 18.dp, vertical = 11.dp)
             ) {
                 Text(
                     text = localToast.orEmpty(),
                     style = TextStyle(
                         fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         color = Color.White
                     ),
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                    textAlign = TextAlign.Center
                 )
             }
         }
     }
 
-    // Fullscreen dark image viewer dialog
+    // Fullscreen Image Viewer Dialog matching .viewer
     val viewingUrl = fullImageUrl
     if (viewingUrl != null) {
         Dialog(
@@ -1244,7 +1514,7 @@ fun SangamUserProfileScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.94f))
+                    .background(Color(0xEB2A0D05))
                     .clickable { fullImageUrl = null }
                     .testTag("profile_fullscreen_image_dialog")
             ) {
@@ -1259,7 +1529,7 @@ fun SangamUserProfileScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp)
+                        .padding(20.dp)
                 )
                 Box(
                     modifier = Modifier
@@ -1268,7 +1538,8 @@ fun SangamUserProfileScreen(
                         .padding(16.dp)
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape)
                         .clickable { fullImageUrl = null },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1285,132 +1556,115 @@ fun SangamUserProfileScreen(
 }
 
 @Composable
-private fun ProfileInfoPill(
-    text: String,
-    icon: ImageVector,
-    bgColor: Color,
-    borderColor: Color,
-    textColor: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = textColor,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = textColor
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileStatBox(
+private fun UserRefreshStatBox(
     value: String,
     label: String,
     icon: ImageVector,
-    iconBg: Color,
+    topBarBrush: Brush,
+    iconBgBrush: Brush,
+    iconBorder: Color,
     iconTint: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = UserSurface,
-        border = BorderStroke(1.dp, UserLine),
-        shadowElevation = 1.dp,
+    Box(
         modifier = modifier
+            .shadow(3.dp, RoundedCornerShape(16.dp), ambientColor = Color(0xFFAF4E12).copy(alpha = 0.1f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(UserStatCardBrush)
+            .border(1.dp, Color(0xFFF0DBB8), RoundedCornerShape(16.dp))
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Exact 3.dp top colored accent bar (.stat-box::before)
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(topBarBrush)
+            )
+            // Horizontal Icon + Meta row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(16.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconBgBrush)
+                        .border(1.dp, iconBorder, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = value,
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            lineHeight = 18.sp,
+                            color = Color(0xFF7B1D10)
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = label,
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                            color = UserMuted
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = value,
-                style = TextStyle(
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp,
-                    color = UserSindoorDeep
-                ),
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                style = TextStyle(
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp,
-                    color = UserMuted
-                ),
-                maxLines = 1
-            )
         }
     }
 }
 
 @Composable
-private fun UserProfileSuggestionCard(
+private fun UserRefreshSuggestionCard(
     item: SangamUserSuggestionItem,
-    isHi: Boolean,
-    onClick: () -> Unit
+    isFollowing: Boolean,
+    isBusy: Boolean,
+    onCardClick: () -> Unit,
+    onFollowClick: () -> Unit
 ) {
     val context = LocalContext.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = UserSurface,
-        border = BorderStroke(1.dp, UserLine),
-        shadowElevation = 2.dp,
+    Box(
         modifier = Modifier
             .width(134.dp)
+            .shadow(3.dp, RoundedCornerShape(20.dp), ambientColor = Color(0xFFAF4E12).copy(alpha = 0.08f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(UserSuggestCardBrush)
+            .border(1.dp, UserLine, RoundedCornerShape(20.dp))
+            .clickable(onClick = onCardClick)
+            .padding(horizontal = 9.dp, vertical = 12.dp)
             .testTag("profile_suggestion_${item.username}")
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(62.dp)
                     .clip(CircleShape)
-                    .background(UserAvatarRingBrush)
-                    .padding(2.dp)
+                    .background(Color(0xFFFFF3D6))
+                    .padding(3.dp)
                     .clip(CircleShape)
+                    .border(2.5.dp, UserGold, CircleShape)
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -1421,9 +1675,12 @@ private fun UserProfileSuggestionCard(
                     error = painterResource(id = R.drawable.shri_sanatanam_logo),
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
                 )
             }
+            Spacer(modifier = Modifier.height(7.dp))
             Text(
                 text = item.name.ifBlank { item.username },
                 style = TextStyle(
@@ -1447,20 +1704,37 @@ private fun UserProfileSuggestionCard(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = UserSaffronSoft,
-                border = BorderStroke(1.dp, UserSaffron.copy(alpha = 0.4f))
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(
+                        if (isFollowing) {
+                            Modifier
+                                .background(Color.White)
+                                .border(1.dp, Color(0xFFE5A858), RoundedCornerShape(50))
+                        } else {
+                            Modifier.background(UserSuggestFollowBrush)
+                        }
+                    )
+                    .clickable(enabled = !isBusy, onClick = onFollowClick),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (isHi) "देखें" else "View",
+                    text = when {
+                        isBusy -> "..."
+                        isFollowing -> "Following"
+                        else -> "+ Follow"
+                    },
                     style = TextStyle(
                         fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        color = UserSindoorDeep
+                        fontSize = 11.sp,
+                        color = if (isFollowing) Color(0xFFA83814) else Color.White
                     ),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                    maxLines = 1
                 )
             }
         }
@@ -1468,7 +1742,7 @@ private fun UserProfileSuggestionCard(
 }
 
 @Composable
-private fun ProfileTabButton(
+private fun UserRefreshTabButton(
     label: String,
     icon: ImageVector,
     selected: Boolean,
@@ -1476,34 +1750,43 @@ private fun ProfileTabButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) UserSaffronSoft else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, UserSaffron.copy(alpha = 0.5f)) else null,
+    Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .testTag(testTag)
+            .then(
+                if (selected) {
+                    Modifier.shadow(5.dp, RoundedCornerShape(15.dp), ambientColor = Color(0xFFD83A1B).copy(alpha = 0.3f))
+                } else {
+                    Modifier
+                }
+            )
+            .clip(RoundedCornerShape(15.dp))
+            .then(
+                if (selected) Modifier.background(UserActiveTabBrush)
+                else Modifier.background(Color.Transparent)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) UserSindoor else UserMuted,
+                tint = if (selected) Color.White else Color(0xFF8C6A58),
                 modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 style = TextStyle(
                     fontFamily = PoppinsFontFamily,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    color = if (selected) UserSindoorDeep else UserMuted
+                    color = if (selected) Color.White else Color(0xFF8C6A58)
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1513,7 +1796,7 @@ private fun ProfileTabButton(
 }
 
 @Composable
-private fun ProfileMediaGrid(
+private fun UserRefreshMediaGrid(
     items: List<SangamUserPostTile>,
     aspectRatio: Float,
     isReelMode: Boolean,
@@ -1521,20 +1804,21 @@ private fun ProfileMediaGrid(
 ) {
     val context = LocalContext.current
     val rows = remember(items) { items.chunked(3) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 rowItems.forEach { tile ->
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(aspectRatio)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(UserSaffronSoft)
-                            .border(1.dp, UserLine, RoundedCornerShape(14.dp))
+                            .shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = Color(0xFFA05010).copy(alpha = 0.14f))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFFFFF0DF))
+                            .border(1.dp, Color(0xFFF1DCB8), RoundedCornerShape(16.dp))
                             .clickable { onTileClick(tile) }
                             .testTag(if (isReelMode) "profile_reel_${tile.id}" else "profile_post_${tile.id}")
                     ) {
@@ -1554,17 +1838,22 @@ private fun ProfileMediaGrid(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(UserCoverFallbackBrush)
-                                    .padding(8.dp),
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFFFFF3E2), Color(0xFFFFE1BF))
+                                        )
+                                    )
+                                    .padding(10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = tile.caption.ifBlank { "🕉️" },
+                                    text = tile.caption.ifBlank { if (isReelMode) "दृश्यम" else "पोस्ट" },
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp,
-                                        color = Color.White
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        color = UserSindoorDeep
                                     ),
                                     maxLines = 4,
                                     overflow = TextOverflow.Ellipsis,
@@ -1573,28 +1862,42 @@ private fun ProfileMediaGrid(
                             }
                         }
 
-                        // Bottom dark gradient overlay
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .align(Alignment.BottomCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                        // Bottom dark gradient caption overlay (.post-overlay)
+                        if (tile.coverUrl.isNotBlank() && tile.caption.isNotBlank() && !isReelMode) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color(0xC2411005))
+                                        )
                                     )
+                                    .padding(start = 7.dp, end = 7.dp, top = 18.dp, bottom = 7.dp)
+                            ) {
+                                Text(
+                                    text = tile.caption,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontSize = 10.5.sp,
+                                        color = Color.White
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                        )
+                            }
+                        }
 
-                        // Reel top-right white play-mark + bottom-left views
+                        // Reel gradient circular play-mark + views
                         if (isReelMode || tile.isVideo) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(22.dp)
+                                    .padding(8.dp)
+                                    .size(26.dp)
+                                    .shadow(3.dp, CircleShape)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                    .background(UserActiveTabBrush),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -1606,13 +1909,13 @@ private fun ProfileMediaGrid(
                             }
                         }
 
-                        if (isReelMode) {
+                        if (isReelMode && tile.viewsCount > 0) {
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(6.dp),
+                                    .padding(7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
@@ -1625,7 +1928,7 @@ private fun ProfileMediaGrid(
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         color = Color.White
                                     )
                                 )
@@ -1642,34 +1945,40 @@ private fun ProfileMediaGrid(
 }
 
 @Composable
-private fun ProfileEmptyCard(
-    emoji: String,
+private fun UserDashedEmptyCard(
     message: String,
     testTag: String
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = UserSurface,
-        border = BorderStroke(1.dp, UserLine),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(UserEmptyCardBrush)
             .testTag(testTag)
     ) {
-        Column(
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRoundRect(
+                color = Color(0xFFE8C98F),
+                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                style = Stroke(
+                    width = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                )
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 38.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 38.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(text = emoji, fontSize = 36.sp)
             Text(
                 text = message,
                 style = TextStyle(
                     fontFamily = PoppinsFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = UserMuted
+                    fontSize = 13.5.sp,
+                    color = Color(0xFF8A6551)
                 ),
                 textAlign = TextAlign.Center
             )
@@ -1698,10 +2007,11 @@ private fun SangamProfileUnavailableCard(
             color = UserSurface,
             border = BorderStroke(1.dp, UserLine),
             shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // Orange-red gradient banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1765,7 +2075,7 @@ private fun SangamProfileUnavailableCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(UserPrimaryBtnBrush)
                             .clickable(onClick = onOpenSearch)
                             .testTag("profile_unavailable_search_btn"),
@@ -1783,7 +2093,7 @@ private fun SangamProfileUnavailableCard(
                     }
                     Surface(
                         onClick = onBackHome,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(50),
                         color = UserCream,
                         border = BorderStroke(1.dp, UserLine),
                         modifier = Modifier

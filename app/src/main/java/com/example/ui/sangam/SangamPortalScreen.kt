@@ -76,6 +76,10 @@ fun SangamPortalScreen(
             onOpenSearch = { sangamViewModel.navigateTo(SangamDestination.SEARCH) },
             onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
             onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
+            followBusyUsernames = uiState.followBusyUsernames,
+            onFollowSuggestion = { uname ->
+                sangamViewModel.toggleFollow(uname, 0L, onRequireLogin = onOpenLogin)
+            },
             modifier = modifier
         )
     } else {
