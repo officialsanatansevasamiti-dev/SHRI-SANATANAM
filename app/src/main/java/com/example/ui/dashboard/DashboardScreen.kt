@@ -97,6 +97,7 @@ fun DashboardScreen(
     onOpenGranthalay: () -> Unit = {},
     onOpenGranthalayUrl: (String) -> Unit = { onOpenGranthalay() },
     onOpenSangam: () -> Unit = {},
+    onOpenAdCenter: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -169,6 +170,10 @@ fun DashboardScreen(
                         Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
                         onLoggedOut()
                     }
+                },
+                onAdCenterClick = {
+                    scope.launch { drawerState.close() }
+                    onOpenAdCenter()
                 }
             )
         },

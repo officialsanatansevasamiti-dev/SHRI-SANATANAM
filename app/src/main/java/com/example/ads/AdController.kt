@@ -30,6 +30,7 @@ enum class AdPlacement(
     JYOTISH_ASTROLOGY("jyotish_astrology"),
     USER_PROFILE("user_profile"),
     REGISTRATION_SUCCESS("registration_success"),
+    AD_CENTER("ad_center"),
 
     // Non-native / excluded surfaces
     DASHBOARD("dashboard", isStrictlyExcluded = true),
@@ -118,6 +119,7 @@ data class AdConfig(
             AdPlacement.JYOTISH_ASTROLOGY to true,
             AdPlacement.USER_PROFILE to true,
             AdPlacement.REGISTRATION_SUCCESS to true,
+            AdPlacement.AD_CENTER to true,
             // Explicitly disabled surfaces
             AdPlacement.DASHBOARD to false,
             AdPlacement.GRANTHALAY_READER to false,
@@ -199,10 +201,14 @@ object AdController {
         )
         if (!currentConfig.adsEnabled || !currentConfig.consentAllowed) {
             NativeAdCache.destroyAll()
+            AdCenterManager.releaseAll()
         } else {
             currentConfig.pageEnabled.forEach { (placement, enabled) ->
                 if (!enabled || placement.isStrictlyExcluded || placement.isReadingOrPlaybackExperience) {
                     NativeAdCache.destroyPlacement(placement)
+                    if (placement == AdPlacement.AD_CENTER) {
+                        AdCenterManager.releaseAll()
+                    }
                 }
             }
         }
@@ -221,6 +227,7 @@ object AdController {
     fun setTestMode(useTestMode: Boolean) {
         updateConfig { it.copy(useTestMode = useTestMode) }
         NativeAdCache.destroyAll()
+        AdCenterManager.releaseAll()
     }
 
     fun setPlacementEnabled(placement: AdPlacement, enabled: Boolean) {
@@ -256,6 +263,9 @@ object AdController {
 
     fun setRegistrationAdsEnabled(enabled: Boolean) =
         setPlacementEnabled(AdPlacement.REGISTRATION_SUCCESS, enabled)
+
+    fun setAdCenterAdsEnabled(enabled: Boolean) =
+        setPlacementEnabled(AdPlacement.AD_CENTER, enabled)
 
     /**
      * Applies a future server/API configuration snapshot while preserving all hard safety locks
@@ -369,6 +379,7 @@ object AdController {
             AdPlacement.JYOTISH_ASTROLOGY -> cfg.jyotishMaxNativeAds
             AdPlacement.USER_PROFILE -> cfg.profileMaxNativeAds
             AdPlacement.REGISTRATION_SUCCESS -> cfg.registrationMaxNativeAds
+            AdPlacement.AD_CENTER -> 5
             else -> 0
         }
     }
@@ -469,14 +480,19 @@ object AdController {
 
     fun releasePlacement(placement: AdPlacement) {
         NativeAdCache.destroyPlacement(placement)
+        if (placement == AdPlacement.AD_CENTER) {
+            AdCenterManager.releaseAll()
+        }
     }
 
     fun releaseAll() {
         NativeAdCache.destroyAll()
+        AdCenterManager.releaseAll()
     }
 
     internal fun resetForTest(config: AdConfig = AdConfig()) {
         currentConfig = config
         NativeAdCache.destroyAll()
+        AdCenterManager.resetForTest()
     }
 }

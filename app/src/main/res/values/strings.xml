@@ -33,4 +33,19 @@
     <string name="ad_banner_label_en">Advertisement</string>
     <string name="ad_banner_loading">विज्ञापन तैयार हो रहा है…</string>
     <string name="ad_banner_cd">Google AdMob advertisement</string>
+    <string name="ad_center_menu_label">Ad Center | विज्ञापन केंद्र</string>
+    <string name="ad_center_title">विज्ञापन केंद्र</string>
+    <string name="ad_center_subtitle">Ad Center • Shri Sanatanam</string>
+    <string name="ad_center_notice">यह स्वैच्छिक विज्ञापन केंद्र है। किसी विज्ञापन पर क्लिक करना अनिवार्य नहीं है और कोई पुरस्कार या पॉइंट नहीं दिए जाते।</string>
+    <string name="ad_center_loading">उपलब्ध विज्ञापन लोड हो रहे हैं…</string>
+    <string name="ad_center_empty_title">इस समय कोई विज्ञापन उपलब्ध नहीं है</string>
+    <string name="ad_center_empty_body">कृपया इंटरनेट कनेक्शन जाँचें या कुछ समय बाद पुनः प्रयास करें।</string>
+    <string name="ad_center_retry">पुनः जाँचें</string>
+    <string name="ad_center_cooldown_msg">कृपया कुछ क्षण बाद पुनः प्रयास करें।</string>
+    <string name="ad_center_banner_section">बैनर विज्ञापन • Banner Ad</string>
+    <string name="ad_center_interstitial_note">इंटरस्टिशियल विज्ञापन केवल प्राकृतिक नेविगेशन के दौरान 5 मिनट के न्यूनतम अंतराल पर दिखाए जाते हैं।</string>
+    <string name="ad_center_video_badge">वीडियो • Video</string>
+    <string name="ad_center_featured_badge">प्रीमियम • Sponsored</string>
+    <string name="ad_center_refresh_cd">Refresh available ads</string>
+    <string name="ad_center_theme_cd">Toggle light or dark theme preview</string>
 </resources>

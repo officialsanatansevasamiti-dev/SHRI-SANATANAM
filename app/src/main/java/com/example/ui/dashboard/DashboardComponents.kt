@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -716,7 +717,8 @@ fun ShriSanatanamDrawerSheet(
     onShareProfileClick: () -> Unit,
     onIdCardClick: () -> Unit,
     onDaanHistoryClick: () -> Unit,
-    onLogoutClick: () -> Unit
+    onLogoutClick: () -> Unit,
+    onAdCenterClick: () -> Unit = {}
 ) {
     ModalDrawerSheet(
         drawerContainerColor = DashBgCream,
@@ -838,6 +840,13 @@ fun ShriSanatanamDrawerSheet(
                 DrawerNavItem("ग्रंथालय", Icons.Rounded.AutoStories, false, onGranthalayClick)
                 DrawerNavItem("संगम", Icons.Rounded.Groups, false, onSangamClick)
                 DrawerNavItem("दृश्यम", Icons.Rounded.PlayCircle, false, onDrishyamClick)
+                DrawerNavItem(
+                    label = stringResource(R.string.ad_center_menu_label),
+                    icon = Icons.Rounded.Campaign,
+                    selected = false,
+                    onClick = onAdCenterClick,
+                    testTag = "drawer_item_ad_center"
+                )
 
                 HorizontalDivider(
                     color = DashBorderGold,
@@ -900,7 +909,8 @@ private fun DrawerNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTag: String? = null
 ) {
     NavigationDrawerItem(
         label = {
@@ -928,7 +938,9 @@ private fun DrawerNavItem(
             unselectedIconColor = DashInkMuted,
             unselectedTextColor = DashInkDark
         ),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .let { base -> if (testTag != null) base.testTag(testTag) else base }
     )
 }
 

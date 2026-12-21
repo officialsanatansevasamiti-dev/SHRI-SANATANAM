@@ -92,9 +92,10 @@ object AdMobConfiguration {
     const val HOME_BANNER_UNIT_NAME = "Shri Sanatanam - Home Banner"
     const val PRODUCTION_HOME_BANNER_AD_UNIT_ID = "ca-app-pub-5402925418465544/3869501660"
 
-    /** Official Google Android Interstitial Test ID & existing app Interstitial Unit ID. */
+    /** Official Google Android Interstitial Test ID & Shri Sanatanam Time-Based Interstitial ID. */
+    const val INTERSTITIAL_UNIT_NAME = "Shri Sanatanam - Time-Based Interstitial"
     const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
-    const val PRODUCTION_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-5402925418465544/4895938021"
+    const val PRODUCTION_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-5402925418465544/8331636647"
 
     /** Official Google Android Native Advanced Test ID (used automatically in debug/test mode). */
     const val TEST_NATIVE_AD_UNIT_ID = "ca-app-pub-3940256099942544/2247696110"
@@ -130,6 +131,13 @@ object AdMobConfiguration {
             testAdUnitId = TEST_BANNER_AD_UNIT_ID,
             productionAdUnitId = PRODUCTION_HOME_BANNER_AD_UNIT_ID
         ),
+        (AdPlacement.HOME_MAIN to AdFormat.INTERSTITIAL) to AdUnitConfig(
+            placement = AdPlacement.HOME_MAIN,
+            format = AdFormat.INTERSTITIAL,
+            unitName = INTERSTITIAL_UNIT_NAME,
+            testAdUnitId = TEST_INTERSTITIAL_AD_UNIT_ID,
+            productionAdUnitId = PRODUCTION_INTERSTITIAL_AD_UNIT_ID
+        ),
         nativeUnit(AdPlacement.HOME_MAIN, "Home Native"),
         nativeUnit(AdPlacement.SANGAM_FEED, "Sangam Feed Native"),
         nativeUnit(AdPlacement.SANGAM_COLLECTION, "Sangam Collection Native"),
@@ -143,7 +151,15 @@ object AdMobConfiguration {
         nativeUnit(AdPlacement.GRANTHALAY_BOOK_DETAIL, "Granthalay Book Detail Native"),
         nativeUnit(AdPlacement.JYOTISH_ASTROLOGY, "Jyotish Astrology Native"),
         nativeUnit(AdPlacement.USER_PROFILE, "User Profile Native"),
-        nativeUnit(AdPlacement.REGISTRATION_SUCCESS, "Registration Success Native")
+        nativeUnit(AdPlacement.REGISTRATION_SUCCESS, "Registration Success Native"),
+        nativeUnit(AdPlacement.AD_CENTER, "Ad Center Native"),
+        (AdPlacement.AD_CENTER to AdFormat.BANNER) to AdUnitConfig(
+            placement = AdPlacement.AD_CENTER,
+            format = AdFormat.BANNER,
+            unitName = "Shri Sanatanam - Ad Center Banner",
+            testAdUnitId = TEST_BANNER_AD_UNIT_ID,
+            productionAdUnitId = PRODUCTION_HOME_BANNER_AD_UNIT_ID
+        )
     )
 
     fun currentEnvironment(useTestAds: Boolean = AdController.isTestModeEnabled()): AdEnvironment {

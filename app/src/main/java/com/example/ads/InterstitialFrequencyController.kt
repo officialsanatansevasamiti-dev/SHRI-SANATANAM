@@ -3,42 +3,150 @@ package com.example.ads
 import android.os.SystemClock
 
 /**
- * Pure, thread-safe frequency limiter for Interstitial Ads to prevent ad fatigue
- * and comply with AdMob policy:
- * - Skips initial app warmup transitions (`minWarmupTransitions`)
- * - Enforces a cooldown window between shown ads (`cooldownMillis`, default 120s)
- * - Caps total interstitials shown per cold app session (`maxAdsPerSession`)
- * - Prevents overlapping concurrent interstitial presentations (`isCurrentlyShowing`)
+ * Classifies every transition site attempting to query the time-based Interstitial Manager.
+ * Only natural forward navigation transitions are permitted to display an eligible interstitial.
+ */
+enum class InterstitialTransitionSource(val isAllowed: Boolean) {
+    NAV_HOME(isAllowed = true),
+    NAV_DASHBOARD(isAllowed = true),
+    NAV_GRANTHALAY(isAllowed = true),
+    NAV_SANGAM(isAllowed = true),
+    NAV_ASTROLOGY(isAllowed = true),
+
+    // Strictly blocked transition types — never display an interstitial
+    APP_LAUNCH(isAllowed = false),
+    BACK_PRESS(isAllowed = false),
+    APP_EXIT(isAllowed = false),
+    READING_OR_PLAYBACK(isAllowed = false),
+    LOGIN_OR_REGISTRATION(isAllowed = false),
+    PAYMENT_OR_WALLET(isAllowed = false),
+    FORM_SUBMISSION(isAllowed = false)
+}
+
+/**
+ * Pure, thread-safe, time-based engagement & cooldown controller for Interstitial Ads.
+ *
+ * Design guarantees:
+ * - Never displays immediately after app launch.
+ * - Requires at least [initialEngagementMillis] (default **5 minutes**) of cumulative
+ *   *foreground* app engagement before the first eligible interstitial.
+ * - Pauses engagement timer when app moves to background and resumes cleanly on foreground;
+ *   never resets when the user navigates between screens.
+ * - Enforces a minimum [cooldownMillis] (default **5 minutes**) after each ad is dismissed.
+ * - Never fires automatically on timer expiry — both time eligibility AND a natural forward
+ *   [InterstitialTransitionSource] must be satisfied simultaneously.
+ * - Blocks back-button presses, app exit, launch, reading, video/audio playback, login,
+ *   registration, payment/wallet, form submission, and rapid repeated button taps.
  */
 class InterstitialFrequencyController(
-    val minWarmupTransitions: Int = DEFAULT_MIN_WARMUP_TRANSITIONS,
+    val initialEngagementMillis: Long = DEFAULT_INITIAL_ENGAGEMENT_MILLIS,
     val cooldownMillis: Long = DEFAULT_COOLDOWN_MILLIS,
-    val maxAdsPerSession: Int = DEFAULT_MAX_ADS_PER_SESSION,
-    private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() }
+    val rapidTapGuardMillis: Long = DEFAULT_RAPID_TAP_GUARD_MILLIS,
+    private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() },
+    private val wallClockMillis: () -> Long = { System.currentTimeMillis() }
 ) {
     private val lock = Any()
-    private var eligibleTransitionsObserved: Int = 0
-    private var shownCountThisSession: Int = 0
-    private var lastAdEndedAtMillis: Long = Long.MIN_VALUE
+
+    private var isInForeground: Boolean = false
+    private var foregroundSegmentStartedAtMillis: Long = Long.MIN_VALUE
+    private var accumulatedForegroundMillis: Long = 0L
+
+    private var lastDismissedAtMillis: Long = Long.MIN_VALUE
+    private var lastDismissedWallClockMillis: Long = 0L
+    private var lastFailureBackoffUntilMillis: Long = Long.MIN_VALUE
+    private var lastTransitionAttemptAtMillis: Long = Long.MIN_VALUE
     private var isCurrentlyShowing: Boolean = false
 
-    /**
-     * Evaluates whether a natural navigation transition is eligible to show an interstitial right now,
-     * updating transition telemetry. Returns `true` only when:
-     * 1) No interstitial is currently showing,
-     * 2) Warmup transitions have already completed,
-     * 3) Session cap has not been reached,
-     * 4) Cooldown window since last dismissed/failed ad has elapsed.
-     */
-    fun onEligibleTransitionAndCheckAllowed(): Boolean = synchronized(lock) {
-        eligibleTransitionsObserved++
-        if (isCurrentlyShowing) return false
-        if (eligibleTransitionsObserved <= minWarmupTransitions) return false
-        if (shownCountThisSession >= maxAdsPerSession) return false
-        if (lastAdEndedAtMillis != Long.MIN_VALUE) {
-            val elapsed = clockMillis() - lastAdEndedAtMillis
-            if (elapsed < cooldownMillis) return false
+    fun onAppForegrounded() = synchronized(lock) {
+        if (!isInForeground) {
+            isInForeground = true
+            foregroundSegmentStartedAtMillis = clockMillis()
         }
+    }
+
+    fun onAppBackgrounded() = synchronized(lock) {
+        if (isInForeground) {
+            val now = clockMillis()
+            if (foregroundSegmentStartedAtMillis != Long.MIN_VALUE) {
+                accumulatedForegroundMillis += (now - foregroundSegmentStartedAtMillis).coerceAtLeast(0L)
+            }
+            foregroundSegmentStartedAtMillis = Long.MIN_VALUE
+            isInForeground = false
+        }
+    }
+
+    fun seedLastDismissedWallClock(wallMillis: Long) = synchronized(lock) {
+        if (wallMillis > 0L) {
+            lastDismissedWallClockMillis = wallMillis
+        }
+    }
+
+    fun getAccumulatedForegroundMillis(): Long = synchronized(lock) {
+        totalForegroundLocked(clockMillis())
+    }
+
+    fun getRemainingInitialEngagementMillis(): Long = synchronized(lock) {
+        (initialEngagementMillis - totalForegroundLocked(clockMillis())).coerceAtLeast(0L)
+    }
+
+    fun getRemainingCooldownMillis(): Long = synchronized(lock) {
+        val now = clockMillis()
+        val nowWall = wallClockMillis()
+        val monotonicRemaining = if (lastDismissedAtMillis != Long.MIN_VALUE) {
+            (cooldownMillis - (now - lastDismissedAtMillis).coerceAtLeast(0L)).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val persistedRemaining = if (lastDismissedWallClockMillis > 0L) {
+            val elapsedWall = nowWall - lastDismissedWallClockMillis
+            if (elapsedWall in 0L until cooldownMillis) {
+                cooldownMillis - elapsedWall
+            } else {
+                0L
+            }
+        } else {
+            0L
+        }
+        maxOf(monotonicRemaining, persistedRemaining)
+    }
+
+    /**
+     * Checks whether BOTH time eligibility AND transition eligibility are satisfied right now.
+     */
+    fun onEligibleTransitionAndCheckAllowed(
+        source: InterstitialTransitionSource = InterstitialTransitionSource.NAV_HOME
+    ): Boolean = synchronized(lock) {
+        val now = clockMillis()
+        val nowWall = wallClockMillis()
+
+        // Anti-burst rapid tap protection: update timestamp even on blocked/repeated taps
+        val isRapidRepeat = lastTransitionAttemptAtMillis != Long.MIN_VALUE &&
+            (now - lastTransitionAttemptAtMillis) < rapidTapGuardMillis
+        lastTransitionAttemptAtMillis = now
+
+        if (!source.isAllowed) return false
+        if (isRapidRepeat) return false
+        if (isCurrentlyShowing) return false
+
+        // 1) Initial 5-minute foreground app engagement requirement
+        if (totalForegroundLocked(now) < initialEngagementMillis) return false
+
+        // 2) Short backoff after a failed show attempt (prevents tight-loop retries)
+        if (lastFailureBackoffUntilMillis != Long.MIN_VALUE && now < lastFailureBackoffUntilMillis) {
+            return false
+        }
+
+        // 3) Minimum 5-minute cooldown after previous dismissed interstitial
+        if (lastDismissedAtMillis != Long.MIN_VALUE && (now - lastDismissedAtMillis) < cooldownMillis) {
+            return false
+        }
+        if (lastDismissedWallClockMillis > 0L) {
+            val elapsedWall = nowWall - lastDismissedWallClockMillis
+            if (elapsedWall in 0L until cooldownMillis) {
+                return false
+            }
+        }
+
         true
     }
 
@@ -47,41 +155,65 @@ class InterstitialFrequencyController(
      * Should be paired with [recordDismissed] or [recordShowFailed].
      */
     fun tryAcquireShowSlot(): Boolean = synchronized(lock) {
+        val now = clockMillis()
+        val nowWall = wallClockMillis()
         if (isCurrentlyShowing) return false
-        if (shownCountThisSession >= maxAdsPerSession) return false
-        if (lastAdEndedAtMillis != Long.MIN_VALUE) {
-            val elapsed = clockMillis() - lastAdEndedAtMillis
-            if (elapsed < cooldownMillis) return false
+        if (totalForegroundLocked(now) < initialEngagementMillis) return false
+        if (lastFailureBackoffUntilMillis != Long.MIN_VALUE && now < lastFailureBackoffUntilMillis) return false
+        if (lastDismissedAtMillis != Long.MIN_VALUE && (now - lastDismissedAtMillis) < cooldownMillis) return false
+        if (lastDismissedWallClockMillis > 0L) {
+            val elapsedWall = nowWall - lastDismissedWallClockMillis
+            if (elapsedWall in 0L until cooldownMillis) return false
         }
         isCurrentlyShowing = true
         true
     }
 
-    fun recordDismissed() = synchronized(lock) {
+    fun recordDismissed(): Long = synchronized(lock) {
         isCurrentlyShowing = false
-        shownCountThisSession++
-        lastAdEndedAtMillis = clockMillis()
+        val now = clockMillis()
+        val nowWall = wallClockMillis()
+        lastDismissedAtMillis = now
+        lastDismissedWallClockMillis = nowWall
+        lastFailureBackoffUntilMillis = Long.MIN_VALUE
+        nowWall
     }
 
     fun recordShowFailed() = synchronized(lock) {
         isCurrentlyShowing = false
-        // Brief cooldown not charged as a full impression, but prevents tight-loop failures
-        if (lastAdEndedAtMillis == Long.MIN_VALUE) {
-            lastAdEndedAtMillis = clockMillis() - cooldownMillis + FAILURE_BACKOFF_MILLIS
+        lastFailureBackoffUntilMillis = clockMillis() + FAILURE_BACKOFF_MILLIS
+    }
+
+    private fun totalForegroundLocked(now: Long): Long {
+        return if (isInForeground && foregroundSegmentStartedAtMillis != Long.MIN_VALUE) {
+            accumulatedForegroundMillis + (now - foregroundSegmentStartedAtMillis).coerceAtLeast(0L)
+        } else {
+            accumulatedForegroundMillis
         }
     }
 
     fun resetForTest() = synchronized(lock) {
-        eligibleTransitionsObserved = 0
-        shownCountThisSession = 0
-        lastAdEndedAtMillis = Long.MIN_VALUE
+        isInForeground = false
+        foregroundSegmentStartedAtMillis = Long.MIN_VALUE
+        accumulatedForegroundMillis = 0L
+        lastDismissedAtMillis = Long.MIN_VALUE
+        lastDismissedWallClockMillis = 0L
+        lastFailureBackoffUntilMillis = Long.MIN_VALUE
+        lastTransitionAttemptAtMillis = Long.MIN_VALUE
         isCurrentlyShowing = false
     }
 
     companion object {
-        const val DEFAULT_MIN_WARMUP_TRANSITIONS = 2
-        const val DEFAULT_COOLDOWN_MILLIS = 120_000L
-        const val DEFAULT_MAX_ADS_PER_SESSION = 5
-        private const val FAILURE_BACKOFF_MILLIS = 15_000L
+        /** 5 minutes minimum cumulative foreground engagement before first interstitial. */
+        const val DEFAULT_INITIAL_ENGAGEMENT_MILLIS = 5L * 60_000L
+
+        /** 5 minutes minimum cooldown after an interstitial ad is dismissed. */
+        const val DEFAULT_COOLDOWN_MILLIS = 5L * 60_000L
+
+        /** Blocks ads triggered immediately after repeated rapid button taps. */
+        const val DEFAULT_RAPID_TAP_GUARD_MILLIS = 1_500L
+
+        /** Brief retry backoff after a show failure so navigation stays smooth. */
+        const val FAILURE_BACKOFF_MILLIS = 30_000L
     }
 }

@@ -16,23 +16,38 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lifecycle-safe, non-blocking Google AdMob Interstitial Ad controller.
+ * Centralized, lifecycle-safe, time-based Google AdMob Interstitial Ad manager.
  *
- * Design guarantees:
- * - Preloads using `applicationContext` so no destroyed `Activity` is ever retained.
- * - Never triggers duplicate concurrent `InterstitialAd.load` calls (`isLoading` / `loadedAd` guards).
- * - Respects offline/no-fill failure retry backoff (`RETRY_COOLDOWN_MILLIS = 30s`).
- * - Immediately executes `onContinue()` if no ad is loaded, cooldown is active, Activity is invalid,
- *   or showing fails — never blocks user navigation with a loading dialog or crash.
- * - Clears `FullScreenContentCallback` on dismiss, show failure, and Activity destruction.
+ * Strictly independent from Native Ads and Banner Ads.
+ *
+ * Guarantees:
+ * - Uses official Production Interstitial ID (`ca-app-pub-5402925418465544/8331636647`)
+ *   in release builds and Google's Official Test ID in debug/test builds.
+ * - Requires 5 minutes cumulative foreground app engagement before the first eligible ad.
+ * - Enforces a minimum 5-minute cooldown after every dismissed ad (persisted across process
+ *   restarts via lightweight SharedPreferences).
+ * - Never triggers automatically on a timer — only during explicit, natural forward navigation
+ *   transitions when both time eligibility and transition eligibility are satisfied.
+ * - Never interrupts reading, video/audio playback, login, registration, forms, payment/wallet,
+ *   back-button presses, or app exit.
+ * - Never blocks navigation if no ad is loaded; never duplicates loads or impressions.
+ * - Cleans up Activity references & callbacks properly to prevent memory leaks.
  */
 object AdMobInterstitialManager {
 
+    private const val PREFS_NAME = "sanatanam_interstitial_prefs"
+    private const val KEY_LAST_DISMISSED_WALL_MS = "last_dismissed_wall_ms"
     private const val PRELOAD_RETRY_COOLDOWN_MILLIS = 30_000L
 
     private val lock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val frequencyController = InterstitialFrequencyController()
+
+    @Volatile
+    private var prefsLoaded: Boolean = false
+
+    @Volatile
+    private var startedActivityCount: Int = 0
 
     @Volatile
     private var loadedAd: InterstitialAd? = null
@@ -49,11 +64,46 @@ object AdMobInterstitialManager {
     private var lastLoadFailedAtMillis: Long = Long.MIN_VALUE
 
     /**
-     * Preloads the next Interstitial Ad if none is cached, no load is currently in flight,
-     * and failure retry cooldown has elapsed.
+     * Call from `Activity.onStart()` so foreground engagement time accumulates accurately across
+     * screen changes and background/foreground transitions without resetting during rotation.
+     */
+    fun onActivityStarted(context: Context) {
+        val appContext = context.applicationContext ?: context
+        ensurePrefsLoaded(appContext)
+        synchronized(lock) {
+            startedActivityCount += 1
+            if (startedActivityCount == 1) {
+                frequencyController.onAppForegrounded()
+            }
+        }
+        preload(appContext)
+    }
+
+    /**
+     * Call from `Activity.onStop()` so background duration is NOT counted toward foreground engagement.
+     */
+    fun onActivityStopped() {
+        synchronized(lock) {
+            startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+            if (startedActivityCount == 0) {
+                frequencyController.onAppBackgrounded()
+            }
+        }
+    }
+
+    fun getRemainingInitialEngagementMillis(): Long = frequencyController.getRemainingInitialEngagementMillis()
+
+    fun getRemainingCooldownMillis(): Long = frequencyController.getRemainingCooldownMillis()
+
+    /**
+     * Silently preloads the next Interstitial Ad if ads & consent are enabled, none is cached,
+     * no load is currently in flight, and failure retry cooldown has elapsed.
      */
     fun preload(context: Context, forceIgnoreBackoff: Boolean = false) {
+        if (!AdController.config.adsEnabled || !AdController.config.consentAllowed) return
+
         val appContext = context.applicationContext ?: context
+        ensurePrefsLoaded(appContext)
         AdMobManager.initializeOnce(appContext)
 
         synchronized(lock) {
@@ -109,11 +159,12 @@ object AdMobInterstitialManager {
     }
 
     /**
-     * Attempts to show a preloaded Interstitial Ad during a safe, natural navigation break.
+     * Attempts to show a preloaded Interstitial Ad during a safe, natural forward navigation break.
      * Guarantees [onContinue] is invoked at most once and never blocks navigation if unavailable.
      */
     fun showIfEligible(
         activity: Activity?,
+        source: InterstitialTransitionSource = InterstitialTransitionSource.NAV_HOME,
         onContinue: () -> Unit
     ) {
         val continued = AtomicBoolean(false)
@@ -123,7 +174,10 @@ object AdMobInterstitialManager {
             }
         }
 
-        val canTransition = frequencyController.onEligibleTransitionAndCheckAllowed()
+        if (!AdController.config.adsEnabled || !AdController.config.consentAllowed) {
+            continueOnce()
+            return
+        }
 
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
             continueOnce()
@@ -131,9 +185,10 @@ object AdMobInterstitialManager {
         }
 
         val appContext = activity.applicationContext ?: activity
+        ensurePrefsLoaded(appContext)
 
+        val canTransition = frequencyController.onEligibleTransitionAndCheckAllowed(source)
         if (!canTransition) {
-            // Silently keep cache warm without forcing show during warmup/cooldown
             preload(appContext)
             continueOnce()
             return
@@ -170,7 +225,8 @@ object AdMobInterstitialManager {
             adToShow.fullScreenContentCallback = object : FullScreenContentCallback() {
                 override fun onAdDismissedFullScreenContent() {
                     clearActiveAd(adToShow)
-                    frequencyController.recordDismissed()
+                    val dismissedWallMs = frequencyController.recordDismissed()
+                    persistLastDismissedWallClock(appContext, dismissedWallMs)
                     continueOnce()
                     preload(appContext, forceIgnoreBackoff = true)
                 }
@@ -183,7 +239,7 @@ object AdMobInterstitialManager {
                 }
 
                 override fun onAdShowedFullScreenContent() {
-                    // Wait until dismiss/fail before continuing user transition cleanly
+                    // Continue strictly after dismissal/failure for clean UX
                 }
             }
 
@@ -219,6 +275,28 @@ object AdMobInterstitialManager {
         }
     }
 
+    private fun ensurePrefsLoaded(appContext: Context) {
+        if (prefsLoaded) return
+        synchronized(lock) {
+            if (prefsLoaded) return
+            runCatching {
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val savedWallMs = prefs.getLong(KEY_LAST_DISMISSED_WALL_MS, 0L)
+                frequencyController.seedLastDismissedWallClock(savedWallMs)
+            }
+            prefsLoaded = true
+        }
+    }
+
+    private fun persistLastDismissedWallClock(appContext: Context, wallMs: Long) {
+        runCatching {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_DISMISSED_WALL_MS, wallMs)
+                .apply()
+        }
+    }
+
     private fun clearActiveAd(ad: InterstitialAd) {
         runCatching { ad.fullScreenContentCallback = null }
         synchronized(lock) {
@@ -231,6 +309,8 @@ object AdMobInterstitialManager {
 
     internal fun resetStateForTest() {
         synchronized(lock) {
+            startedActivityCount = 0
+            prefsLoaded = false
             loadedAd?.fullScreenContentCallback = null
             loadedAd = null
             activeShowingAd?.fullScreenContentCallback = null

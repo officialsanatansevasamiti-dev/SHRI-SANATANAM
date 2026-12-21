@@ -49,6 +49,7 @@ import com.example.ads.AdMobInterstitialManager
 import com.example.ads.AdMobManager
 import com.example.ads.AdPlacement
 import com.example.ads.BannerContainerStyle
+import com.example.ads.InterstitialTransitionSource
 import com.example.ads.findHostActivity
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
@@ -74,6 +75,7 @@ import com.example.ui.registration.RegistrationPortalScreen
 import com.example.ui.registration.RegistrationReceiptScreen
 import com.example.ui.registration.SamitiRegistrationScreen
 import com.example.ui.registration.SanatanamRegistrationScreen
+import com.example.ui.adcenter.AdCenterScreen
 import com.example.ui.astrology.VedicAstrologyScreen
 import com.example.ui.sangam.SangamPortalScreen
 import com.example.ui.splash.SplashScreen
@@ -115,6 +117,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AdMobInterstitialManager.onActivityStarted(applicationContext)
+    }
+
+    override fun onStop() {
+        AdMobInterstitialManager.onActivityStopped()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         AdMobInterstitialManager.onActivityDestroyed(this)
         if (isFinishing) {
@@ -150,7 +162,8 @@ private enum class AppStage {
     INR_WALLET,
     GRANTHALAY,
     SANGAM,
-    VEDIC_ASTROLOGY
+    VEDIC_ASTROLOGY,
+    AD_CENTER
 }
 
 @Composable
@@ -279,9 +292,8 @@ fun ShriSanatanamAppFlow(
                 }
                 stage = inrWalletReturnStage
             } else {
-                AdMobInterstitialManager.showIfEligible(hostActivity) {
-                    stage = AppStage.HOME
-                }
+                // Strictly NO interstitial on back-button presses
+                stage = AppStage.HOME
             }
         }
         ImperialDharmaShell(
@@ -290,7 +302,7 @@ fun ShriSanatanamAppFlow(
             activeTab = ImperialNavTab.HOME,
             onHomeClick = {
                 if (stage == AppStage.DASHBOARD) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                         stage = AppStage.HOME
                     }
                 } else {
@@ -299,7 +311,7 @@ fun ShriSanatanamAppFlow(
             },
             onProfileClick = {
                 if (stage == AppStage.HOME) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
                         stage = AppStage.DASHBOARD
                     }
                 } else if (stage != AppStage.DASHBOARD) {
@@ -310,7 +322,7 @@ fun ShriSanatanamAppFlow(
             },
             onOpenGranthalay = {
                 if (stage != AppStage.INR_WALLET) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity) {
+                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                         stage = AppStage.GRANTHALAY
                     }
                 } else {
@@ -318,13 +330,13 @@ fun ShriSanatanamAppFlow(
                 }
             },
             onOpenSangam = {
-                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
                     stage = AppStage.SANGAM
                 }
             },
             onOpenAstrology = {
                 astrologyReturnStage = stage
-                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_ASTROLOGY) {
                     stage = AppStage.VEDIC_ASTROLOGY
                 }
             },
@@ -352,21 +364,25 @@ fun ShriSanatanamAppFlow(
                                 stage = AppStage.INR_WALLET
                             },
                             onOpenGranthalay = {
-                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                                     pendingGranthalayUrl = null
                                     stage = AppStage.GRANTHALAY
                                 }
                             },
                             onOpenGranthalayUrl = { url ->
-                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                                     pendingGranthalayUrl = url
                                     stage = AppStage.GRANTHALAY
                                 }
                             },
                             onOpenSangam = {
-                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
                                     stage = AppStage.SANGAM
                                 }
+                            },
+                            onOpenAdCenter = {
+                                // Strictly NO forced interstitial when entering voluntary Ad Center
+                                stage = AppStage.AD_CENTER
                             },
                             onProfileSynced = { synced ->
                                 headerProfile = synced
@@ -588,7 +604,7 @@ fun ShriSanatanamAppFlow(
                             stage = AppStage.LOGIN
                         },
                         onOpenSanatanamPortal = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
@@ -611,7 +627,7 @@ fun ShriSanatanamAppFlow(
                 AppStage.SANGAM -> {
                     SangamPortalScreen(
                         onOpenSanatanamHome = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
@@ -621,7 +637,7 @@ fun ShriSanatanamAppFlow(
                         },
                         onOpenDashboard = {
                             if (SanatanamNetworkClient.isLoggedIn(context)) {
-                                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
                                     stage = AppStage.DASHBOARD
                                 }
                             } else {
@@ -653,13 +669,21 @@ fun ShriSanatanamAppFlow(
                             }
                         },
                         onOpenAppHome = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity) {
+                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
                                     AppStage.WELCOME
                                 }
                             }
+                        }
+                    )
+                }
+
+                AppStage.AD_CENTER -> {
+                    AdCenterScreen(
+                        onBackClick = {
+                            stage = AppStage.DASHBOARD
                         }
                     )
                 }

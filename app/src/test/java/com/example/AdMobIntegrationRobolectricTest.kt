@@ -16,6 +16,7 @@ import com.example.ads.AdPlacement
 import com.example.ads.BannerAdState
 import com.example.ads.BannerContainerStyle
 import com.example.ads.InterstitialFrequencyController
+import com.example.ads.InterstitialTransitionSource
 import com.example.ui.theme.ShriSanatanamTheme
 import com.google.android.gms.ads.RequestConfiguration
 import org.junit.Assert.assertEquals
@@ -50,7 +51,14 @@ class AdMobIntegrationRobolectricTest {
         assertEquals("ca-app-pub-5402925418465544/3869501660", AdMobManager.PRODUCTION_HOME_BANNER_AD_UNIT_ID)
         assertEquals("ca-app-pub-5402925418465544/3869501660", AdMobManager.PRODUCTION_BANNER_AD_UNIT_ID)
         assertEquals("ca-app-pub-3940256099942544/1033173712", AdMobManager.TEST_INTERSTITIAL_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/4895938021", AdMobManager.PRODUCTION_INTERSTITIAL_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/8331636647", AdMobManager.PRODUCTION_INTERSTITIAL_AD_UNIT_ID)
+
+        val interstitialUnit = AdMobConfiguration.getRegisteredUnit(AdPlacement.HOME_MAIN, AdFormat.INTERSTITIAL)
+        assertNotNull(interstitialUnit)
+        assertEquals(
+            "ca-app-pub-5402925418465544/8331636647",
+            interstitialUnit?.productionAdUnitId
+        )
 
         val homeUnit = AdMobConfiguration.getRegisteredUnit(AdPlacement.HOME_MAIN, AdFormat.BANNER)
         assertNotNull(homeUnit)
@@ -131,42 +139,101 @@ class AdMobIntegrationRobolectricTest {
     }
 
     @Test
-    fun frequencyControllerEnforcesWarmupCooldownAndSessionCap() {
+    fun timeBasedInterstitialControllerEnforcesFiveMinuteEngagementCooldownAndSafeTransitions() {
         var nowMs = 1_000L
+        var wallMs = 1_700_000_000_000L
         val controller = InterstitialFrequencyController(
-            minWarmupTransitions = 2,
-            cooldownMillis = 120_000L,
-            maxAdsPerSession = 2,
-            clockMillis = { nowMs }
+            initialEngagementMillis = 300_000L,
+            cooldownMillis = 300_000L,
+            rapidTapGuardMillis = 1_500L,
+            clockMillis = { nowMs },
+            wallClockMillis = { wallMs }
         )
 
-        // First 2 transitions skipped during warmup
-        assertFalse(controller.onEligibleTransitionAndCheckAllowed())
-        assertFalse(controller.onEligibleTransitionAndCheckAllowed())
+        // App enters foreground -> immediate launch transition blocked
+        controller.onAppForegrounded()
+        assertFalse(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_HOME))
 
-        // 3rd transition allowed -> show #1
-        assertTrue(controller.onEligibleTransitionAndCheckAllowed())
+        // 2 minutes foreground -> still blocked
+        nowMs += 120_000L
+        wallMs += 120_000L
+        assertFalse(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_GRANTHALAY))
+
+        // Background for 10 minutes -> MUST NOT count toward foreground engagement
+        controller.onAppBackgrounded()
+        nowMs += 600_000L
+        wallMs += 600_000L
+        controller.onAppForegrounded()
+        assertEquals(120_000L, controller.getAccumulatedForegroundMillis())
+        assertEquals(180_000L, controller.getRemainingInitialEngagementMillis())
+
+        // 2m59s more foreground (total 4m59s) -> still blocked
+        nowMs += 179_000L
+        wallMs += 179_000L
+        assertFalse(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_SANGAM))
+
+        // Wait 2s past rapid-tap guard (total 5m01s) -> blocked sources STILL NEVER allowed
+        nowMs += 2_000L
+        wallMs += 2_000L
+        listOf(
+            InterstitialTransitionSource.BACK_PRESS,
+            InterstitialTransitionSource.APP_EXIT,
+            InterstitialTransitionSource.APP_LAUNCH,
+            InterstitialTransitionSource.READING_OR_PLAYBACK,
+            InterstitialTransitionSource.LOGIN_OR_REGISTRATION,
+            InterstitialTransitionSource.PAYMENT_OR_WALLET,
+            InterstitialTransitionSource.FORM_SUBMISSION
+        ).forEach { blockedSource ->
+            assertFalse(
+                "Blocked source $blockedSource must never show interstitial",
+                controller.onEligibleTransitionAndCheckAllowed(blockedSource)
+            )
+            nowMs += 2_000L
+            wallMs += 2_000L
+        }
+
+        // Rapid repeated tap within 1.5s -> blocked
+        assertTrue(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_DASHBOARD))
+        nowMs += 500L
+        wallMs += 500L
+        assertFalse(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_HOME))
+
+        // Natural forward transition after rapid-tap guard -> allowed & slot acquired
+        nowMs += 2_000L
+        wallMs += 2_000L
+        assertTrue(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_ASTROLOGY))
         assertTrue(controller.tryAcquireShowSlot())
-        // Overlapping show blocked
+        // Concurrent overlap blocked
         assertFalse(controller.tryAcquireShowSlot())
 
+        // Dismiss -> starts strict 5-minute cooldown
+        controller.recordDismissed()
+        assertEquals(300_000L, controller.getRemainingCooldownMillis())
+
+        // 4m59s after dismissal -> blocked
+        nowMs += 299_000L
+        wallMs += 299_000L
+        assertFalse(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_HOME))
+        assertFalse(controller.tryAcquireShowSlot())
+
+        // After 5m02s cooldown -> eligible again on natural forward transition
+        nowMs += 3_000L
+        wallMs += 3_000L
+        assertTrue(controller.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_GRANTHALAY))
+        assertTrue(controller.tryAcquireShowSlot())
         controller.recordDismissed()
 
-        // Immediately after dismissal -> cooldown blocks show
-        nowMs += 30_000L
-        assertFalse(controller.onEligibleTransitionAndCheckAllowed())
-        assertFalse(controller.tryAcquireShowSlot())
-
-        // After 120s cooldown -> allowed again -> show #2
-        nowMs += 95_000L
-        assertTrue(controller.onEligibleTransitionAndCheckAllowed())
-        assertTrue(controller.tryAcquireShowSlot())
-        controller.recordDismissed()
-
-        // Even after cooldown elapses, session cap (2) blocks #3
-        nowMs += 300_000L
-        assertFalse(controller.onEligibleTransitionAndCheckAllowed())
-        assertFalse(controller.tryAcquireShowSlot())
+        // Persisted wall-clock cooldown survives simulated process restart
+        val restartedController = InterstitialFrequencyController(
+            initialEngagementMillis = 0L,
+            cooldownMillis = 300_000L,
+            clockMillis = { nowMs + 10_000L },
+            wallClockMillis = { wallMs + 60_000L }
+        )
+        restartedController.seedLastDismissedWallClock(wallMs)
+        restartedController.onAppForegrounded()
+        assertFalse(restartedController.onEligibleTransitionAndCheckAllowed(InterstitialTransitionSource.NAV_HOME))
+        assertTrue(restartedController.getRemainingCooldownMillis() >= 240_000L)
     }
 
     @Test

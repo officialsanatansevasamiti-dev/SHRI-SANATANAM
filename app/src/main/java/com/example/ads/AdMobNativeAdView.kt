@@ -277,7 +277,7 @@ private fun NativeAdReservedPlaceholder(
     }
 }
 
-private fun applyNativeAdTheme(adView: NativeAdView, darkTheme: Boolean) {
+internal fun applyNativeAdTheme(adView: NativeAdView, darkTheme: Boolean) {
     adView.setBackgroundResource(
         if (darkTheme) R.drawable.native_ad_card_bg_dark else R.drawable.native_ad_card_bg_light
     )
@@ -303,10 +303,11 @@ private fun applyNativeAdTheme(adView: NativeAdView, darkTheme: Boolean) {
         ColorStateList.valueOf(AndroidColor.parseColor(if (darkTheme) "#F4C430" else "#D97706"))
 }
 
-private fun bindNativeAdView(
+internal fun bindNativeAdView(
     adView: NativeAdView,
     nativeAd: NativeAd,
-    style: NativeAdStyle
+    style: NativeAdStyle,
+    showMediaView: Boolean = style == NativeAdStyle.FEED_MEDIUM
 ) {
     val headlineView = adView.findViewById<TextView>(R.id.native_ad_headline)
     val bodyView = adView.findViewById<TextView>(R.id.native_ad_body)
@@ -388,7 +389,7 @@ private fun bindNativeAdView(
         priceView?.visibility = View.GONE
     }
 
-    if (mediaView != null && style == NativeAdStyle.FEED_MEDIUM) {
+    if (mediaView != null && showMediaView) {
         val mediaContent = nativeAd.mediaContent
         if (mediaContent != null && (mediaContent.hasVideoContent() || mediaContent.mainImage != null)) {
             mediaView.mediaContent = mediaContent
