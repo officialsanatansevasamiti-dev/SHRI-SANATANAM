@@ -29,4 +29,8 @@
     <string name="native_ad_sponsored_label">Sponsored • Ad</string>
     <string name="native_ad_icon_cd">Advertiser icon</string>
     <string name="native_ad_loading_label">विज्ञापन लोड हो रहा है...</string>
+    <string name="ad_banner_label">विज्ञापन • Ad</string>
+    <string name="ad_banner_label_en">Advertisement</string>
+    <string name="ad_banner_loading">विज्ञापन तैयार हो रहा है…</string>
+    <string name="ad_banner_cd">Google AdMob advertisement</string>
 </resources>

@@ -6,13 +6,21 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
+import com.example.ads.AdEnvironment
+import com.example.ads.AdFormat
 import com.example.ads.AdMobBanner
+import com.example.ads.AdMobConfiguration
 import com.example.ads.AdMobInterstitialManager
 import com.example.ads.AdMobManager
+import com.example.ads.AdPlacement
+import com.example.ads.BannerAdState
+import com.example.ads.BannerContainerStyle
 import com.example.ads.InterstitialFrequencyController
 import com.example.ui.theme.ShriSanatanamTheme
+import com.google.android.gms.ads.RequestConfiguration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -36,14 +44,36 @@ class AdMobIntegrationRobolectricTest {
 
     @Test
     fun admobConstantsMatchProvidedIdsExactly() {
-        assertEquals("ca-app-pub-5402925418465544~5733222023", AdMobManager.ADMOB_APP_ID)
+        assertEquals("ca-app-pub-5402925418465544~9818309832", AdMobManager.ADMOB_APP_ID)
+        assertEquals("ca-app-pub-5402925418465544~9818309832", AdMobConfiguration.ADMOB_APP_ID)
         assertEquals("ca-app-pub-3940256099942544/9214589741", AdMobManager.TEST_BANNER_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/6620083236", AdMobManager.PRODUCTION_BANNER_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/3869501660", AdMobManager.PRODUCTION_HOME_BANNER_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/3869501660", AdMobManager.PRODUCTION_BANNER_AD_UNIT_ID)
         assertEquals("ca-app-pub-3940256099942544/1033173712", AdMobManager.TEST_INTERSTITIAL_AD_UNIT_ID)
         assertEquals("ca-app-pub-5402925418465544/4895938021", AdMobManager.PRODUCTION_INTERSTITIAL_AD_UNIT_ID)
 
+        val homeUnit = AdMobConfiguration.getRegisteredUnit(AdPlacement.HOME_MAIN, AdFormat.BANNER)
+        assertNotNull(homeUnit)
+        assertEquals("Shri Sanatanam - Home Banner", homeUnit?.unitName)
+        assertEquals(
+            AdMobConfiguration.TEST_BANNER_AD_UNIT_ID,
+            AdMobConfiguration.resolveAdUnitId(AdPlacement.HOME_MAIN, AdFormat.BANNER, AdEnvironment.TEST)
+        )
+        assertEquals(
+            AdMobConfiguration.PRODUCTION_HOME_BANNER_AD_UNIT_ID,
+            AdMobConfiguration.resolveAdUnitId(AdPlacement.HOME_MAIN, AdFormat.BANNER, AdEnvironment.PRODUCTION)
+        )
+
+        assertEquals(AdMobManager.TEST_BANNER_AD_UNIT_ID, AdMobManager.resolveHomeBannerAdUnitId(useTestAds = true))
+        assertEquals(
+            AdMobManager.PRODUCTION_HOME_BANNER_AD_UNIT_ID,
+            AdMobManager.resolveHomeBannerAdUnitId(useTestAds = false)
+        )
         assertEquals(AdMobManager.TEST_BANNER_AD_UNIT_ID, AdMobManager.resolveBannerAdUnitId(useTestAds = true))
-        assertEquals(AdMobManager.PRODUCTION_BANNER_AD_UNIT_ID, AdMobManager.resolveBannerAdUnitId(useTestAds = false))
+        assertEquals(
+            AdMobManager.PRODUCTION_BANNER_AD_UNIT_ID,
+            AdMobManager.resolveBannerAdUnitId(useTestAds = false)
+        )
         assertEquals(
             AdMobManager.TEST_INTERSTITIAL_AD_UNIT_ID,
             AdMobManager.resolveInterstitialAdUnitId(useTestAds = true)
@@ -51,6 +81,11 @@ class AdMobIntegrationRobolectricTest {
         assertEquals(
             AdMobManager.PRODUCTION_INTERSTITIAL_AD_UNIT_ID,
             AdMobManager.resolveInterstitialAdUnitId(useTestAds = false)
+        )
+
+        assertEquals(
+            RequestConfiguration.MAX_AD_CONTENT_RATING_G,
+            AdMobConfiguration.buildRequestConfiguration().maxAdContentRating
         )
     }
 
@@ -62,7 +97,7 @@ class AdMobIntegrationRobolectricTest {
             PackageManager.GET_META_DATA
         )
         val appId = appInfo.metaData?.getString("com.google.android.gms.ads.APPLICATION_ID")
-        assertEquals("ca-app-pub-5402925418465544~5733222023", appId)
+        assertEquals("ca-app-pub-5402925418465544~9818309832", appId)
     }
 
     @Test
@@ -70,14 +105,29 @@ class AdMobIntegrationRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         AdMobManager.initializeOnce(context)
         AdMobManager.initializeOnce(context)
+        assertTrue(AdMobManager.isInitializationAttempted)
 
+        val states = mutableListOf<BannerAdState>()
         composeRule.setContent {
             ShriSanatanamTheme {
-                AdMobBanner(testTag = "test_banner_node")
+                AdMobBanner(
+                    placement = AdPlacement.HOME_MAIN,
+                    style = BannerContainerStyle.PREMIUM_FRAME,
+                    onStateChanged = { states += it },
+                    testTag = "test_banner_node"
+                )
+                // Strictly excluded reading placement must not compose a banner
+                AdMobBanner(
+                    placement = AdPlacement.GRANTHALAY_READER,
+                    style = BannerContainerStyle.PREMIUM_FRAME,
+                    testTag = "excluded_reader_banner_node"
+                )
             }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("test_banner_node").assertExists()
+        composeRule.onNodeWithTag("excluded_reader_banner_node").assertDoesNotExist()
+        assertTrue(states.isNotEmpty())
     }
 
     @Test

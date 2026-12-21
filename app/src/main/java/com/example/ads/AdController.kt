@@ -7,8 +7,8 @@ import com.example.BuildConfig
  * Strongly typed ad placements across Shri Sanatanam.
  *
  * Strict exclusions (never permitted to display any advertisement) are explicitly modeled
- * so that accidental ad placement inside scripture reading, media playback, empty, error,
- * loading, or under-construction screens is blocked globally in one place.
+ * so that accidental ad placement inside scripture reading, media playback, login/registration
+ * forms, empty, error, loading, or under-construction screens is blocked globally in one place.
  */
 enum class AdPlacement(
     val id: String,
@@ -26,9 +26,12 @@ enum class AdPlacement(
     GRANTHALAY_FALLBACK_GRID("granthalay_fallback_grid"),
     GRANTHALAY_SEARCH("granthalay_search"),
     GRANTHALAY_HISTORY("granthalay_history"),
+    GRANTHALAY_BOOK_DETAIL("granthalay_book_detail"),
+    JYOTISH_ASTROLOGY("jyotish_astrology"),
+    USER_PROFILE("user_profile"),
+    REGISTRATION_SUCCESS("registration_success"),
 
     // Non-native / excluded surfaces
-    GRANTHALAY_BOOK_DETAIL("granthalay_book_detail", isStrictlyExcluded = true),
     DASHBOARD("dashboard", isStrictlyExcluded = true),
 
     // STRICT EXCLUSION — reading & playback experiences (always ad-free)
@@ -37,28 +40,39 @@ enum class AdPlacement(
     VIDEO_PLAYER("video_player", isReadingOrPlaybackExperience = true, isStrictlyExcluded = true),
     STORY_VIEWER("story_viewer", isReadingOrPlaybackExperience = true, isStrictlyExcluded = true),
 
-    // STRICT EXCLUSION — empty, under-construction, error, loading, navigation-only, auth
+    // STRICT EXCLUSION — empty, under-construction, error, loading, navigation-only, auth/OTP forms
     EMPTY_OR_PLACEHOLDER("empty_or_placeholder", isStrictlyExcluded = true),
     ERROR_OR_LOADING("error_or_loading", isStrictlyExcluded = true),
     AUTH_OR_SPLASH("auth_or_splash", isStrictlyExcluded = true)
 }
 
 /**
- * Centralized runtime configuration for Shri Sanatanam's AdMob Native Advanced integration.
+ * Centralized runtime configuration for Shri Sanatanam's AdMob Smart Native & Banner system.
+ * Ready to be driven directly by a future server/admin configuration endpoint.
  */
 data class AdConfig(
     val adsEnabled: Boolean = true,
+    /** UMP / Privacy Consent gate: when false, no ads are requested or displayed. */
+    val consentAllowed: Boolean = true,
     val useTestMode: Boolean = BuildConfig.DEBUG,
     /** Organic posts between native ads in Sangam Feed & collections (recommended: 6..8). */
     val feedAdFrequency: Int = DEFAULT_FEED_AD_FREQUENCY,
-    /** Book cards between native ads in Granthalay listing grids/lists. */
+    /** Book cards between native ads in Granthalay listing grids/lists (recommended: 6..8). */
     val granthalayAdFrequency: Int = DEFAULT_GRANTHALAY_AD_FREQUENCY,
+    /** Content items between native ads in Jyotish / Astrology sections (recommended: 6..8). */
+    val jyotishAdFrequency: Int = DEFAULT_JYOTISH_AD_FREQUENCY,
     /** Maximum native ads allowed on the main Home screen. */
     val homeMaxNativeAds: Int = DEFAULT_HOME_MAX_NATIVE_ADS,
     /** Maximum native ads allowed on Granthalay Home screen. */
     val granthalayHomeMaxNativeAds: Int = DEFAULT_GRANTHALAY_HOME_MAX_NATIVE_ADS,
     /** Maximum native ads allowed in a single scrollable feed session. */
     val feedMaxNativeAds: Int = DEFAULT_FEED_MAX_NATIVE_ADS,
+    /** Maximum native ads allowed inside the User Profile bottom advertisement section. */
+    val profileMaxNativeAds: Int = DEFAULT_PROFILE_MAX_NATIVE_ADS,
+    /** Maximum native ads allowed on the post-registration success receipt screen. */
+    val registrationMaxNativeAds: Int = DEFAULT_REGISTRATION_MAX_NATIVE_ADS,
+    /** Maximum native ads allowed on Jyotish / Astrology dashboard. */
+    val jyotishMaxNativeAds: Int = DEFAULT_JYOTISH_MAX_NATIVE_ADS,
     /** Global safety lock keeping all reading & media playback surfaces 100% ad-free. */
     val readingSectionExcluded: Boolean = true,
     /** Minimum time before an existing slot may be refreshed (prevents excessive ad requests). */
@@ -69,15 +83,21 @@ data class AdConfig(
     val adExpirationMillis: Long = DEFAULT_AD_EXPIRATION_MILLIS,
     /** Bounded native ad cache capacity per placement to keep memory usage tight. */
     val maxCachedAdsPerPlacement: Int = DEFAULT_MAX_CACHED_ADS_PER_PLACEMENT,
+    /** Optional per-section Ad Unit ID overrides (for future server/admin configuration). */
+    val perPlacementUnitOverrides: Map<AdPlacement, String> = emptyMap(),
     /** Page-wise native ad toggles. */
     val pageEnabled: Map<AdPlacement, Boolean> = DEFAULT_PAGE_ENABLED
 ) {
     companion object {
         const val DEFAULT_FEED_AD_FREQUENCY = 7
         const val DEFAULT_GRANTHALAY_AD_FREQUENCY = 6
+        const val DEFAULT_JYOTISH_AD_FREQUENCY = 7
         const val DEFAULT_HOME_MAX_NATIVE_ADS = 1
         const val DEFAULT_GRANTHALAY_HOME_MAX_NATIVE_ADS = 1
         const val DEFAULT_FEED_MAX_NATIVE_ADS = 6
+        const val DEFAULT_PROFILE_MAX_NATIVE_ADS = 2
+        const val DEFAULT_REGISTRATION_MAX_NATIVE_ADS = 1
+        const val DEFAULT_JYOTISH_MAX_NATIVE_ADS = 2
         const val DEFAULT_MIN_REFRESH_COOLDOWN_MILLIS = 60_000L
         const val DEFAULT_FAILURE_RETRY_COOLDOWN_MILLIS = 45_000L
         const val DEFAULT_AD_EXPIRATION_MILLIS = 55L * 60_000L
@@ -94,8 +114,11 @@ data class AdConfig(
             AdPlacement.GRANTHALAY_FALLBACK_GRID to true,
             AdPlacement.GRANTHALAY_SEARCH to true,
             AdPlacement.GRANTHALAY_HISTORY to true,
+            AdPlacement.GRANTHALAY_BOOK_DETAIL to true,
+            AdPlacement.JYOTISH_ASTROLOGY to true,
+            AdPlacement.USER_PROFILE to true,
+            AdPlacement.REGISTRATION_SUCCESS to true,
             // Explicitly disabled surfaces
-            AdPlacement.GRANTHALAY_BOOK_DETAIL to false,
             AdPlacement.DASHBOARD to false,
             AdPlacement.GRANTHALAY_READER to false,
             AdPlacement.AUDIO_PLAYER to false,
@@ -109,8 +132,8 @@ data class AdConfig(
 }
 
 /**
- * Single centralized Ad Controller governing all native & reading-exclusion ad policies
- * across the Shri Sanatanam Android application.
+ * Single centralized Ad Controller governing all Smart Native, Banner, Consent,
+ * Frequency, Admin Controls, and Reading-Exclusion policies across Shri Sanatanam.
  */
 object AdController {
 
@@ -140,6 +163,17 @@ object AdController {
         "loading"
     )
 
+    private val GRANTHALAY_PLACEMENTS = listOf(
+        AdPlacement.GRANTHALAY_HOME,
+        AdPlacement.GRANTHALAY_ALL_BOOKS,
+        AdPlacement.GRANTHALAY_CATEGORY,
+        AdPlacement.GRANTHALAY_MY_BOOKS,
+        AdPlacement.GRANTHALAY_FALLBACK_GRID,
+        AdPlacement.GRANTHALAY_SEARCH,
+        AdPlacement.GRANTHALAY_HISTORY,
+        AdPlacement.GRANTHALAY_BOOK_DETAIL
+    )
+
     @Volatile
     private var currentConfig: AdConfig = AdConfig()
 
@@ -153,13 +187,17 @@ object AdController {
         currentConfig = updated.copy(
             feedAdFrequency = updated.feedAdFrequency.coerceAtLeast(1),
             granthalayAdFrequency = updated.granthalayAdFrequency.coerceAtLeast(1),
+            jyotishAdFrequency = updated.jyotishAdFrequency.coerceAtLeast(1),
             homeMaxNativeAds = updated.homeMaxNativeAds.coerceIn(0, 1),
             granthalayHomeMaxNativeAds = updated.granthalayHomeMaxNativeAds.coerceIn(0, 1),
             feedMaxNativeAds = updated.feedMaxNativeAds.coerceAtLeast(0),
+            profileMaxNativeAds = updated.profileMaxNativeAds.coerceIn(0, 2),
+            registrationMaxNativeAds = updated.registrationMaxNativeAds.coerceIn(0, 1),
+            jyotishMaxNativeAds = updated.jyotishMaxNativeAds.coerceIn(0, 3),
             maxCachedAdsPerPlacement = updated.maxCachedAdsPerPlacement.coerceAtLeast(1),
             readingSectionExcluded = true // Hard global invariant: reading screens never show ads
         )
-        if (!currentConfig.adsEnabled) {
+        if (!currentConfig.adsEnabled || !currentConfig.consentAllowed) {
             NativeAdCache.destroyAll()
         } else {
             currentConfig.pageEnabled.forEach { (placement, enabled) ->
@@ -170,8 +208,14 @@ object AdController {
         }
     }
 
+    // ---- Central Admin Control API (future remote/admin panel ready) ----
+
     fun setAdsEnabled(enabled: Boolean) {
         updateConfig { it.copy(adsEnabled = enabled) }
+    }
+
+    fun setConsentAllowed(allowed: Boolean) {
+        updateConfig { it.copy(consentAllowed = allowed) }
     }
 
     fun setTestMode(useTestMode: Boolean) {
@@ -186,6 +230,73 @@ object AdController {
         }
     }
 
+    fun setHomeAdsEnabled(enabled: Boolean) = setPlacementEnabled(AdPlacement.HOME_MAIN, enabled)
+
+    fun setFeedAdsEnabled(enabled: Boolean) {
+        updateConfig { cfg ->
+            cfg.copy(
+                pageEnabled = cfg.pageEnabled +
+                    (AdPlacement.SANGAM_FEED to enabled) +
+                    (AdPlacement.SANGAM_COLLECTION to enabled)
+            )
+        }
+    }
+
+    fun setGranthalayAdsEnabled(enabled: Boolean) {
+        updateConfig { cfg ->
+            val updatedMap = cfg.pageEnabled.toMutableMap()
+            GRANTHALAY_PLACEMENTS.forEach { updatedMap[it] = enabled }
+            cfg.copy(pageEnabled = updatedMap)
+        }
+    }
+
+    fun setJyotishAdsEnabled(enabled: Boolean) = setPlacementEnabled(AdPlacement.JYOTISH_ASTROLOGY, enabled)
+
+    fun setProfileAdsEnabled(enabled: Boolean) = setPlacementEnabled(AdPlacement.USER_PROFILE, enabled)
+
+    fun setRegistrationAdsEnabled(enabled: Boolean) =
+        setPlacementEnabled(AdPlacement.REGISTRATION_SUCCESS, enabled)
+
+    /**
+     * Applies a future server/API configuration snapshot while preserving all hard safety locks
+     * (reading screens, OTP/login forms, empty/error states remain strictly ad-free).
+     */
+    fun applyRemoteConfig(snapshot: RemoteAdConfigSnapshot) {
+        updateConfig { cfg ->
+            val updatedPages = cfg.pageEnabled.toMutableMap()
+            snapshot.homeAdsEnabled?.let { updatedPages[AdPlacement.HOME_MAIN] = it }
+            snapshot.feedAdsEnabled?.let {
+                updatedPages[AdPlacement.SANGAM_FEED] = it
+                updatedPages[AdPlacement.SANGAM_COLLECTION] = it
+            }
+            snapshot.granthalayAdsEnabled?.let { enabled ->
+                GRANTHALAY_PLACEMENTS.forEach { updatedPages[it] = enabled }
+            }
+            snapshot.jyotishAdsEnabled?.let { updatedPages[AdPlacement.JYOTISH_ASTROLOGY] = it }
+            snapshot.profileAdsEnabled?.let { updatedPages[AdPlacement.USER_PROFILE] = it }
+            snapshot.registrationAdsEnabled?.let { updatedPages[AdPlacement.REGISTRATION_SUCCESS] = it }
+
+            val sanitizedOverrides = cfg.perPlacementUnitOverrides.toMutableMap()
+            snapshot.placementUnitOverrides.forEach { (placement, unitId) ->
+                if (!placement.isStrictlyExcluded && !placement.isReadingOrPlaybackExperience && unitId.isNotBlank()) {
+                    sanitizedOverrides[placement] = unitId.trim()
+                }
+            }
+
+            cfg.copy(
+                adsEnabled = snapshot.globalAdsEnabled ?: cfg.adsEnabled,
+                consentAllowed = snapshot.consentAllowed ?: cfg.consentAllowed,
+                feedAdFrequency = snapshot.feedAdFrequency ?: cfg.feedAdFrequency,
+                granthalayAdFrequency = snapshot.granthalayAdFrequency ?: cfg.granthalayAdFrequency,
+                jyotishAdFrequency = snapshot.jyotishAdFrequency ?: cfg.jyotishAdFrequency,
+                profileMaxNativeAds = snapshot.profileMaxNativeAds ?: cfg.profileMaxNativeAds,
+                registrationMaxNativeAds = snapshot.registrationMaxNativeAds ?: cfg.registrationMaxNativeAds,
+                perPlacementUnitOverrides = sanitizedOverrides,
+                pageEnabled = updatedPages
+            )
+        }
+    }
+
     /**
      * Checks whether a URL or navigation route matches any strictly excluded reading,
      * playback, empty, error, loading, or auth experience.
@@ -197,7 +308,7 @@ object AdController {
     }
 
     /**
-     * Master gate determining whether a given placement may request or render a native ad.
+     * Master gate determining whether a given placement may request or render an ad.
      */
     fun isPlacementAllowed(
         placement: AdPlacement,
@@ -206,7 +317,7 @@ object AdController {
         isError: Boolean = false
     ): Boolean {
         val cfg = currentConfig
-        if (!cfg.adsEnabled) return false
+        if (!cfg.adsEnabled || !cfg.consentAllowed) return false
         if (cfg.readingSectionExcluded && placement.isReadingOrPlaybackExperience) return false
         if (placement.isStrictlyExcluded) return false
         if (cfg.pageEnabled[placement] != true) return false
@@ -228,8 +339,12 @@ object AdController {
             AdPlacement.GRANTHALAY_FALLBACK_GRID,
             AdPlacement.GRANTHALAY_SEARCH,
             AdPlacement.GRANTHALAY_HISTORY -> cfg.granthalayAdFrequency
+            AdPlacement.JYOTISH_ASTROLOGY -> cfg.jyotishAdFrequency
             AdPlacement.HOME_MAIN,
-            AdPlacement.GRANTHALAY_HOME -> Int.MAX_VALUE
+            AdPlacement.GRANTHALAY_HOME,
+            AdPlacement.GRANTHALAY_BOOK_DETAIL,
+            AdPlacement.USER_PROFILE,
+            AdPlacement.REGISTRATION_SUCCESS -> Int.MAX_VALUE
             else -> Int.MAX_VALUE
         }
     }
@@ -242,6 +357,7 @@ object AdController {
         return when (placement) {
             AdPlacement.HOME_MAIN -> cfg.homeMaxNativeAds
             AdPlacement.GRANTHALAY_HOME -> cfg.granthalayHomeMaxNativeAds
+            AdPlacement.GRANTHALAY_BOOK_DETAIL -> 1
             AdPlacement.SANGAM_FEED -> cfg.feedMaxNativeAds
             AdPlacement.SANGAM_COLLECTION -> cfg.feedMaxNativeAds.coerceAtMost(3)
             AdPlacement.GRANTHALAY_ALL_BOOKS,
@@ -250,6 +366,9 @@ object AdController {
             AdPlacement.GRANTHALAY_FALLBACK_GRID -> 4
             AdPlacement.GRANTHALAY_SEARCH,
             AdPlacement.GRANTHALAY_HISTORY -> 2
+            AdPlacement.JYOTISH_ASTROLOGY -> cfg.jyotishMaxNativeAds
+            AdPlacement.USER_PROFILE -> cfg.profileMaxNativeAds
+            AdPlacement.REGISTRATION_SUCCESS -> cfg.registrationMaxNativeAds
             else -> 0
         }
     }
@@ -257,12 +376,6 @@ object AdController {
     /**
      * Determines whether a native ad should be inserted immediately AFTER the item at
      * [itemIndexZeroBased] inside a content list of size [totalItems].
-     *
-     * Rules:
-     * - Never inserts ads if the placement is excluded or disabled.
-     * - Never inserts an ad if the list has fewer items than the configured frequency.
-     * - Never inserts more than [maxNativeAdsFor] ads in the same list.
-     * - Inserts cleanly after organic items at multiples of `frequency` (e.g., index 6 -> after 7th post).
      */
     fun shouldShowNativeAdAfterItem(
         placement: AdPlacement,
@@ -285,7 +398,7 @@ object AdController {
         val slotIndex = (oneBasedPosition / freq) - 1
         if (slotIndex >= maxNativeAdsFor(placement)) return false
 
-        // Avoid trailing duplicate ad right below the very last item when list size is short
+        // Avoid trailing ad right below the very last item when list size is short
         if (placement == AdPlacement.SANGAM_FEED && oneBasedPosition == totalItems && totalItems < freq * 2) {
             return false
         }
@@ -313,6 +426,7 @@ object AdController {
 
     /**
      * Resolves the Native Advanced Ad Unit ID for an allowed placement, or `null` if excluded.
+     * In debug/test mode, Google's Official Test ID is always enforced regardless of overrides.
      */
     fun resolveNativeAdUnitId(
         placement: AdPlacement,
@@ -321,7 +435,19 @@ object AdController {
         isError: Boolean = false
     ): String? {
         if (!isPlacementAllowed(placement, hasContent, isLoading, isError)) return null
-        return AdMobManager.resolveNativeAdUnitId(useTestAds = currentConfig.useTestMode)
+        val cfg = currentConfig
+        if (cfg.useTestMode) {
+            return AdMobConfiguration.TEST_NATIVE_AD_UNIT_ID
+        }
+        val override = cfg.perPlacementUnitOverrides[placement]
+        if (!override.isNullOrBlank()) {
+            return override
+        }
+        return AdMobConfiguration.resolveAdUnitId(
+            placement = placement,
+            format = AdFormat.NATIVE_ADVANCED,
+            environment = AdEnvironment.PRODUCTION
+        )
     }
 
     /**

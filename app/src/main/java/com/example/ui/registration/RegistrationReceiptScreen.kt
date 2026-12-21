@@ -66,6 +66,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.ads.AdController
+import com.example.ads.AdPlacement
+import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamNativeAd
 import com.example.data.RegistrationReceiptData
 import com.example.data.SanatanamNetworkClient
 import com.example.ui.theme.CinzelDecorativeFontFamily
@@ -493,6 +497,31 @@ fun RegistrationReceiptScreen(
                             fontSize = 14.sp,
                             color = Color.White
                         )
+                    )
+                }
+
+                // Max 1 well-separated Native Ad strictly AFTER successful registration actions
+                if (AdController.isPlacementAllowed(
+                        placement = AdPlacement.REGISTRATION_SUCCESS,
+                        hasContent = receipt.username.isNotBlank() || receipt.fullName.isNotBlank()
+                    )
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(
+                        thickness = 0.8.dp,
+                        color = ReceiptGold.copy(alpha = 0.4f)
+                    )
+                    SanatanamNativeAd(
+                        placement = AdPlacement.REGISTRATION_SUCCESS,
+                        slotKey = AdController.slotKey(
+                            placement = AdPlacement.REGISTRATION_SUCCESS,
+                            itemIndexZeroBased = 0,
+                            scopeId = receipt.username.ifBlank { "receipt" }
+                        ),
+                        style = NativeAdStyle.LISTING_COMPACT,
+                        hasContent = receipt.username.isNotBlank() || receipt.fullName.isNotBlank(),
+                        testTag = "registration_success_native_ad",
+                        modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
                     )
                 }
             }

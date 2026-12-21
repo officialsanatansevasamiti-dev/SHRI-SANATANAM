@@ -52,20 +52,36 @@ class NativeAdsIntegrationRobolectricTest {
 
     @Test
     fun nativeAdIdsMatchOfficialTestAndProductionConstants() {
-        assertEquals("ca-app-pub-5402925418465544~5733222023", AdMobManager.ADMOB_APP_ID)
+        assertEquals("ca-app-pub-5402925418465544~9818309832", AdMobManager.ADMOB_APP_ID)
         assertEquals("ca-app-pub-3940256099942544/2247696110", AdMobManager.TEST_NATIVE_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/5127758346", AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/3587585586", AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID)
 
         AdController.setTestMode(true)
         assertEquals(
             AdMobManager.TEST_NATIVE_AD_UNIT_ID,
             AdController.resolveNativeAdUnitId(AdPlacement.SANGAM_FEED)
         )
+        assertEquals(
+            AdMobManager.TEST_NATIVE_AD_UNIT_ID,
+            AdController.resolveNativeAdUnitId(AdPlacement.JYOTISH_ASTROLOGY)
+        )
 
         AdController.setTestMode(false)
         assertEquals(
             AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID,
             AdController.resolveNativeAdUnitId(AdPlacement.SANGAM_FEED)
+        )
+        assertEquals(
+            AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID,
+            AdController.resolveNativeAdUnitId(AdPlacement.GRANTHALAY_BOOK_DETAIL)
+        )
+        assertEquals(
+            AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID,
+            AdController.resolveNativeAdUnitId(AdPlacement.USER_PROFILE)
+        )
+        assertEquals(
+            AdMobManager.PRODUCTION_NATIVE_AD_UNIT_ID,
+            AdController.resolveNativeAdUnitId(AdPlacement.REGISTRATION_SUCCESS)
         )
     }
 
@@ -76,7 +92,6 @@ class NativeAdsIntegrationRobolectricTest {
             AdPlacement.AUDIO_PLAYER,
             AdPlacement.VIDEO_PLAYER,
             AdPlacement.STORY_VIEWER,
-            AdPlacement.GRANTHALAY_BOOK_DETAIL,
             AdPlacement.DASHBOARD,
             AdPlacement.EMPTY_OR_PLACEHOLDER,
             AdPlacement.ERROR_OR_LOADING,
@@ -133,6 +148,12 @@ class NativeAdsIntegrationRobolectricTest {
         }
         assertEquals(listOf(5, 11, 17), bookAdIndices)
 
+        // Smart placements caps
+        assertEquals(1, AdController.maxNativeAdsFor(AdPlacement.GRANTHALAY_BOOK_DETAIL))
+        assertEquals(2, AdController.maxNativeAdsFor(AdPlacement.JYOTISH_ASTROLOGY))
+        assertEquals(2, AdController.maxNativeAdsFor(AdPlacement.USER_PROFILE))
+        assertEquals(1, AdController.maxNativeAdsFor(AdPlacement.REGISTRATION_SUCCESS))
+
         // Home max native ads is strictly capped at 1
         AdController.updateConfig { it.copy(homeMaxNativeAds = 5, granthalayHomeMaxNativeAds = 3) }
         assertEquals(1, AdController.maxNativeAdsFor(AdPlacement.HOME_MAIN))
@@ -142,6 +163,34 @@ class NativeAdsIntegrationRobolectricTest {
         assertFalse(AdController.isPlacementAllowed(AdPlacement.SANGAM_FEED, hasContent = false))
         assertFalse(AdController.isPlacementAllowed(AdPlacement.SANGAM_FEED, hasContent = true, isLoading = true))
         assertFalse(AdController.isPlacementAllowed(AdPlacement.SANGAM_FEED, hasContent = true, isError = true))
+
+        // Consent gate blocks all placements cleanly
+        AdController.setConsentAllowed(false)
+        assertFalse(AdController.isPlacementAllowed(AdPlacement.SANGAM_FEED))
+        assertFalse(AdController.isPlacementAllowed(AdPlacement.JYOTISH_ASTROLOGY))
+        assertFalse(AdController.isPlacementAllowed(AdPlacement.USER_PROFILE))
+        AdController.setConsentAllowed(true)
+
+        // Remote Admin Config toggles & per-section unit override
+        AdController.setTestMode(false)
+        AdController.applyRemoteConfig(
+            com.example.ads.RemoteAdConfigSnapshot(
+                jyotishAdsEnabled = false,
+                profileAdsEnabled = true,
+                registrationAdsEnabled = false,
+                jyotishAdFrequency = 8,
+                placementUnitOverrides = mapOf(
+                    AdPlacement.USER_PROFILE to "ca-app-pub-5402925418465544/9999999999",
+                    AdPlacement.GRANTHALAY_READER to "ca-app-pub-should-ignore"
+                )
+            )
+        )
+        assertFalse(AdController.isPlacementAllowed(AdPlacement.JYOTISH_ASTROLOGY))
+        assertTrue(AdController.isPlacementAllowed(AdPlacement.USER_PROFILE))
+        assertFalse(AdController.isPlacementAllowed(AdPlacement.REGISTRATION_SUCCESS))
+        assertEquals(8, AdController.frequencyFor(AdPlacement.JYOTISH_ASTROLOGY))
+        assertEquals("ca-app-pub-5402925418465544/9999999999", AdController.resolveNativeAdUnitId(AdPlacement.USER_PROFILE))
+        assertNull(AdController.resolveNativeAdUnitId(AdPlacement.GRANTHALAY_READER))
 
         // Global disable turns off all placements
         AdController.setAdsEnabled(false)

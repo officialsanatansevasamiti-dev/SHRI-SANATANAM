@@ -44,8 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.AdController
+import com.example.ads.AdMobBanner
 import com.example.ads.AdMobInterstitialManager
 import com.example.ads.AdMobManager
+import com.example.ads.AdPlacement
+import com.example.ads.BannerContainerStyle
 import com.example.ads.findHostActivity
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
@@ -79,6 +82,7 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import com.example.util.FirebaseAnalyticsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -88,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FirebaseAnalyticsHelper.init(applicationContext)
         handleIncomingIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -174,6 +179,10 @@ fun ShriSanatanamAppFlow(
     }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
+
+    LaunchedEffect(stage) {
+        FirebaseAnalyticsHelper.logScreenView(context, stage.name.lowercase())
+    }
 
     fun applyDeepLinkTarget(target: SanatanamDeepLinkTarget, isLoggedIn: Boolean) {
         when (target) {
@@ -728,5 +737,15 @@ private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
                 )
             }
         }
+        AdMobBanner(
+            adUnitId = AdMobManager.resolveHomeBannerAdUnitId(),
+            placement = AdPlacement.HOME_MAIN,
+            style = BannerContainerStyle.PREMIUM_FRAME,
+            backgroundColor = DashBgCream,
+            testTag = "home_official_banner_ad",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 10.dp)
+        )
     }
 }
