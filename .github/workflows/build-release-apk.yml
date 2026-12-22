@@ -74,12 +74,14 @@ jobs:
             echo "KEYSTORE_PATH=/tmp/upload-keystore.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Signing with configured repository upload keystore secret."
+            echo "UPLOAD_KEY_CONFIGURED=true" >> "$GITHUB_ENV"
+            echo "Signing with configured repository upload keystore secret (alias: upload)."
           elif [ -f "$PROJECT_DIR/debug.keystore" ]; then
             echo "KEYSTORE_PATH=$PROJECT_DIR/debug.keystore" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "Signing with consistent repository debug.keystore (update-compatible)."
+            echo "UPLOAD_KEY_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "::warning::Upload keystore secrets not set; APK will use debug.keystore fallback. Production AAB build will be blocked to prevent Google Play debug-signing rejection."
           else
             echo "::error::No signing keystore available (neither secrets nor debug.keystore.base64)."
             exit 1
@@ -106,6 +108,23 @@ jobs:
           fi
           ls -lh "$GITHUB_WORKSPACE/shrisanatanam.apk"
 
+      - name: Upload Release APK to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: shrisanatanam-release-apk
+          path: ${{ github.workspace }}/shrisanatanam.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Build & verify production-signed Release AAB (Google Play Console)
+        shell: bash
+        run: |
+          if [ "${UPLOAD_KEY_CONFIGURED:-false}" != "true" ]; then
+            echo "::error::Production upload keystore secrets are missing (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD). Refusing to generate a debug-signed shrisanatanam.aab for Google Play Console."
+            exit 1
+          fi
+
+          cd "$PROJECT_DIR"
           ./gradlew :app:bundleRelease --no-daemon
 
           AAB_SRC="$PROJECT_DIR/app/build/outputs/bundle/release/app-release.aab"
@@ -116,16 +135,15 @@ jobs:
 
           cp -f "$AAB_SRC" "$GITHUB_WORKSPACE/shrisanatanam.aab"
           jarsigner -verify "$GITHUB_WORKSPACE/shrisanatanam.aab"
-          keytool -printcert -jarfile "$GITHUB_WORKSPACE/shrisanatanam.aab" || true
-          ls -lh "$GITHUB_WORKSPACE/shrisanatanam.aab"
 
-      - name: Upload Release APK to GitHub Actions Artifacts
-        uses: actions/upload-artifact@v6
-        with:
-          name: shrisanatanam-release-apk
-          path: ${{ github.workspace }}/shrisanatanam.apk
-          if-no-files-found: error
-          retention-days: 90
+          CERT_INFO=$(keytool -printcert -jarfile "$GITHUB_WORKSPACE/shrisanatanam.aab")
+          echo "$CERT_INFO"
+          if echo "$CERT_INFO" | grep -qi "CN=Android Debug"; then
+            echo "::error::shrisanatanam.aab is signed with a DEBUG certificate (CN=Android Debug). Ensure KEYSTORE_BASE64 contains a dedicated upload keystore with alias 'upload' and matching STORE_PASSWORD / KEY_PASSWORD."
+            rm -f "$GITHUB_WORKSPACE/shrisanatanam.aab"
+            exit 1
+          fi
+          ls -lh "$GITHUB_WORKSPACE/shrisanatanam.aab"
 
       - name: Upload Release AAB to GitHub Actions Artifacts
         uses: actions/upload-artifact@v6
@@ -143,7 +161,7 @@ jobs:
           TAG_NAME="v2.0-release"
           APK_FILE="$GITHUB_WORKSPACE/shrisanatanam.apk"
           AAB_FILE="$GITHUB_WORKSPACE/shrisanatanam.aab"
-          NOTES="Signed native Kotlin Release builds for com.shrisanatanam.app (versionCode 19, versionName 2.8). Download shrisanatanam.apk or shrisanatanam.aab independently from the assets below."
+          NOTES="Signed native Kotlin Release builds for com.shrisanatanam.app (versionCode 19, versionName 2.8). shrisanatanam.aab is signed with the dedicated production upload key for Google Play App Signing. Download shrisanatanam.apk or shrisanatanam.aab independently from the assets below."
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_FILE" "$AAB_FILE" --clobber
             gh release edit "$TAG_NAME" --title "Shri Sanatanam v2.0 Release APK & AAB" --notes "$NOTES" --latest
