@@ -110,10 +110,10 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayCategoryItem
@@ -407,7 +407,7 @@ fun GranthalaySearchScreen(
                     ) { index, book ->
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SearchBookResultRow(book = book, onClick = { onBookClick(book) })
-                            if (AdController.shouldShowNativeAdAfterItem(
+                            if (SanatanamAdRules.shouldShowNativeAfter(
                                     placement = AdPlacement.GRANTHALAY_SEARCH,
                                     itemIndexZeroBased = index,
                                     totalItems = liveSuggestedBooks.size,
@@ -417,9 +417,9 @@ fun GranthalaySearchScreen(
                             ) {
                                 SanatanamNativeAd(
                                     placement = AdPlacement.GRANTHALAY_SEARCH,
-                                    slotKey = AdController.slotKey(
+                                    slotKey = SanatanamAdRules.slotKey(
                                         placement = AdPlacement.GRANTHALAY_SEARCH,
-                                        itemIndexZeroBased = index,
+                                        index = index,
                                         scopeId = "query"
                                     ),
                                     style = NativeAdStyle.LISTING_COMPACT,
@@ -572,7 +572,7 @@ fun GranthalaySearchScreen(
                     ) { index, book ->
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SearchBookResultRow(book = book, onClick = { onBookClick(book) })
-                            if (AdController.shouldShowNativeAdAfterItem(
+                            if (SanatanamAdRules.shouldShowNativeAfter(
                                     placement = AdPlacement.GRANTHALAY_SEARCH,
                                     itemIndexZeroBased = index,
                                     totalItems = liveSuggestedBooks.size,
@@ -582,9 +582,9 @@ fun GranthalaySearchScreen(
                             ) {
                                 SanatanamNativeAd(
                                     placement = AdPlacement.GRANTHALAY_SEARCH,
-                                    slotKey = AdController.slotKey(
+                                    slotKey = SanatanamAdRules.slotKey(
                                         placement = AdPlacement.GRANTHALAY_SEARCH,
-                                        itemIndexZeroBased = index,
+                                        index = index,
                                         scopeId = "popular"
                                     ),
                                     style = NativeAdStyle.LISTING_COMPACT,
@@ -601,7 +601,8 @@ fun GranthalaySearchScreen(
         }
     }
         if (!(isLoading && pageData == null) && !(errorMessage != null && pageData == null)) {
-            AdMobBanner(
+            SanatanamBannerAd(
+                placement = AdPlacement.GRANTHALAY_SEARCH,
                 backgroundColor = GlCreamBg,
                 dividerColor = GlGold.copy(alpha = 0.35f),
                 testTag = "granthalay_search_ad_banner"

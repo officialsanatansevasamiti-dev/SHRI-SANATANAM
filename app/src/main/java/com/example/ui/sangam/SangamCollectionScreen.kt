@@ -40,10 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamNativeAd
 import com.example.data.SangamCollectionKind
 import com.example.data.SangamMediaItem
@@ -278,7 +278,7 @@ fun SangamCollectionScreen(
                                     onMediaClick = onMediaClick
                                 )
 
-                                if (AdController.shouldShowNativeAdAfterItem(
+                                if (SanatanamAdRules.shouldShowNativeAfter(
                                         placement = AdPlacement.SANGAM_COLLECTION,
                                         itemIndexZeroBased = index,
                                         totalItems = collectionState.posts.size,
@@ -286,14 +286,13 @@ fun SangamCollectionScreen(
                                         isError = collectionState.error != null
                                     )
                                 ) {
-                                    val slotKey = AdController.slotKey(
-                                        placement = AdPlacement.SANGAM_COLLECTION,
-                                        itemIndexZeroBased = index,
-                                        scopeId = kind.name
-                                    )
                                     SanatanamNativeAd(
                                         placement = AdPlacement.SANGAM_COLLECTION,
-                                        slotKey = slotKey,
+                                        slotKey = SanatanamAdRules.slotKey(
+                                            placement = AdPlacement.SANGAM_COLLECTION,
+                                            index = index,
+                                            scopeId = kind.name
+                                        ),
                                         style = NativeAdStyle.FEED_MEDIUM,
                                         hasContent = collectionState.posts.isNotEmpty(),
                                         isLoadingContent = collectionState.isLoading,
@@ -329,7 +328,11 @@ fun SangamCollectionScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
-                                AdMobBanner(backgroundColor = SangamCreamBg)
+                                SanatanamBannerAd(
+                                    placement = AdPlacement.SANGAM_COLLECTION,
+                                    backgroundColor = SangamCreamBg,
+                                    testTag = "sangam_collection_ad_banner"
+                                )
                             }
                         }
                     }

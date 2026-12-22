@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ads.AdMobBanner
-import com.example.ads.AdMobInterstitialManager
+import com.example.ads.AdPlacement
+import com.example.ads.InterstitialTransitionSource
+import com.example.ads.SanatanamBannerAd
+import com.example.ads.SanatanamInterstitialManager
 import com.example.ads.findHostActivity
 import com.example.data.GranthalayCollectionKind
 import com.example.data.PortalUrls
@@ -242,9 +244,9 @@ fun GranthalayPortalScreen(
                 tab != GranthalayNavTab.SEARCH &&
                 tab != GranthalayNavTab.SANATANAM
             ) {
-                AdMobInterstitialManager.showIfEligible(
+                SanatanamInterstitialManager.showOnNaturalTransition(
                     activity = hostActivity,
-                    source = com.example.ads.InterstitialTransitionSource.NAV_GRANTHALAY
+                    source = InterstitialTransitionSource.NAV_GRANTHALAY
                 ) {
                     viewModel.switchFooterTab(tab)
                 }
@@ -589,7 +591,8 @@ private fun GranthalayAboutScreen(
             }
         }
         if (!isLoading) {
-            AdMobBanner(
+            SanatanamBannerAd(
+                placement = AdPlacement.GRANTHALAY_HOME,
                 backgroundColor = GlCreamBg,
                 dividerColor = GlGold.copy(alpha = 0.35f),
                 testTag = "granthalay_about_ad_banner"

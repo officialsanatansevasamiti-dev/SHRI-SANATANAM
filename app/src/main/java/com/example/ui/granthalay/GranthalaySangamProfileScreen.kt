@@ -75,7 +75,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdMobBanner
+import com.example.ads.AdPlacement
+import com.example.ads.SanatanamBannerAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayRepository
 import com.example.data.PortalUrls
@@ -600,7 +601,8 @@ fun GranthalaySangamProfileScreen(
                     }
                 }
             }
-            AdMobBanner(
+            SanatanamBannerAd(
+                placement = AdPlacement.USER_PROFILE,
                 backgroundColor = GlCreamBg,
                 dividerColor = GlGold.copy(alpha = 0.35f),
                 testTag = "sangam_profile_ad_banner"

@@ -87,10 +87,6 @@ import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdController
-import com.example.ads.AdPlacement
-import com.example.ads.NativeAdStyle
-import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookDetail
 import com.example.data.GranthalayCategoryBlock
@@ -986,27 +982,6 @@ fun GranthalayBookDetailScreen(
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        if (AdController.isPlacementAllowed(
-                                placement = AdPlacement.GRANTHALAY_BOOK_DETAIL,
-                                hasContent = detail.title.isNotBlank()
-                            )
-                        ) {
-                            item(key = "book_detail_native_ad") {
-                                SanatanamNativeAd(
-                                    placement = AdPlacement.GRANTHALAY_BOOK_DETAIL,
-                                    slotKey = AdController.slotKey(
-                                        placement = AdPlacement.GRANTHALAY_BOOK_DETAIL,
-                                        itemIndexZeroBased = 0,
-                                        scopeId = detail.slug.ifBlank { detail.title }
-                                    ),
-                                    style = NativeAdStyle.LISTING_COMPACT,
-                                    hasContent = detail.title.isNotBlank(),
-                                    testTag = "granthalay_detail_native_ad",
-                                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                                )
                             }
                         }
 

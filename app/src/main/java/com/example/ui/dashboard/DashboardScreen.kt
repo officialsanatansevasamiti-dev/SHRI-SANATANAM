@@ -77,7 +77,6 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdMobBanner
 import com.example.data.DashboardProfile
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.PortalUrls
@@ -750,10 +749,6 @@ fun DashboardScreen(
                 }
             }
             }
-            AdMobBanner(
-                backgroundColor = DashBgCream,
-                testTag = "dashboard_ad_banner"
-            )
         }
     }
 

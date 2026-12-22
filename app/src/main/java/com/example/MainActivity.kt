@@ -43,13 +43,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
-import com.example.ads.AdMobInterstitialManager
-import com.example.ads.AdMobManager
 import com.example.ads.AdPlacement
 import com.example.ads.BannerContainerStyle
 import com.example.ads.InterstitialTransitionSource
+import com.example.ads.SanatanamAdConfig
+import com.example.ads.SanatanamAdSdk
+import com.example.ads.SanatanamBannerAd
+import com.example.ads.SanatanamInterstitialManager
+import com.example.ads.SanatanamNativePool
 import com.example.ads.findHostActivity
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
@@ -103,9 +104,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.Default) {
-                    AdMobManager.initializeOnce(applicationContext)
+                    SanatanamAdSdk.initializeOnce(applicationContext)
                 }
-                AdMobInterstitialManager.preload(applicationContext)
+                SanatanamInterstitialManager.preload(applicationContext)
             }
             ShriSanatanamTheme {
                 val pendingDeepLink by deepLinkTargetFlow.collectAsStateWithLifecycle()
@@ -119,18 +120,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AdMobInterstitialManager.onActivityStarted(applicationContext)
-    }
-
-    override fun onStop() {
-        AdMobInterstitialManager.onActivityStopped()
-        super.onStop()
+        SanatanamInterstitialManager.onActivityStarted(applicationContext)
     }
 
     override fun onDestroy() {
-        AdMobInterstitialManager.onActivityDestroyed(this)
         if (isFinishing) {
-            AdController.releaseAll()
+            SanatanamInterstitialManager.release()
+            SanatanamNativePool.releaseAll()
         }
         super.onDestroy()
     }
@@ -292,7 +288,6 @@ fun ShriSanatanamAppFlow(
                 }
                 stage = inrWalletReturnStage
             } else {
-                // Strictly NO interstitial on back-button presses
                 stage = AppStage.HOME
             }
         }
@@ -302,7 +297,7 @@ fun ShriSanatanamAppFlow(
             activeTab = ImperialNavTab.HOME,
             onHomeClick = {
                 if (stage == AppStage.DASHBOARD) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
+                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                         stage = AppStage.HOME
                     }
                 } else {
@@ -311,7 +306,7 @@ fun ShriSanatanamAppFlow(
             },
             onProfileClick = {
                 if (stage == AppStage.HOME) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
+                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
                         stage = AppStage.DASHBOARD
                     }
                 } else if (stage != AppStage.DASHBOARD) {
@@ -322,7 +317,7 @@ fun ShriSanatanamAppFlow(
             },
             onOpenGranthalay = {
                 if (stage != AppStage.INR_WALLET) {
-                    AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
+                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                         stage = AppStage.GRANTHALAY
                     }
                 } else {
@@ -330,13 +325,13 @@ fun ShriSanatanamAppFlow(
                 }
             },
             onOpenSangam = {
-                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
+                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
                     stage = AppStage.SANGAM
                 }
             },
             onOpenAstrology = {
                 astrologyReturnStage = stage
-                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_ASTROLOGY) {
+                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_ASTROLOGY) {
                     stage = AppStage.VEDIC_ASTROLOGY
                 }
             },
@@ -364,24 +359,23 @@ fun ShriSanatanamAppFlow(
                                 stage = AppStage.INR_WALLET
                             },
                             onOpenGranthalay = {
-                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
+                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                                     pendingGranthalayUrl = null
                                     stage = AppStage.GRANTHALAY
                                 }
                             },
                             onOpenGranthalayUrl = { url ->
-                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
+                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
                                     pendingGranthalayUrl = url
                                     stage = AppStage.GRANTHALAY
                                 }
                             },
                             onOpenSangam = {
-                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
+                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
                                     stage = AppStage.SANGAM
                                 }
                             },
                             onOpenAdCenter = {
-                                // Strictly NO forced interstitial when entering voluntary Ad Center
                                 stage = AppStage.AD_CENTER
                             },
                             onProfileSynced = { synced ->
@@ -604,7 +598,7 @@ fun ShriSanatanamAppFlow(
                             stage = AppStage.LOGIN
                         },
                         onOpenSanatanamPortal = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
+                            SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
@@ -627,7 +621,7 @@ fun ShriSanatanamAppFlow(
                 AppStage.SANGAM -> {
                     SangamPortalScreen(
                         onOpenSanatanamHome = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
+                            SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
@@ -637,7 +631,7 @@ fun ShriSanatanamAppFlow(
                         },
                         onOpenDashboard = {
                             if (SanatanamNetworkClient.isLoggedIn(context)) {
-                                AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
+                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_DASHBOARD) {
                                     stage = AppStage.DASHBOARD
                                 }
                             } else {
@@ -669,7 +663,7 @@ fun ShriSanatanamAppFlow(
                             }
                         },
                         onOpenAppHome = {
-                            AdMobInterstitialManager.showIfEligible(hostActivity, InterstitialTransitionSource.NAV_HOME) {
+                            SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_HOME) {
                                 stage = if (SanatanamNetworkClient.isLoggedIn(context)) {
                                     AppStage.HOME
                                 } else {
@@ -761,8 +755,8 @@ private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
                 )
             }
         }
-        AdMobBanner(
-            adUnitId = AdMobManager.resolveHomeBannerAdUnitId(),
+        SanatanamBannerAd(
+            adUnitId = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
             placement = AdPlacement.HOME_MAIN,
             style = BannerContainerStyle.PREMIUM_FRAME,
             backgroundColor = DashBgCream,

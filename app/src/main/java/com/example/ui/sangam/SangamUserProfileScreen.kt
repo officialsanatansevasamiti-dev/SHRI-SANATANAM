@@ -100,9 +100,9 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdController
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
 import com.example.ads.SanatanamNativeAd
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamUserPostTile
@@ -1472,12 +1472,7 @@ fun SangamUserProfileScreen(
                             }
                         }
 
-                        // 7) Dedicated Bottom Advertisement Section (strictly below all profile content & footer)
-                        if (AdController.isPlacementAllowed(
-                                placement = AdPlacement.USER_PROFILE,
-                                hasContent = profile.username.isNotBlank()
-                            )
-                        ) {
+                        if (profile.username.isNotBlank()) {
                             item(key = "profile_bottom_ad_slot_0") {
                                 Column(
                                     modifier = Modifier
@@ -1491,51 +1486,15 @@ fun SangamUserProfileScreen(
                                     )
                                     SanatanamNativeAd(
                                         placement = AdPlacement.USER_PROFILE,
-                                        slotKey = AdController.slotKey(
+                                        slotKey = SanatanamAdRules.slotKey(
                                             placement = AdPlacement.USER_PROFILE,
-                                            itemIndexZeroBased = 0,
+                                            index = 0,
                                             scopeId = profile.username
                                         ),
                                         style = NativeAdStyle.FEED_MEDIUM,
                                         hasContent = profile.username.isNotBlank(),
                                         testTag = "profile_bottom_native_ad_0"
                                     )
-                                }
-                            }
-
-                            if (profile.postsCount >= 6 &&
-                                AdController.maxNativeAdsFor(AdPlacement.USER_PROFILE) >= 2
-                            ) {
-                                item(key = "profile_bottom_ad_slot_1") {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "— और देखें —",
-                                            style = TextStyle(
-                                                fontFamily = PoppinsFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 10.5.sp,
-                                                color = UserHandleTint.copy(alpha = 0.72f)
-                                            ),
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        SanatanamNativeAd(
-                                            placement = AdPlacement.USER_PROFILE,
-                                            slotKey = AdController.slotKey(
-                                                placement = AdPlacement.USER_PROFILE,
-                                                itemIndexZeroBased = 1,
-                                                scopeId = profile.username
-                                            ),
-                                            style = NativeAdStyle.LISTING_COMPACT,
-                                            hasContent = profile.username.isNotBlank(),
-                                            testTag = "profile_bottom_native_ad_1"
-                                        )
-                                    }
                                 }
                             }
                         }

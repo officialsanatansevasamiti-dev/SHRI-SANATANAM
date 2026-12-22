@@ -73,9 +73,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.example.ads.AdController
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
 import com.example.ads.SanatanamNativeAd
 import com.example.data.AstroHistoryCategory
 import com.example.data.AstroHistoryEntry
@@ -374,6 +374,16 @@ fun VedicAstrologyScreen(
                                         )
                                     }
 
+                                    item(key = "astro_native_ad_0") {
+                                        SanatanamNativeAd(
+                                            placement = AdPlacement.VEDIC_ASTROLOGY,
+                                            slotKey = SanatanamAdRules.slotKey(AdPlacement.VEDIC_ASTROLOGY, 0, "home"),
+                                            style = NativeAdStyle.FEED_MEDIUM,
+                                            hasContent = true,
+                                            testTag = "astro_native_ad_0"
+                                        )
+                                    }
+
                                     // 4) Core Services — Kundali Services
                                     item(key = "astro_kundali_section") {
                                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -409,23 +419,6 @@ fun VedicAstrologyScreen(
                                                 activeTab = AstroTab.SAMVAD
                                             }
                                         )
-                                    }
-
-                                    // Smart Native Ad Slot 0 (well-spaced between carousel & guidance)
-                                    if (AdController.isPlacementAllowed(AdPlacement.JYOTISH_ASTROLOGY)) {
-                                        item(key = "astro_native_ad_0") {
-                                            SanatanamNativeAd(
-                                                placement = AdPlacement.JYOTISH_ASTROLOGY,
-                                                slotKey = AdController.slotKey(
-                                                    placement = AdPlacement.JYOTISH_ASTROLOGY,
-                                                    itemIndexZeroBased = 0,
-                                                    scopeId = "dashboard"
-                                                ),
-                                                style = NativeAdStyle.LISTING_COMPACT,
-                                                testTag = "astro_native_ad_0",
-                                                modifier = Modifier.padding(vertical = 2.dp)
-                                            )
-                                        }
                                     }
 
                                     // 6) Guidance & Remedies (alt gold-gradient tiles)
@@ -495,25 +488,6 @@ fun VedicAstrologyScreen(
                                                 )
                                             }
                                         )
-                                    }
-
-                                    // Smart Native Ad Slot 1 (well-spaced after parampara section)
-                                    if (AdController.isPlacementAllowed(AdPlacement.JYOTISH_ASTROLOGY) &&
-                                        AdController.maxNativeAdsFor(AdPlacement.JYOTISH_ASTROLOGY) >= 2
-                                    ) {
-                                        item(key = "astro_native_ad_1") {
-                                            SanatanamNativeAd(
-                                                placement = AdPlacement.JYOTISH_ASTROLOGY,
-                                                slotKey = AdController.slotKey(
-                                                    placement = AdPlacement.JYOTISH_ASTROLOGY,
-                                                    itemIndexZeroBased = 1,
-                                                    scopeId = "dashboard"
-                                                ),
-                                                style = NativeAdStyle.FEED_MEDIUM,
-                                                testTag = "astro_native_ad_1",
-                                                modifier = Modifier.padding(vertical = 2.dp)
-                                            )
-                                        }
                                     }
 
                                     // 10) Big Astro Image Frame (https://shrisanatanam.com/media/astro.php)

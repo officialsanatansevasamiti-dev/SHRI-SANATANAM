@@ -74,10 +74,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamNativeAd
 import com.example.data.GranthalayBook
 import com.example.data.GranthalayBookGridResult
@@ -192,7 +192,8 @@ fun GranthalayCollectionScreen(
             }
         }
         if (!(isLoading && result == null) && !(errorMessage != null && result == null)) {
-            AdMobBanner(
+            SanatanamBannerAd(
+                placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
                 backgroundColor = GlCreamBg,
                 dividerColor = GlGold.copy(alpha = 0.35f),
                 testTag = "granthalay_collection_ad_banner"
@@ -445,7 +446,7 @@ private fun AllBooksScreenContent(
                         }
                     }
 
-                    if (AdController.shouldShowNativeAdAfterItem(
+                    if (SanatanamAdRules.shouldShowNativeAfter(
                             placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
                             itemIndexZeroBased = index,
                             totalItems = filtered.size
@@ -453,9 +454,9 @@ private fun AllBooksScreenContent(
                     ) {
                         SanatanamNativeAd(
                             placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
-                            slotKey = AdController.slotKey(
+                            slotKey = SanatanamAdRules.slotKey(
                                 placement = AdPlacement.GRANTHALAY_ALL_BOOKS,
-                                itemIndexZeroBased = index,
+                                index = index,
                                 scopeId = accessFilter
                             ),
                             style = NativeAdStyle.LISTING_COMPACT,
@@ -704,7 +705,7 @@ private fun MyBooksScreenContent(
                         }
                     }
 
-                    if (AdController.shouldShowNativeAdAfterItem(
+                    if (SanatanamAdRules.shouldShowNativeAfter(
                             placement = AdPlacement.GRANTHALAY_MY_BOOKS,
                             itemIndexZeroBased = index,
                             totalItems = filtered.size
@@ -712,9 +713,9 @@ private fun MyBooksScreenContent(
                     ) {
                         SanatanamNativeAd(
                             placement = AdPlacement.GRANTHALAY_MY_BOOKS,
-                            slotKey = AdController.slotKey(
+                            slotKey = SanatanamAdRules.slotKey(
                                 placement = AdPlacement.GRANTHALAY_MY_BOOKS,
-                                itemIndexZeroBased = index,
+                                index = index,
                                 scopeId = if (recentOnly) "recent" else "all"
                             ),
                             style = NativeAdStyle.LISTING_COMPACT,
@@ -954,10 +955,7 @@ private fun CategoryViewScreenContent(
                     })
                 }
             } else {
-                val catAdFreq = AdController.frequencyFor(AdPlacement.GRANTHALAY_CATEGORY).coerceAtLeast(1)
-                val catChunks = data.books.chunked(catAdFreq)
-                catChunks.forEachIndexed { chunkIndex, chunkBooks ->
-                    items(chunkBooks, key = { "cat_" + it.bookUrl }) { book ->
+                items(data.books, key = { "cat_" + it.bookUrl }) { book ->
                         Surface(
                             onClick = { onBookClick(book) },
                             shape = RoundedCornerShape(14.dp),
@@ -1048,35 +1046,6 @@ private fun CategoryViewScreenContent(
                             }
                         }
                     }
-
-                    val lastIndexInChunk = ((chunkIndex + 1) * catAdFreq) - 1
-                    if (AdController.shouldShowNativeAdAfterItem(
-                            placement = AdPlacement.GRANTHALAY_CATEGORY,
-                            itemIndexZeroBased = lastIndexInChunk,
-                            totalItems = data.books.size,
-                            isLoading = isLoading
-                        )
-                    ) {
-                        item(
-                            key = "cat_native_ad_${data.categoryCode}_$chunkIndex",
-                            span = { GridItemSpan(columns) }
-                        ) {
-                            SanatanamNativeAd(
-                                placement = AdPlacement.GRANTHALAY_CATEGORY,
-                                slotKey = AdController.slotKey(
-                                    placement = AdPlacement.GRANTHALAY_CATEGORY,
-                                    itemIndexZeroBased = lastIndexInChunk,
-                                    scopeId = data.categoryCode.ifBlank { "cat" }
-                                ),
-                                style = NativeAdStyle.LISTING_COMPACT,
-                                hasContent = data.books.isNotEmpty(),
-                                isLoadingContent = isLoading,
-                                testTag = "granthalay_category_native_ad_$chunkIndex",
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -1336,7 +1305,7 @@ fun GranthalayHistoryScreen(
                             }
                         }
 
-                        if (AdController.shouldShowNativeAdAfterItem(
+                        if (SanatanamAdRules.shouldShowNativeAfter(
                                 placement = AdPlacement.GRANTHALAY_HISTORY,
                                 itemIndexZeroBased = index,
                                 totalItems = filtered.size,
@@ -1346,9 +1315,9 @@ fun GranthalayHistoryScreen(
                         ) {
                             SanatanamNativeAd(
                                 placement = AdPlacement.GRANTHALAY_HISTORY,
-                                slotKey = AdController.slotKey(
+                                slotKey = SanatanamAdRules.slotKey(
                                     placement = AdPlacement.GRANTHALAY_HISTORY,
-                                    itemIndexZeroBased = index,
+                                    index = index,
                                     scopeId = filterMode
                                 ),
                                 style = NativeAdStyle.LISTING_COMPACT,
@@ -1363,7 +1332,8 @@ fun GranthalayHistoryScreen(
             }
         }
         if (!(isLoading && entries.isEmpty()) && !(errorMessage != null && entries.isEmpty())) {
-            AdMobBanner(
+            SanatanamBannerAd(
+                placement = AdPlacement.GRANTHALAY_HISTORY,
                 backgroundColor = GlCreamBg,
                 dividerColor = GlGold.copy(alpha = 0.35f),
                 testTag = "granthalay_history_ad_banner"
@@ -1422,10 +1392,7 @@ private fun ResponsiveFallbackBookGrid(
                     style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.5.sp, color = GlInkDark)
                 )
             }
-            val gridAdFreq = AdController.frequencyFor(AdPlacement.GRANTHALAY_FALLBACK_GRID).coerceAtLeast(1)
-            val bookChunks = books.chunked(gridAdFreq)
-            bookChunks.forEachIndexed { chunkIndex, chunkBooks ->
-                items(chunkBooks, key = { it.bookUrl }) { book ->
+            items(books, key = { it.bookUrl }) { book ->
                     Surface(
                         onClick = { onBookClick(book) },
                         shape = RoundedCornerShape(12.dp),
@@ -1462,33 +1429,6 @@ private fun ResponsiveFallbackBookGrid(
                             )
                         }
                     }
-                }
-
-                val lastIdx = ((chunkIndex + 1) * gridAdFreq) - 1
-                if (AdController.shouldShowNativeAdAfterItem(
-                        placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
-                        itemIndexZeroBased = lastIdx,
-                        totalItems = books.size
-                    )
-                ) {
-                    item(
-                        key = "fallback_grid_native_ad_${title.hashCode()}_$chunkIndex",
-                        span = { GridItemSpan(columns) }
-                    ) {
-                        SanatanamNativeAd(
-                            placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
-                            slotKey = AdController.slotKey(
-                                placement = AdPlacement.GRANTHALAY_FALLBACK_GRID,
-                                itemIndexZeroBased = lastIdx,
-                                scopeId = title.take(24)
-                            ),
-                            style = NativeAdStyle.LISTING_COMPACT,
-                            hasContent = books.isNotEmpty(),
-                            testTag = "granthalay_fallback_native_ad_$chunkIndex",
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
-                }
             }
             if (hasMore) {
                 item(span = { GridItemSpan(columns) }) {

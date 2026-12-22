@@ -1,59 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.gms.ads.nativead.NativeAdView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.gms.ads.nativead.NativeAdView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/native_ad_view"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/native_ad_card_bg_light"
-    android:clipChildren="false"
-    android:clipToPadding="false">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="14dp">
+        android:orientation="vertical">
 
-        <!-- Top Attribution Row: Sponsored / Ad Badge (leaves top-right clear for Google AdChoices) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingEnd="32dp">
+            android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/native_ad_badge"
+                android:id="@+id/ad_badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/native_ad_badge_bg_light"
-                android:paddingStart="10dp"
-                android:paddingTop="3dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="3dp"
+                android:paddingStart="7dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="2dp"
                 android:text="@string/native_ad_sponsored_label"
-                android:textColor="#9A3412"
-                android:textSize="10.5sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.03" />
+                android:textColor="#FF7A1C12"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/native_ad_advertiser"
+                android:id="@+id/ad_advertiser"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#7A4B2A"
-                android:textSize="11.5sp"
-                android:visibility="gone" />
+                android:textColor="#FF6B5344"
+                android:textSize="11sp" />
+
+            <com.google.android.gms.ads.nativead.AdChoicesView
+                android:id="@+id/ad_choices"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp" />
         </LinearLayout>
 
-        <!-- Header Row: Icon + Headline + Rating / Store / Price -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -62,116 +57,93 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:id="@+id/native_ad_icon"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
-                android:layout_marginEnd="11dp"
-                android:background="@drawable/native_ad_media_bg"
+                android:id="@+id/ad_app_icon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:adjustViewBounds="true"
                 android:contentDescription="@string/native_ad_icon_cd"
-                android:padding="2dp"
                 android:scaleType="centerCrop"
                 android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/native_ad_headline"
+                    android:id="@+id/ad_headline"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="2"
-                    android:textColor="#3A0C06"
-                    android:textSize="15.5sp"
+                    android:textColor="#FF2B1B17"
+                    android:textSize="14.5sp"
                     android:textStyle="bold" />
 
-                <LinearLayout
-                    android:id="@+id/native_ad_meta_row"
-                    android:layout_width="match_parent"
+                <RatingBar
+                    android:id="@+id/ad_stars"
+                    style="?android:attr/ratingBarStyleSmall"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <RatingBar
-                        android:id="@+id/native_ad_stars"
-                        style="?android:attr/ratingBarStyleSmall"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:isIndicator="true"
-                        android:numStars="5"
-                        android:progressTint="#D97706"
-                        android:secondaryProgressTint="#F3E5AB"
-                        android:stepSize="0.5"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/native_ad_store"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="#7A4B2A"
-                        android:textSize="11sp"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/native_ad_price"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:textColor="#166534"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-                </LinearLayout>
+                    android:isIndicator="true"
+                    android:numStars="5"
+                    android:stepSize="0.5"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Body Copy -->
         <TextView
-            android:id="@+id/native_ad_body"
+            android:id="@+id/ad_body"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:ellipsize="end"
-            android:lineSpacingExtra="2dp"
             android:maxLines="3"
-            android:textColor="#562315"
-            android:textSize="13sp"
+            android:textColor="#FF523E34"
+            android:textSize="12.5sp"
             android:visibility="gone" />
 
-        <!-- Media Asset (required 120dp min for video creatives per Google policy) -->
         <com.google.android.gms.ads.nativead.MediaView
-            android:id="@+id/native_ad_media"
+            android:id="@+id/ad_media"
             android:layout_width="match_parent"
-            android:layout_height="192dp"
+            android:layout_height="176dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/native_ad_media_bg"
-            android:visibility="gone" />
+            android:visibility="visible" />
 
-        <!-- Call To Action Button (minimum 48dp accessible touch target) -->
-        <Button
-            android:id="@+id/native_ad_cta"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/native_ad_cta_bg"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:minHeight="48dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:textColor="#FFFDF9"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
+            <TextView
+                android:id="@+id/ad_store_price"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FF6B5344"
+                android:textSize="11.5sp" />
+
+            <Button
+                android:id="@+id/ad_call_to_action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/native_ad_cta_bg"
+                android:minWidth="104dp"
+                android:minHeight="48dp"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFBF0"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.gms.ads.nativead.NativeAdView>

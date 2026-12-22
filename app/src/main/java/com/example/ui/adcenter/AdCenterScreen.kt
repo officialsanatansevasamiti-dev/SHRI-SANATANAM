@@ -1,7 +1,5 @@
 package com.example.ui.adcenter
 
-import android.annotation.SuppressLint
-import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -25,16 +23,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
@@ -42,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +51,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +64,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -70,35 +72,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.ads.AdCenterManager
-import com.example.ads.AdCenterNativeTemplate
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
-import com.example.ads.AdMobConfiguration
+import com.example.ads.AdLoadState
 import com.example.ads.AdPlacement
-import com.example.ads.AdFormat
 import com.example.ads.BannerContainerStyle
-import com.example.ads.NativeAdSlotState
 import com.example.ads.NativeAdStyle
-import com.example.ads.applyNativeAdTheme
-import com.example.ads.bindNativeAdView
+import com.example.ads.SanatanamAdConfig
+import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamBannerAd
+import com.example.ads.SanatanamInterstitialManager
+import com.example.ads.SanatanamNativeAd
+import com.example.ads.SanatanamNativePool
+import com.example.ads.findHostActivity
 import com.example.ui.theme.PoppinsFontFamily
 import com.example.ui.theme.TiroDevanagariFontFamily
-import com.google.android.gms.ads.nativead.NativeAdView
 import kotlinx.coroutines.launch
 
 /**
- * Dedicated full-screen Advertisement Center ("Ad Center | विज्ञापन केंद्र").
+ * Dedicated full-screen Ad Center ("Ad Center | विज्ञापन केंद्र").
  *
- * Strictly dedicated to genuinely available Google AdMob ads — NO feed posts,
- * books, religious articles, rewards, incentives, or forced clicks.
- * Supports Light & Dark themes, honest empty/offline state, 5 distinct Native
- * Advanced templates (each bound to its own unique NativeAd instance), an
- * anchored adaptive Banner ad, and an honest informational note on Interstitial
- * frequency policy.
+ * Preserves Shri Sanatanam's warm Saffron/Gold/Cream (Light) & Deep Maroon/Gold (Dark)
+ * aesthetic while running fresh live Banner, Native Advanced, and voluntary instant
+ * Interstitial ads (no 5-minute lock inside Ad Center).
  */
 @Composable
 fun AdCenterScreen(
@@ -107,48 +103,34 @@ fun AdCenterScreen(
     initialDarkTheme: Boolean = isSystemInDarkTheme(),
     autoLoad: Boolean = true
 ) {
-    // Strictly NO interstitial on back press when leaving Ad Center
     BackHandler(onBack = onBackClick)
 
     val context = LocalContext.current
-    val isInspection = LocalInspectionMode.current
+    val hostActivity = remember(context) { context.findHostActivity() }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var darkTheme by rememberSaveable { mutableStateOf(initialDarkTheme) }
+    var refreshKey by rememberSaveable { mutableIntStateOf(0) }
+    var nativeSlotCount by rememberSaveable { mutableIntStateOf(4) }
+    var bannerState by remember(refreshKey) { mutableStateOf(AdLoadState.LOADING) }
+    val nativeStates = remember(refreshKey) { mutableStateMapOf<Int, AdLoadState>() }
 
-    val slotStates by AdCenterManager.slotStates.collectAsStateWithLifecycle()
-    val isRefreshing by AdCenterManager.isRefreshing.collectAsStateWithLifecycle()
+    val interstitialStatus by SanatanamInterstitialManager.status.collectAsStateWithLifecycle()
 
-    val cooldownMessage = stringResource(R.string.ad_center_cooldown_msg)
-
-    LaunchedEffect(autoLoad) {
-        if (autoLoad && !isInspection) {
-            AdCenterManager.loadAvailableAds(context, forceManualRefresh = false)
+    LaunchedEffect(autoLoad, refreshKey) {
+        if (autoLoad) {
+            SanatanamInterstitialManager.preload(context, forceReload = refreshKey > 0)
         }
     }
 
-    val loadedTemplates = remember(slotStates) {
-        AdCenterNativeTemplate.entries.filter { template ->
-            slotStates[template] is NativeAdSlotState.Loaded
-        }
-    }
-
-    val placementAllowed = AdController.isPlacementAllowed(AdPlacement.AD_CENTER)
-    val bannerUnitId = remember(AdController.isTestModeEnabled()) {
-        AdMobConfiguration.resolveAdUnitId(
-            placement = AdPlacement.AD_CENTER,
-            format = AdFormat.BANNER
-        )
-    }
-
-    // Palette matching Shri Sanatanam's warm Saffron/Gold/Cream (Light) & Deep Maroon/Gold (Dark)
     val bgColor = if (darkTheme) Color(0xFF1A0D0B) else Color(0xFFFFF8EC)
     val cardColor = if (darkTheme) Color(0xFF281512) else Color(0xFFFFFDF8)
     val borderColor = if (darkTheme) Color(0x55D4AF37) else Color(0x66D9A84E)
     val titleColor = if (darkTheme) Color(0xFFFFF3DC) else Color(0xFF3A0C06)
     val bodyColor = if (darkTheme) Color(0xFFE5CFAF) else Color(0xFF6B3E26)
     val accentGold = if (darkTheme) Color(0xFFF4C430) else Color(0xFFD97706)
+    val primaryBtnColor = if (darkTheme) Color(0xFFCC6214) else Color(0xFFB33814)
     val headerBrush = Brush.linearGradient(
         colors = if (darkTheme) {
             listOf(Color(0xFF3B0E09), Color(0xFF631C0F), Color(0xFF8A3214))
@@ -157,14 +139,25 @@ fun AdCenterScreen(
         }
     )
 
-    val triggerManualRefresh = {
-        val started = AdCenterManager.loadAvailableAds(context, forceManualRefresh = true)
-        if (!started && !isRefreshing && placementAllowed) {
-            scope.launch {
-                snackbarHostState.showSnackbar(cooldownMessage)
-            }
+    val triggerManualRefresh: () -> Unit = {
+        SanatanamNativePool.evictByPrefix("ad_center_")
+        refreshKey++
+        nativeSlotCount = 4
+        bannerState = AdLoadState.LOADING
+        SanatanamInterstitialManager.preload(context, forceReload = true)
+        scope.launch {
+            snackbarHostState.showSnackbar("ताज़ा विज्ञापन लोड हो रहे हैं…")
         }
     }
+
+    val loadedNativeCount = nativeStates.values.count { it == AdLoadState.LOADED }
+    val failedNativeCount = nativeStates.values.count { it == AdLoadState.FAILED }
+    val allNativeFailed = autoLoad && failedNativeCount >= nativeSlotCount && loadedNativeCount == 0
+    val anyLoading = autoLoad && (
+        bannerState == AdLoadState.LOADING ||
+            nativeStates.values.any { it == AdLoadState.LOADING } ||
+            nativeStates.size < nativeSlotCount
+        )
 
     Scaffold(
         modifier = modifier
@@ -251,14 +244,13 @@ fun AdCenterScreen(
                     }
 
                     IconButton(
-                        onClick = { triggerManualRefresh() },
-                        enabled = !isRefreshing && placementAllowed,
+                        onClick = triggerManualRefresh,
                         modifier = Modifier.testTag("ad_center_refresh_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.ad_center_refresh_cd),
-                            tint = if (!isRefreshing && placementAllowed) Color.White else Color.White.copy(alpha = 0.45f)
+                            tint = Color.White
                         )
                     }
                 }
@@ -323,183 +315,388 @@ fun AdCenterScreen(
                     }
                 }
 
-                // 2) Loading indicator when fetching initial ads
-                if (placementAllowed && isRefreshing && loadedTemplates.isEmpty()) {
-                    item(key = "loading_indicator") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = cardColor,
-                            border = BorderStroke(1.dp, borderColor),
+                // 2) Live Interstitial Ad Card (Instant voluntary trigger, NO 5-minute lock!)
+                item(key = "interstitial_control_card") {
+                    val statusText = when {
+                        interstitialStatus.isReady -> stringResource(R.string.ad_center_status_ready)
+                        interstitialStatus.isLoading -> stringResource(R.string.ad_center_status_loading)
+                        else -> stringResource(R.string.ad_center_status_retrying)
+                    }
+                    val statusColor = when {
+                        interstitialStatus.isReady -> Color(0xFF2E7D32)
+                        interstitialStatus.isLoading -> accentGold
+                        else -> Color(0xFFB3261E)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = cardColor,
+                        border = BorderStroke(1.1.dp, borderColor),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ad_center_interstitial_card")
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("ad_center_loading_card")
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(accentGold.copy(alpha = if (darkTheme) 0.2f else 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fullscreen,
+                                            contentDescription = null,
+                                            tint = accentGold,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.ad_center_interstitial_section),
+                                            style = TextStyle(
+                                                fontFamily = PoppinsFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = titleColor
+                                            )
+                                        )
+                                        if (interstitialStatus.voluntaryShownCount > 0) {
+                                            Text(
+                                                text = "देखे गए विज्ञापन: ${interstitialStatus.voluntaryShownCount}",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontSize = 11.sp,
+                                                    color = bodyColor
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = statusColor.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.8.dp, statusColor.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = statusColor
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    SanatanamInterstitialManager.showVoluntaryInAdCenter(
+                                        activity = hostActivity,
+                                        onUnavailable = {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("नया विज्ञापन तैयार हो रहा है, कृपया कुछ क्षण बाद टैप करें।")
+                                            }
+                                        },
+                                        onFinished = {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("अगला विज्ञापन स्वतः तैयार किया जा रहा है।")
+                                            }
+                                        }
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryBtnColor,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 28.dp, horizontal = 20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    .height(48.dp)
+                                    .testTag("ad_center_watch_interstitial_button")
                             ) {
-                                CircularProgressIndicator(
-                                    color = accentGold,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(32.dp)
-                                )
+                                if (interstitialStatus.isLoading && !interstitialStatus.isReady) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = stringResource(R.string.ad_center_loading),
+                                    text = stringResource(R.string.ad_center_watch_interstitial),
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = bodyColor
-                                    ),
-                                    textAlign = TextAlign.Center
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
                                 )
                             }
                         }
                     }
                 }
 
-                // 3) Render ONLY genuinely loaded unique NativeAds mapped 1-to-1 to their template
-                items(
-                    items = loadedTemplates,
-                    key = { it.slotKey }
-                ) { template ->
-                    val loadedState = slotStates[template] as? NativeAdSlotState.Loaded
-                    if (loadedState != null && placementAllowed) {
-                        AdCenterNativeSlotCard(
-                            template = template,
-                            loadedState = loadedState,
-                            darkTheme = darkTheme,
-                            labelColor = accentGold
+                // 3) Live Banner Ad Section
+                if (autoLoad) {
+                    item(key = "banner_section_header") {
+                        SectionTitleRow(
+                            title = stringResource(R.string.ad_center_banner_section),
+                            titleColor = titleColor,
+                            accentColor = accentGold
+                        )
+                    }
+
+                    item(key = "banner_live_$refreshKey") {
+                        SanatanamBannerAd(
+                            adUnitId = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
+                            placement = AdPlacement.AD_CENTER,
+                            style = BannerContainerStyle.PREMIUM_FRAME,
+                            backgroundColor = Color.Transparent,
+                            isDarkTheme = darkTheme,
+                            refreshKey = refreshKey,
+                            keepSpaceWhileLoading = false,
+                            testTag = "ad_center_live_banner",
+                            onLoadStateChanged = { state -> bannerState = state }
                         )
                     }
                 }
 
-                // 4) Honest empty/offline state when no native ads are currently available
-                if ((!placementAllowed || (!isRefreshing && loadedTemplates.isEmpty()))) {
-                    item(key = "empty_offline_state") {
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(),
-                            exit = fadeOut()
+                // 4) Live Native Feed Ads Showcase (always expandable!)
+                if (autoLoad) {
+                    item(key = "native_section_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = cardColor,
-                                border = BorderStroke(1.dp, borderColor),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("ad_center_empty_state")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                            SectionTitleRow(
+                                title = stringResource(R.string.ad_center_native_section),
+                                titleColor = titleColor,
+                                accentColor = accentGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (loadedNativeCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = accentGold.copy(alpha = 0.16f)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(CircleShape)
-                                            .background(accentGold.copy(alpha = if (darkTheme) 0.18f else 0.12f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CloudOff,
-                                            contentDescription = null,
-                                            tint = accentGold,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
                                     Text(
-                                        text = stringResource(R.string.ad_center_empty_title),
+                                        text = "$loadedNativeCount लाइव",
                                         style = TextStyle(
                                             fontFamily = PoppinsFontFamily,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 15.5.sp,
-                                            color = titleColor
+                                            fontSize = 10.5.sp,
+                                            color = accentGold
                                         ),
-                                        textAlign = TextAlign.Center
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    if (anyLoading && loadedNativeCount == 0 && bannerState != AdLoadState.LOADED) {
+                        item(key = "ad_center_loading_row") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    color = accentGold,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.ad_center_loading),
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontSize = 12.5.sp,
+                                        color = bodyColor
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    items(
+                        count = nativeSlotCount,
+                        key = { index -> "ad_center_native_${refreshKey}_$index" }
+                    ) { index ->
+                        val style = when {
+                            index == 0 -> NativeAdStyle.CENTER_FEATURED
+                            index % 3 == 2 -> NativeAdStyle.LISTING_COMPACT
+                            else -> NativeAdStyle.FEED_MEDIUM
+                        }
+                        SanatanamNativeAd(
+                            placement = AdPlacement.AD_CENTER,
+                            slotKey = SanatanamAdRules.slotKey(
+                                placement = AdPlacement.AD_CENTER,
+                                index = index,
+                                scopeId = "center"
+                            ),
+                            style = style,
+                            adUnitId = SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID,
+                            isDarkTheme = darkTheme,
+                            hasContent = true,
+                            refreshKey = refreshKey,
+                            forceFresh = refreshKey > 0,
+                            testTag = "ad_center_native_ad_$index",
+                            onLoadStateChanged = { st -> nativeStates[index] = st }
+                        )
+                    }
+
+                    // Load More button so user can always pull more fresh Native Feed ads
+                    if (nativeSlotCount < AdPlacement.AD_CENTER.maxNativeAds && !allNativeFailed) {
+                        item(key = "load_more_ads_btn") {
+                            OutlinedButton(
+                                onClick = {
+                                    nativeSlotCount = (nativeSlotCount + 3)
+                                        .coerceAtMost(AdPlacement.AD_CENTER.maxNativeAds)
+                                },
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.2.dp, accentGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("ad_center_load_more_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddCircleOutline,
+                                    contentDescription = null,
+                                    tint = accentGold,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.ad_center_load_more),
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = titleColor
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5) Graceful empty/offline state ONLY when no ad could load
+                item(key = "empty_offline_state") {
+                    AnimatedVisibility(
+                        visible = !autoLoad || (allNativeFailed && bannerState == AdLoadState.FAILED),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = cardColor,
+                            border = BorderStroke(1.dp, borderColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ad_center_empty_state")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .background(accentGold.copy(alpha = if (darkTheme) 0.18f else 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudOff,
+                                        contentDescription = null,
+                                        tint = accentGold,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.ad_center_empty_title),
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
+                                        color = titleColor
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = stringResource(R.string.ad_center_empty_body),
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 19.sp,
+                                        color = bodyColor
+                                    ),
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Button(
+                                    onClick = triggerManualRefresh,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = primaryBtnColor,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("ad_center_retry_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = stringResource(R.string.ad_center_empty_body),
+                                        text = stringResource(R.string.ad_center_retry),
                                         style = TextStyle(
                                             fontFamily = PoppinsFontFamily,
-                                            fontSize = 12.5.sp,
-                                            lineHeight = 19.sp,
-                                            color = bodyColor
-                                        ),
-                                        textAlign = TextAlign.Center
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp
+                                        )
                                     )
-                                    if (placementAllowed) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Button(
-                                            onClick = { triggerManualRefresh() },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (darkTheme) Color(0xFFCC6214) else Color(0xFFB33814),
-                                                contentColor = Color.White
-                                            ),
-                                            shape = RoundedCornerShape(50),
-                                            modifier = Modifier.testTag("ad_center_retry_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.ad_center_retry),
-                                                style = TextStyle(
-                                                    fontFamily = PoppinsFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 13.5.sp
-                                                )
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // 5) Cleanly separated Anchored Adaptive Banner Ad section
-                if (placementAllowed) {
-                    item(key = "banner_section") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ad_center_banner_section),
-                                style = TextStyle(
-                                    fontFamily = PoppinsFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    color = accentGold
-                                ),
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            AdMobBanner(
-                                adUnitId = bannerUnitId,
-                                placement = AdPlacement.AD_CENTER,
-                                style = BannerContainerStyle.PREMIUM_FRAME,
-                                darkTheme = darkTheme,
-                                backgroundColor = bgColor,
-                                testTag = "ad_center_banner_ad",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                // 6) Honest informational note about Interstitial frequency policy (never forced here)
+                // 6) Informational note card
                 item(key = "interstitial_note") {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -540,62 +737,33 @@ fun AdCenterScreen(
 }
 
 @Composable
-private fun AdCenterNativeSlotCard(
-    template: AdCenterNativeTemplate,
-    loadedState: NativeAdSlotState.Loaded,
-    darkTheme: Boolean,
-    labelColor: Color
+private fun SectionTitleRow(
+    title: String,
+    titleColor: Color,
+    accentColor: Color,
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("ad_center_slot_${template.slotKey}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(width = 4.dp, height = 16.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accentColor)
+        )
         Text(
-            text = "${template.labelHi} • ${template.labelEn}",
+            text = title,
             style = TextStyle(
                 fontFamily = PoppinsFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.5.sp,
-                color = labelColor
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = titleColor
             ),
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        AndroidView(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("ad_center_native_view_${template.slotKey}"),
-            factory = { ctx ->
-                @SuppressLint("InflateParams")
-                val adView = LayoutInflater.from(ctx)
-                    .inflate(template.layoutRes, null, false) as NativeAdView
-                applyNativeAdTheme(adView, darkTheme)
-                bindNativeAdView(
-                    adView = adView,
-                    nativeAd = loadedState.ad,
-                    style = if (template.showMediaView) NativeAdStyle.FEED_MEDIUM else NativeAdStyle.LISTING_COMPACT,
-                    showMediaView = template.showMediaView
-                )
-                adView
-            },
-            update = { adView ->
-                applyNativeAdTheme(adView, darkTheme)
-                if (adView.tag !== loadedState.ad) {
-                    bindNativeAdView(
-                        adView = adView,
-                        nativeAd = loadedState.ad,
-                        style = if (template.showMediaView) NativeAdStyle.FEED_MEDIUM else NativeAdStyle.LISTING_COMPACT,
-                        showMediaView = template.showMediaView
-                    )
-                }
-            },
-            onRelease = { adView ->
-                runCatching {
-                    // Detach reference only; AdCenterManager owns NativeAd.destroy()
-                    adView.tag = null
-                }
-            }
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

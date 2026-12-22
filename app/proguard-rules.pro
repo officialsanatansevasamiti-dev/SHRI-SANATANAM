@@ -27,11 +27,7 @@
 -keep public class com.google.ads.** {
     public *;
 }
--keep class com.google.android.gms.ads.nativead.NativeAdView { *; }
--keep class com.google.android.gms.ads.nativead.MediaView { *; }
--keepattributes *Annotation*
--keepattributes JavascriptInterface
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
+-keep class com.example.ads.** {
+    *;
 }
--dontwarn com.google.android.gms.ads.**
+

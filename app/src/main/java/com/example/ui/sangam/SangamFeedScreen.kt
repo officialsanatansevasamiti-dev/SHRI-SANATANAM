@@ -60,10 +60,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
-import com.example.ads.AdController
-import com.example.ads.AdMobBanner
 import com.example.ads.AdPlacement
 import com.example.ads.NativeAdStyle
+import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamNativeAd
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
@@ -493,8 +493,7 @@ fun SangamFeedScreen(
                                 )
                             }
 
-                            // Clearly separated Native Advanced Ad at configured frequency (every 6-8 posts)
-                            if (AdController.shouldShowNativeAdAfterItem(
+                            if (SanatanamAdRules.shouldShowNativeAfter(
                                     placement = AdPlacement.SANGAM_FEED,
                                     itemIndexZeroBased = index,
                                     totalItems = posts.size,
@@ -502,14 +501,13 @@ fun SangamFeedScreen(
                                     isError = uiState.feedError != null && posts.isEmpty()
                                 )
                             ) {
-                                val slotKey = AdController.slotKey(
-                                    placement = AdPlacement.SANGAM_FEED,
-                                    itemIndexZeroBased = index,
-                                    scopeId = uiState.feedUserFilter.ifBlank { "global" }
-                                )
                                 SanatanamNativeAd(
                                     placement = AdPlacement.SANGAM_FEED,
-                                    slotKey = slotKey,
+                                    slotKey = SanatanamAdRules.slotKey(
+                                        placement = AdPlacement.SANGAM_FEED,
+                                        index = index,
+                                        scopeId = uiState.feedUserFilter.ifBlank { "global" }
+                                    ),
                                     style = NativeAdStyle.FEED_MEDIUM,
                                     hasContent = posts.isNotEmpty(),
                                     isLoadingContent = uiState.isFeedLoading,
@@ -642,7 +640,8 @@ fun SangamFeedScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
-                            AdMobBanner(
+                            SanatanamBannerAd(
+                                placement = AdPlacement.SANGAM_FEED,
                                 backgroundColor = SangamCreamBg,
                                 testTag = "sangam_feed_ad_banner"
                             )
