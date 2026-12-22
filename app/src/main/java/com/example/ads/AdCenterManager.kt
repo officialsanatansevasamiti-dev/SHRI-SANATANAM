@@ -95,10 +95,6 @@ object AdCenterManager {
     const val MANUAL_REFRESH_COOLDOWN_MILLIS: Long = 60_000L
 
     private val lock = Any()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val initExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "Sanatanam-AdCenter-Init").apply { isDaemon = true }
-    }
 
     private val slotMap = LinkedHashMap<AdCenterNativeTemplate, NativeAdSlotState>(5)
 
@@ -219,17 +215,14 @@ object AdCenterManager {
         }
 
         val appContext = context.applicationContext ?: context
-        initExecutor.execute {
-            AdMobManager.initializeOnce(appContext)
-            mainHandler.post {
-                templatesToLoad.forEach { template ->
-                    startTemplateAdLoader(
-                        appContext = appContext,
-                        template = template,
-                        adUnitId = adUnitId,
-                        requestGeneration = requestGeneration
-                    )
-                }
+        AdMobManager.runWhenInitialized(appContext) {
+            templatesToLoad.forEach { template ->
+                startTemplateAdLoader(
+                    appContext = appContext,
+                    template = template,
+                    adUnitId = adUnitId,
+                    requestGeneration = requestGeneration
+                )
             }
         }
         return true
@@ -248,6 +241,14 @@ object AdCenterManager {
         }
         if (!stillValid) return
 
+        val placementLabel = "ad_center:${template.slotKey}"
+        AdMobDiagnostics.logAdRequestStarted(
+            format = "NATIVE_ADVANCED",
+            placement = placementLabel,
+            adUnitId = adUnitId,
+            networkAvailable = AdMobDiagnostics.isNetworkAvailable(appContext)
+        )
+
         runCatching {
             val videoOptions = VideoOptions.Builder()
                 .setStartMuted(true)
@@ -262,6 +263,12 @@ object AdCenterManager {
 
             val adLoader = AdLoader.Builder(appContext, adUnitId)
                 .forNativeAd { nativeAd ->
+                    AdMobDiagnostics.logAdLoadSuccess(
+                        format = "NATIVE_ADVANCED",
+                        placement = placementLabel,
+                        adUnitId = adUnitId,
+                        responseInfo = nativeAd.responseInfo
+                    )
                     handleTemplateAdLoaded(
                         template = template,
                         nativeAd = nativeAd,
@@ -270,10 +277,48 @@ object AdCenterManager {
                 }
                 .withAdListener(object : AdListener() {
                     override fun onAdFailedToLoad(adError: LoadAdError) {
+                        AdMobDiagnostics.logAdLoadFailed(
+                            format = "NATIVE_ADVANCED",
+                            placement = placementLabel,
+                            adUnitId = adUnitId,
+                            loadAdError = adError
+                        )
                         handleTemplateAdFailed(
                             template = template,
                             errorCode = adError.code,
                             requestGeneration = requestGeneration
+                        )
+                    }
+
+                    override fun onAdImpression() {
+                        AdMobDiagnostics.logAdImpression(
+                            format = "NATIVE_ADVANCED",
+                            placement = placementLabel,
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdClicked() {
+                        AdMobDiagnostics.logAdClicked(
+                            format = "NATIVE_ADVANCED",
+                            placement = placementLabel,
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdOpened() {
+                        AdMobDiagnostics.logAdOpened(
+                            format = "NATIVE_ADVANCED",
+                            placement = placementLabel,
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdClosed() {
+                        AdMobDiagnostics.logAdClosed(
+                            format = "NATIVE_ADVANCED",
+                            placement = placementLabel,
+                            adUnitId = adUnitId
                         )
                     }
                 })
@@ -281,7 +326,13 @@ object AdCenterManager {
                 .build()
 
             adLoader.loadAd(AdRequest.Builder().build())
-        }.onFailure {
+        }.onFailure { error ->
+            AdMobDiagnostics.logAdLoadFailedException(
+                format = "NATIVE_ADVANCED",
+                placement = placementLabel,
+                adUnitId = adUnitId,
+                throwable = error
+            )
             handleTemplateAdFailed(
                 template = template,
                 errorCode = -1,

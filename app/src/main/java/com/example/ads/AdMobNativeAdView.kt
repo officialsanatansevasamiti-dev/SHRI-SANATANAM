@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,32 +134,34 @@ fun SanatanamNativeAd(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                 ) {
-                    AndroidView(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("${testTag}_native_view"),
-                        factory = { ctx ->
-                            @SuppressLint("InflateParams")
-                            val adView = LayoutInflater.from(ctx)
-                                .inflate(layoutRes, null, false) as NativeAdView
-                            applyNativeAdTheme(adView, darkTheme)
-                            bindNativeAdView(adView, slotState.ad, style)
-                            adView
-                        },
-                        update = { adView ->
-                            applyNativeAdTheme(adView, darkTheme)
-                            if (adView.tag !== slotState.ad) {
+                    key(layoutRes) {
+                        AndroidView(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("${testTag}_native_view"),
+                            factory = { ctx ->
+                                @SuppressLint("InflateParams")
+                                val adView = LayoutInflater.from(ctx)
+                                    .inflate(layoutRes, null, false) as NativeAdView
+                                applyNativeAdTheme(adView, darkTheme)
                                 bindNativeAdView(adView, slotState.ad, style)
+                                adView
+                            },
+                            update = { adView ->
+                                applyNativeAdTheme(adView, darkTheme)
+                                if (adView.tag !== slotState.ad) {
+                                    bindNativeAdView(adView, slotState.ad, style)
+                                }
+                            },
+                            onRelease = { adView ->
+                                runCatching {
+                                    // Detach view references cleanly without destroying the cached NativeAd
+                                    // (NativeAdCache owns NativeAd.destroy() lifecycle).
+                                    adView.tag = null
+                                }
                             }
-                        },
-                        onRelease = { adView ->
-                            runCatching {
-                                // Detach view references cleanly without destroying the cached NativeAd
-                                // (NativeAdCache owns NativeAd.destroy() lifecycle).
-                                adView.tag = null
-                            }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 

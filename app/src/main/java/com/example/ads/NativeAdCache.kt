@@ -44,10 +44,6 @@ object NativeAdCache {
     )
 
     private val lock = Any()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val initExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "Sanatanam-AdMob-Init").apply { isDaemon = true }
-    }
 
     private val entries = LinkedHashMap<String, CacheEntry>(16, 0.75f, true)
     private val _slotStates = MutableStateFlow<Map<String, NativeAdSlotState>>(emptyMap())
@@ -114,18 +110,15 @@ object NativeAdCache {
         publishSnapshot()
 
         val appContext = context.applicationContext ?: context
-        // Initialize MobileAds off the main UI thread before scheduling AdLoader
-        initExecutor.execute {
-            AdMobManager.initializeOnce(appContext)
-            mainHandler.post {
-                startAdLoader(
-                    appContext = appContext,
-                    placement = placement,
-                    slotKey = slotKey,
-                    adUnitId = adUnitId,
-                    requestGeneration = requestGeneration
-                )
-            }
+        // Wait for core MobileAds initialization callback before scheduling AdLoader
+        AdMobManager.runWhenInitialized(appContext) {
+            startAdLoader(
+                appContext = appContext,
+                placement = placement,
+                slotKey = slotKey,
+                adUnitId = adUnitId,
+                requestGeneration = requestGeneration
+            )
         }
     }
 
@@ -143,6 +136,13 @@ object NativeAdCache {
         }
         if (!stillValid) return
 
+        AdMobDiagnostics.logAdRequestStarted(
+            format = "NATIVE_ADVANCED",
+            placement = "${placement.id}:$slotKey",
+            adUnitId = adUnitId,
+            networkAvailable = AdMobDiagnostics.isNetworkAvailable(appContext)
+        )
+
         runCatching {
             val adOptions = NativeAdOptions.Builder()
                 .setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT)
@@ -152,6 +152,12 @@ object NativeAdCache {
 
             val adLoader = AdLoader.Builder(appContext, adUnitId)
                 .forNativeAd { nativeAd ->
+                    AdMobDiagnostics.logAdLoadSuccess(
+                        format = "NATIVE_ADVANCED",
+                        placement = "${placement.id}:$slotKey",
+                        adUnitId = adUnitId,
+                        responseInfo = nativeAd.responseInfo
+                    )
                     handleAdLoaded(
                         placement = placement,
                         slotKey = slotKey,
@@ -161,6 +167,12 @@ object NativeAdCache {
                 }
                 .withAdListener(object : AdListener() {
                     override fun onAdFailedToLoad(adError: LoadAdError) {
+                        AdMobDiagnostics.logAdLoadFailed(
+                            format = "NATIVE_ADVANCED",
+                            placement = "${placement.id}:$slotKey",
+                            adUnitId = adUnitId,
+                            loadAdError = adError
+                        )
                         handleAdFailed(
                             placement = placement,
                             slotKey = slotKey,
@@ -168,12 +180,50 @@ object NativeAdCache {
                             requestGeneration = requestGeneration
                         )
                     }
+
+                    override fun onAdImpression() {
+                        AdMobDiagnostics.logAdImpression(
+                            format = "NATIVE_ADVANCED",
+                            placement = "${placement.id}:$slotKey",
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdClicked() {
+                        AdMobDiagnostics.logAdClicked(
+                            format = "NATIVE_ADVANCED",
+                            placement = "${placement.id}:$slotKey",
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdOpened() {
+                        AdMobDiagnostics.logAdOpened(
+                            format = "NATIVE_ADVANCED",
+                            placement = "${placement.id}:$slotKey",
+                            adUnitId = adUnitId
+                        )
+                    }
+
+                    override fun onAdClosed() {
+                        AdMobDiagnostics.logAdClosed(
+                            format = "NATIVE_ADVANCED",
+                            placement = "${placement.id}:$slotKey",
+                            adUnitId = adUnitId
+                        )
+                    }
                 })
                 .withNativeAdOptions(adOptions)
                 .build()
 
             adLoader.loadAd(AdRequest.Builder().build())
-        }.onFailure {
+        }.onFailure { error ->
+            AdMobDiagnostics.logAdLoadFailedException(
+                format = "NATIVE_ADVANCED",
+                placement = "${placement.id}:$slotKey",
+                adUnitId = adUnitId,
+                throwable = error
+            )
             handleAdFailed(
                 placement = placement,
                 slotKey = slotKey,

@@ -107,10 +107,9 @@ fun GranthalayPortalScreen(
 
     BackHandler {
         if (uiState.currentDestination is GranthalayDestination.Reader) {
+            // Strictly NO interstitial on back-button presses or when exiting book reading
             if (uiState.backStack.size > 1) {
-                AdMobInterstitialManager.showIfEligible(hostActivity) {
-                    viewModel.navigateBack()
-                }
+                viewModel.navigateBack()
             } else {
                 onOpenSanatanamPortal()
             }
@@ -193,10 +192,9 @@ fun GranthalayPortalScreen(
                 errorMessage = uiState.readerError,
                 recommendedBooks = recommendedForReader,
                 onBackClick = {
+                    // Strictly NO interstitial on back-button presses or when exiting book reading
                     if (uiState.backStack.size > 1) {
-                        AdMobInterstitialManager.showIfEligible(hostActivity) {
-                            viewModel.navigateBack()
-                        }
+                        viewModel.navigateBack()
                     } else {
                         onOpenSanatanamPortal()
                     }
@@ -244,7 +242,10 @@ fun GranthalayPortalScreen(
                 tab != GranthalayNavTab.SEARCH &&
                 tab != GranthalayNavTab.SANATANAM
             ) {
-                AdMobInterstitialManager.showIfEligible(hostActivity) {
+                AdMobInterstitialManager.showIfEligible(
+                    activity = hostActivity,
+                    source = com.example.ads.InterstitialTransitionSource.NAV_GRANTHALAY
+                ) {
                     viewModel.switchFooterTab(tab)
                 }
             } else {

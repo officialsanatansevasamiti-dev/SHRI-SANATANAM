@@ -59,6 +59,7 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Presentation variants for the surrounding advertisement container.
@@ -150,7 +151,8 @@ fun AdMobBanner(
     ) {
         val horizontalFramePaddingDp = if (style == BannerContainerStyle.PREMIUM_FRAME) 14 else 0
         val widthDp = remember(maxWidth, horizontalFramePaddingDp) {
-            (maxWidth.value.toInt() - (horizontalFramePaddingDp * 2)).coerceAtLeast(320)
+            val rawWidth = if (maxWidth.value.isFinite()) maxWidth.value.toInt() else 360
+            (rawWidth - (horizontalFramePaddingDp * 2)).coerceAtLeast(320)
         }
         val adSize = remember(context, widthDp) {
             runCatching {
@@ -160,6 +162,7 @@ fun AdMobBanner(
         val bannerHeightDp = remember(adSize) {
             adSize.height.coerceAtLeast(50).dp
         }
+        val placementLabel = placement?.id ?: testTag
 
         var bannerState by remember(adUnitId, widthDp) { mutableStateOf<BannerAdState>(BannerAdState.Loading) }
         var hasLoadedOnce by remember(adUnitId, widthDp) { mutableStateOf(false) }
@@ -169,8 +172,8 @@ fun AdMobBanner(
             onStateChanged?.invoke(bannerState)
         }
 
+        val isDisposed = remember(context, adUnitId, widthDp) { AtomicBoolean(false) }
         val adView = remember(context, adUnitId, widthDp) {
-            AdMobManager.initializeOnce(context)
             runCatching {
                 AdView(context).apply {
                     layoutParams = ViewGroup.LayoutParams(
@@ -181,6 +184,12 @@ fun AdMobBanner(
                     setAdSize(adSize)
                     adListener = object : AdListener() {
                         override fun onAdLoaded() {
+                            AdMobDiagnostics.logAdLoadSuccess(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId,
+                                responseInfo = responseInfo
+                            )
                             if (!hasLoadedOnce) {
                                 hasLoadedOnce = true
                                 bannerState = BannerAdState.Loaded
@@ -191,6 +200,12 @@ fun AdMobBanner(
                         }
 
                         override fun onAdFailedToLoad(adError: LoadAdError) {
+                            AdMobDiagnostics.logAdLoadFailed(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId,
+                                loadAdError = adError
+                            )
                             // Keep previously loaded creative visible on transient refresh failures;
                             // collapse completely if the initial load fails.
                             if (!hasLoadedOnce) {
@@ -200,18 +215,81 @@ fun AdMobBanner(
                                 )
                             }
                         }
+
+                        override fun onAdImpression() {
+                            AdMobDiagnostics.logAdImpression(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId
+                            )
+                        }
+
+                        override fun onAdClicked() {
+                            AdMobDiagnostics.logAdClicked(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId
+                            )
+                        }
+
+                        override fun onAdOpened() {
+                            AdMobDiagnostics.logAdOpened(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId
+                            )
+                        }
+
+                        override fun onAdClosed() {
+                            AdMobDiagnostics.logAdClosed(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId
+                            )
+                        }
                     }
-                    loadAd(AdRequest.Builder().build())
                 }
-            }.getOrNull()
+            }.getOrElse { error ->
+                AdMobDiagnostics.logAdLoadFailedException(
+                    format = "BANNER",
+                    placement = placementLabel,
+                    adUnitId = adUnitId,
+                    throwable = error
+                )
+                null
+            }
         }
 
-        DisposableEffect(lifecycleOwner, adView) {
+        DisposableEffect(lifecycleOwner, adView, isDisposed) {
             val view = adView
             if (view == null) {
                 bannerState = BannerAdState.Failed(-1, "AdView unavailable")
                 onDispose { }
             } else {
+                AdMobManager.runWhenInitialized(context) {
+                    if (!isDisposed.get()) {
+                        AdMobDiagnostics.logAdRequestStarted(
+                            format = "BANNER",
+                            placement = placementLabel,
+                            adUnitId = adUnitId,
+                            networkAvailable = AdMobDiagnostics.isNetworkAvailable(context)
+                        )
+                        runCatching {
+                            view.loadAd(AdRequest.Builder().build())
+                        }.onFailure { error ->
+                            AdMobDiagnostics.logAdLoadFailedException(
+                                format = "BANNER",
+                                placement = placementLabel,
+                                adUnitId = adUnitId,
+                                throwable = error
+                            )
+                            if (!hasLoadedOnce) {
+                                bannerState = BannerAdState.Failed(-1, error.message ?: "loadAd failed")
+                            }
+                        }
+                    }
+                }
+
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_RESUME -> runCatching { view.resume() }
@@ -221,6 +299,7 @@ fun AdMobBanner(
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
+                    isDisposed.set(true)
                     lifecycleOwner.lifecycle.removeObserver(observer)
                     runCatching { view.destroy() }
                 }
@@ -351,9 +430,10 @@ fun AdMobBanner(
                                             modifier = Modifier.testTag("${testTag}_loading")
                                         )
                                     }
-                                    if (adView != null) {
+                                    val currentAdView = adView
+                                    if (currentAdView != null) {
                                         AndroidView(
-                                            factory = { adView },
+                                            factory = { currentAdView },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("${testTag}_adview")

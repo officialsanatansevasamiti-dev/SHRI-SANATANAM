@@ -198,9 +198,26 @@ object AdMobConfiguration {
         }
     }
 
+    @Volatile
+    private var configuredTestDeviceIds: List<String> = emptyList()
+
+    /**
+     * Registers hashed test device IDs printed by Google Mobile Ads SDK in Logcat
+     * (`setTestDeviceIds(Arrays.asList("..."))`) so real devices receive safe test ads.
+     */
+    fun setTestDeviceIds(deviceIds: List<String>) {
+        configuredTestDeviceIds = deviceIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    fun getTestDeviceIds(): List<String> = configuredTestDeviceIds
+
     fun buildRequestConfiguration(): RequestConfiguration {
-        return RequestConfiguration.Builder()
+        val builder = RequestConfiguration.Builder()
             .setMaxAdContentRating(MAX_AD_CONTENT_RATING)
-            .build()
+        val devices = configuredTestDeviceIds
+        if (devices.isNotEmpty()) {
+            builder.setTestDeviceIds(devices)
+        }
+        return builder.build()
     }
 }

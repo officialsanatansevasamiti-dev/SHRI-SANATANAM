@@ -104,7 +104,6 @@ object AdMobInterstitialManager {
 
         val appContext = context.applicationContext ?: context
         ensurePrefsLoaded(appContext)
-        AdMobManager.initializeOnce(appContext)
 
         synchronized(lock) {
             if (loadedAd != null || isLoading) return
@@ -116,9 +115,19 @@ object AdMobInterstitialManager {
         }
 
         val adUnitId = AdMobManager.resolveInterstitialAdUnitId()
-        val request = AdRequest.Builder().build()
 
-        val loadAction = Runnable {
+        AdMobManager.runWhenInitialized(appContext) {
+            if (!AdController.config.adsEnabled || !AdController.config.consentAllowed) {
+                synchronized(lock) { isLoading = false }
+                return@runWhenInitialized
+            }
+            AdMobDiagnostics.logAdRequestStarted(
+                format = "INTERSTITIAL",
+                placement = "global_transition",
+                adUnitId = adUnitId,
+                networkAvailable = AdMobDiagnostics.isNetworkAvailable(appContext)
+            )
+            val request = AdRequest.Builder().build()
             runCatching {
                 InterstitialAd.load(
                     appContext,
@@ -126,6 +135,12 @@ object AdMobInterstitialManager {
                     request,
                     object : InterstitialAdLoadCallback() {
                         override fun onAdLoaded(ad: InterstitialAd) {
+                            AdMobDiagnostics.logAdLoadSuccess(
+                                format = "INTERSTITIAL",
+                                placement = "global_transition",
+                                adUnitId = adUnitId,
+                                responseInfo = ad.responseInfo
+                            )
                             synchronized(lock) {
                                 loadedAd = ad
                                 isLoading = false
@@ -134,6 +149,12 @@ object AdMobInterstitialManager {
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) {
+                            AdMobDiagnostics.logAdLoadFailed(
+                                format = "INTERSTITIAL",
+                                placement = "global_transition",
+                                adUnitId = adUnitId,
+                                loadAdError = error
+                            )
                             synchronized(lock) {
                                 loadedAd = null
                                 isLoading = false
@@ -142,19 +163,19 @@ object AdMobInterstitialManager {
                         }
                     }
                 )
-            }.onFailure {
+            }.onFailure { error ->
+                AdMobDiagnostics.logAdLoadFailedException(
+                    format = "INTERSTITIAL",
+                    placement = "global_transition",
+                    adUnitId = adUnitId,
+                    throwable = error
+                )
                 synchronized(lock) {
                     loadedAd = null
                     isLoading = false
                     lastLoadFailedAtMillis = SystemClock.elapsedRealtime()
                 }
             }
-        }
-
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            loadAction.run()
-        } else {
-            mainHandler.post(loadAction)
         }
     }
 
@@ -224,6 +245,11 @@ object AdMobInterstitialManager {
 
             adToShow.fullScreenContentCallback = object : FullScreenContentCallback() {
                 override fun onAdDismissedFullScreenContent() {
+                    AdMobDiagnostics.logAdDismissed(
+                        format = "INTERSTITIAL",
+                        placement = source.name,
+                        adUnitId = adToShow.adUnitId
+                    )
                     clearActiveAd(adToShow)
                     val dismissedWallMs = frequencyController.recordDismissed()
                     persistLastDismissedWallClock(appContext, dismissedWallMs)
@@ -232,6 +258,12 @@ object AdMobInterstitialManager {
                 }
 
                 override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                    AdMobDiagnostics.logAdShowFailed(
+                        format = "INTERSTITIAL",
+                        placement = source.name,
+                        adUnitId = adToShow.adUnitId,
+                        adError = adError
+                    )
                     clearActiveAd(adToShow)
                     frequencyController.recordShowFailed()
                     continueOnce()
@@ -239,7 +271,27 @@ object AdMobInterstitialManager {
                 }
 
                 override fun onAdShowedFullScreenContent() {
-                    // Continue strictly after dismissal/failure for clean UX
+                    AdMobDiagnostics.logAdShowSuccess(
+                        format = "INTERSTITIAL",
+                        placement = source.name,
+                        adUnitId = adToShow.adUnitId
+                    )
+                }
+
+                override fun onAdImpression() {
+                    AdMobDiagnostics.logAdImpression(
+                        format = "INTERSTITIAL",
+                        placement = source.name,
+                        adUnitId = adToShow.adUnitId
+                    )
+                }
+
+                override fun onAdClicked() {
+                    AdMobDiagnostics.logAdClicked(
+                        format = "INTERSTITIAL",
+                        placement = source.name,
+                        adUnitId = adToShow.adUnitId
+                    )
                 }
             }
 
