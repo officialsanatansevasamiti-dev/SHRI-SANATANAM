@@ -97,6 +97,8 @@ fun DashboardScreen(
     onOpenGranthalayUrl: (String) -> Unit = { onOpenGranthalay() },
     onOpenSangam: () -> Unit = {},
     onOpenAdCenter: () -> Unit = {},
+    onOpenDeleteAccount: () -> Unit = {},
+    onOpenEditProfile: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -113,6 +115,10 @@ fun DashboardScreen(
     var showIdCardDialog by remember { mutableStateOf(false) }
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
     var activeSangamTarget by remember { mutableStateOf<GranthalayPreviewTarget?>(null) }
+
+    LaunchedEffect(Unit) {
+        dashboardViewModel.seedAndRefresh(seedProfile)
+    }
 
     LaunchedEffect(profile) {
         onProfileSynced(profile)
@@ -173,6 +179,10 @@ fun DashboardScreen(
                 onAdCenterClick = {
                     scope.launch { drawerState.close() }
                     onOpenAdCenter()
+                },
+                onDeleteAccountClick = {
+                    scope.launch { drawerState.close() }
+                    onOpenDeleteAccount()
                 }
             )
         },
@@ -293,7 +303,7 @@ fun DashboardScreen(
                                 )
                             }
                             OverlayCircleIconButton(
-                                onClick = { comingSoonFeature = "प्रोफ़ाइल संपादन (Edit Profile)" },
+                                onClick = onOpenEditProfile,
                                 contentDescription = stringResource(R.string.cd_edit_profile),
                                 modifier = Modifier.testTag("dashboard_top_edit_button")
                             ) {
@@ -536,7 +546,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { comingSoonFeature = "प्रोफ़ाइल संपादन (Edit Profile)" },
+                            onClick = onOpenEditProfile,
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = DashBhagwa,

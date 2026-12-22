@@ -69,6 +69,8 @@ import com.example.ui.dashboard.DashDarkBhagwa
 import com.example.ui.dashboard.DashGold
 import com.example.ui.dashboard.DashInkMuted
 import com.example.ui.dashboard.DashboardScreen
+import com.example.ui.dashboard.DeleteAccountScreen
+import com.example.ui.dashboard.EditProfileScreen
 import com.example.ui.granthalay.GranthalayPortalScreen
 import com.example.ui.login.LoginScreen
 import com.example.ui.onboarding.AppLanguage
@@ -159,7 +161,9 @@ private enum class AppStage {
     GRANTHALAY,
     SANGAM,
     VEDIC_ASTROLOGY,
-    AD_CENTER
+    AD_CENTER,
+    DELETE_ACCOUNT,
+    EDIT_PROFILE
 }
 
 @Composable
@@ -312,7 +316,7 @@ fun ShriSanatanamAppFlow(
                 } else if (stage != AppStage.DASHBOARD) {
                     stage = AppStage.DASHBOARD
                 } else {
-                    showEditProfileComingSoon = true
+                    stage = AppStage.EDIT_PROFILE
                 }
             },
             onOpenGranthalay = {
@@ -377,6 +381,12 @@ fun ShriSanatanamAppFlow(
                             },
                             onOpenAdCenter = {
                                 stage = AppStage.AD_CENTER
+                            },
+                            onOpenDeleteAccount = {
+                                stage = AppStage.DELETE_ACCOUNT
+                            },
+                            onOpenEditProfile = {
+                                stage = AppStage.EDIT_PROFILE
                             },
                             onProfileSynced = { synced ->
                                 headerProfile = synced
@@ -678,6 +688,43 @@ fun ShriSanatanamAppFlow(
                     AdCenterScreen(
                         onBackClick = {
                             stage = AppStage.DASHBOARD
+                        }
+                    )
+                }
+
+                AppStage.DELETE_ACCOUNT -> {
+                    DeleteAccountScreen(
+                        profile = seedProfile ?: headerProfile,
+                        onBackClick = {
+                            stage = AppStage.DASHBOARD
+                        },
+                        onAccountDeleted = {
+                            seedProfile = null
+                            headerProfile = DashboardProfile()
+                            returnToDashboardAfterLogin = false
+                            returnToGranthalayAfterLogin = false
+                            stage = AppStage.LOGIN
+                        }
+                    )
+                }
+
+                AppStage.EDIT_PROFILE -> {
+                    EditProfileScreen(
+                        profile = seedProfile ?: headerProfile,
+                        onBackClick = {
+                            stage = AppStage.DASHBOARD
+                        },
+                        onProfileSaved = { updated ->
+                            seedProfile = updated
+                            headerProfile = updated
+                        },
+                        onForgotPasswordClick = {
+                            stage = AppStage.LOGIN
+                        },
+                        onSessionExpired = {
+                            seedProfile = null
+                            headerProfile = DashboardProfile()
+                            stage = AppStage.LOGIN
                         }
                     )
                 }

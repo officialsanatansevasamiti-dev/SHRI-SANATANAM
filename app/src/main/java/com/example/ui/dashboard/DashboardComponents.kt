@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
@@ -718,7 +719,8 @@ fun ShriSanatanamDrawerSheet(
     onIdCardClick: () -> Unit,
     onDaanHistoryClick: () -> Unit,
     onLogoutClick: () -> Unit,
-    onAdCenterClick: () -> Unit = {}
+    onAdCenterClick: () -> Unit = {},
+    onDeleteAccountClick: () -> Unit = {}
 ) {
     ModalDrawerSheet(
         drawerContainerColor = DashBgCream,
@@ -861,6 +863,36 @@ fun ShriSanatanamDrawerSheet(
             }
 
             HorizontalDivider(color = DashBorderGold)
+            NavigationDrawerItem(
+                label = {
+                    Text(
+                        text = stringResource(R.string.delete_account_menu_label),
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            color = Color(0xFFB91C1C)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteForever,
+                        contentDescription = null,
+                        tint = Color(0xFFB91C1C)
+                    )
+                },
+                selected = false,
+                onClick = onDeleteAccountClick,
+                colors = NavigationDrawerItemDefaults.colors(
+                    unselectedContainerColor = Color(0x12DC2626)
+                ),
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("drawer_item_delete_account")
+            )
             NavigationDrawerItem(
                 label = {
                     Text(

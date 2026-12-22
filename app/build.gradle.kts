@@ -16,8 +16,8 @@ android {
     applicationId = "com.shrisanatanam.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "2.8"
+    versionCode = 20
+    versionName = "20.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -22,6 +22,7 @@ object PortalUrls {
 
     const val DASHBOARD = "$BASE_URL/portal/dashboard.php"
     const val EDIT_PROFILE = "$BASE_URL/portal/edit.php"
+    const val UPGRADE_SAMITI = "$BASE_URL/portal/upgrade_samiti.php"
     const val LEADERBOARD = "$BASE_URL/leaderboard/dashboard.php"
     const val INR_WALLET = "$BASE_URL/portal/inr-wallet.php"
     const val PTS_WALLET = "$BASE_URL/portal/pts-wallet"
@@ -58,6 +59,7 @@ object PortalUrls {
     const val NOTIFICATIONS = "$BASE_URL/portal/notifications.php"
     const val DRISHYAM = "$BASE_URL/drishyam/"
     const val DAAN_HISTORY = "$BASE_URL/portal/daan-history.php"
+    const val DELETE_ACCOUNT = "$BASE_URL/delete.php"
     const val LOGOUT = "$BASE_URL/logout/"
 
     const val OFFICIAL_LOGO = "$BASE_URL/shri-sanatanam-logo.png"
