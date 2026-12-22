@@ -106,6 +106,19 @@ jobs:
           fi
           ls -lh "$GITHUB_WORKSPACE/shrisanatanam.apk"
 
+          ./gradlew :app:bundleRelease --no-daemon
+
+          AAB_SRC="$PROJECT_DIR/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB_SRC" ]; then
+            echo "::error::Release AAB not found at $AAB_SRC"
+            exit 1
+          fi
+
+          cp -f "$AAB_SRC" "$GITHUB_WORKSPACE/shrisanatanam.aab"
+          jarsigner -verify "$GITHUB_WORKSPACE/shrisanatanam.aab"
+          keytool -printcert -jarfile "$GITHUB_WORKSPACE/shrisanatanam.aab" || true
+          ls -lh "$GITHUB_WORKSPACE/shrisanatanam.aab"
+
       - name: Upload Release APK to GitHub Actions Artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -114,21 +127,30 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish shrisanatanam.apk to GitHub Releases
+      - name: Upload Release AAB to GitHub Actions Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: shrisanatanam-release-aab
+          path: ${{ github.workspace }}/shrisanatanam.aab
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish shrisanatanam.apk and shrisanatanam.aab to GitHub Releases
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG_NAME="v2.0-release"
           APK_FILE="$GITHUB_WORKSPACE/shrisanatanam.apk"
-          NOTES="Signed native Kotlin Release APK (com.shrisanatanam.app, versionName 2.0). Download shrisanatanam.apk directly from the assets below."
+          AAB_FILE="$GITHUB_WORKSPACE/shrisanatanam.aab"
+          NOTES="Signed native Kotlin Release builds for com.shrisanatanam.app (versionCode 19, versionName 2.8). Download shrisanatanam.apk or shrisanatanam.aab independently from the assets below."
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" "$APK_FILE" --clobber
-            gh release edit "$TAG_NAME" --title "Shri Sanatanam v2.0 Release APK" --notes "$NOTES" --latest
+            gh release upload "$TAG_NAME" "$APK_FILE" "$AAB_FILE" --clobber
+            gh release edit "$TAG_NAME" --title "Shri Sanatanam v2.0 Release APK & AAB" --notes "$NOTES" --latest
           else
-            gh release create "$TAG_NAME" "$APK_FILE" \
+            gh release create "$TAG_NAME" "$APK_FILE" "$AAB_FILE" \
               --target "${{ github.sha }}" \
-              --title "Shri Sanatanam v2.0 Release APK" \
+              --title "Shri Sanatanam v2.0 Release APK & AAB" \
               --notes "$NOTES" \
               --latest
           fi
