@@ -19,15 +19,14 @@ object SanatanamAdConfig {
     // Shri Sanatanam - Interstitial
     const val INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-5402925418465544/4895938021"
 
-    // Requested Native Advanced Ad Unit ID for production
-    // Note: format-mismatch failover automatically falls back to Hh -> Tt if AdMob flags this ID as non-Native.
-    const val NATIVE_FEED_AD_UNIT_ID = "ca-app-pub-5402925418465544/5127758346"
+    // Hh — Primary Native Advanced unit for Feed, Granthalay, Jyotish & AstroSage
+    const val NATIVE_FEED_AD_UNIT_ID = "ca-app-pub-5402925418465544/7185612915"
 
-    // Hh — Secondary Native Advanced fallback unit
-    const val SECONDARY_AD_UNIT_ID = "ca-app-pub-5402925418465544/7185612915"
+    // Tt — Secondary Native Advanced fallback unit
+    const val SECONDARY_AD_UNIT_ID = "ca-app-pub-5402925418465544/9677567395"
 
-    // Tt — Tertiary ad unit (extra variety in Ad Center & format-mismatch fallback)
-    const val TERTIARY_AD_UNIT_ID = "ca-app-pub-5402925418465544/9677567395"
+    // Tertiary fallback candidate (also configured as App Open Ad unit ID)
+    const val TERTIARY_AD_UNIT_ID = "ca-app-pub-5402925418465544/5127758346"
 
     // Official Google AdMob sample Test Ad Unit IDs (used automatically in Debug builds only)
     const val TEST_NATIVE_AD_UNIT_ID = "ca-app-pub-3940256099942544/2247696110"
@@ -53,13 +52,14 @@ object SanatanamAdConfig {
         return if (isDebug) TEST_BANNER_AD_UNIT_ID else productionUnitId
     }
 
-    // Safe pacing for automatic App Open ads (4-hour cache expiration per official AdMob guide)
+    // Safe pacing for automatic App Open ads (4-hour cache expiration, 1-min warm-resume cooldown)
     const val APP_OPEN_EXPIRY_HOURS = 4L
-    const val APP_OPEN_COOLDOWN_MS = 5L * 60L * 1000L
+    const val APP_OPEN_COOLDOWN_MS = 60L * 1000L
 
-    // Exact 5-minute pacing for automatic fullscreen Interstitial ads outside Ad Center.
+    // Automatic fullscreen Interstitial pacing outside Ad Center:
+    // 1-minute initial grace so users see ads normally, then 5-minute cooldown between repeat ads.
     // Inside Ad Center, voluntary user-initiated ads have NO waiting lock.
-    const val NAV_INTERSTITIAL_INITIAL_GRACE_MS = 5L * 60L * 1000L
+    const val NAV_INTERSTITIAL_INITIAL_GRACE_MS = 60L * 1000L
     const val NAV_INTERSTITIAL_COOLDOWN_MS = 5L * 60L * 1000L
 }
 

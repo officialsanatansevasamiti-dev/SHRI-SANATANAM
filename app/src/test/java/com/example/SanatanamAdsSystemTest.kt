@@ -34,12 +34,12 @@ class SanatanamAdsSystemTest {
         assertEquals("ca-app-pub-5402925418465544/5127758346", SanatanamAdConfig.APP_OPEN_AD_UNIT_ID)
         assertEquals("ca-app-pub-5402925418465544/6620083236", SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID)
         assertEquals("ca-app-pub-5402925418465544/4895938021", SanatanamAdConfig.INTERSTITIAL_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/5127758346", SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/7185612915", SanatanamAdConfig.SECONDARY_AD_UNIT_ID)
-        assertEquals("ca-app-pub-5402925418465544/9677567395", SanatanamAdConfig.TERTIARY_AD_UNIT_ID)
-        assertEquals(5L * 60L * 1000L, SanatanamAdConfig.NAV_INTERSTITIAL_INITIAL_GRACE_MS)
+        assertEquals("ca-app-pub-5402925418465544/7185612915", SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/9677567395", SanatanamAdConfig.SECONDARY_AD_UNIT_ID)
+        assertEquals("ca-app-pub-5402925418465544/5127758346", SanatanamAdConfig.TERTIARY_AD_UNIT_ID)
+        assertEquals(60L * 1000L, SanatanamAdConfig.NAV_INTERSTITIAL_INITIAL_GRACE_MS)
         assertEquals(5L * 60L * 1000L, SanatanamAdConfig.NAV_INTERSTITIAL_COOLDOWN_MS)
-        assertEquals(5L * 60L * 1000L, SanatanamAdConfig.APP_OPEN_COOLDOWN_MS)
+        assertEquals(60L * 1000L, SanatanamAdConfig.APP_OPEN_COOLDOWN_MS)
     }
 
     @Test
@@ -68,27 +68,28 @@ class SanatanamAdsSystemTest {
 
     @Test
     fun interstitialAutoShowEnforcesFiveMinutePacing() {
+        val oneMin = 60L * 1000L
         val fiveMin = 5L * 60L * 1000L
         val sessionStart = 1_000_000L
 
-        // Blocked before 5 min initial grace
+        // Blocked before 1 min initial grace
         assertFalse(
             SanatanamInterstitialManager.shouldAllowAutoShow(
-                nowElapsedMs = sessionStart + 4L * 60L * 1000L,
+                nowElapsedMs = sessionStart + 30_000L,
                 sessionStartElapsedMs = sessionStart,
                 lastShownElapsedMs = 0L
             )
         )
-        // Allowed once 5 min initial grace completes
+        // Allowed once 1 min initial grace completes
         assertTrue(
             SanatanamInterstitialManager.shouldAllowAutoShow(
-                nowElapsedMs = sessionStart + fiveMin,
+                nowElapsedMs = sessionStart + oneMin,
                 sessionStartElapsedMs = sessionStart,
                 lastShownElapsedMs = 0L
             )
         )
         // Blocked within 5 min after last shown ad
-        val lastShown = sessionStart + fiveMin
+        val lastShown = sessionStart + oneMin
         assertFalse(
             SanatanamInterstitialManager.shouldAllowAutoShow(
                 nowElapsedMs = lastShown + 3L * 60L * 1000L,

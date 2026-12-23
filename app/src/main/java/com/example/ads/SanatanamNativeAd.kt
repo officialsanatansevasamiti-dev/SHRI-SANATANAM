@@ -199,10 +199,10 @@ fun SanatanamNativeAd(
                     loadState = AdLoadState.LOADED
                     onLoadStateChanged?.invoke(AdLoadState.LOADED)
                 },
-                onAllFailed = { allWereFormatMismatch ->
+                onAllFailed = { shouldTryBannerFallback ->
                     if (cancelled) return@loadNativeWithFallback
                     val bannerFallbackId = SanatanamAdConfig.effectiveBannerAdUnitId()
-                    if (allWereFormatMismatch && allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
+                    if (shouldTryBannerFallback && allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
                         useSlimBannerFallback = true
                     } else {
                         loadState = AdLoadState.FAILED
@@ -269,12 +269,12 @@ private fun loadNativeWithFallback(
     context: Context,
     candidates: List<String>,
     attemptIndex: Int,
-    sawFormatMismatch: Boolean = false,
+    sawRecoverableFailure: Boolean = false,
     onLoaded: (NativeAd) -> Unit,
-    onAllFailed: (allWereFormatMismatch: Boolean) -> Unit
+    onAllFailed: (shouldTryBannerFallback: Boolean) -> Unit
 ) {
     if (attemptIndex >= candidates.size) {
-        onAllFailed(sawFormatMismatch)
+        onAllFailed(sawRecoverableFailure)
         return
     }
     val adUnitId = candidates[attemptIndex]
@@ -298,25 +298,28 @@ private fun loadNativeWithFallback(
                 }
                 .withAdListener(object : AdListener() {
                     override fun onAdFailedToLoad(error: LoadAdError) {
-                        val isMismatch = SanatanamAdFormatCache.isFormatMismatchMessage(error.message)
+                        val isMismatch = SanatanamAdFormatCache.isFormatMismatchMessage(error.message) ||
+                            error.code == 1 // ERROR_CODE_INVALID_REQUEST (often returned on wrong ad unit type)
+                        val isNetworkError = error.code == 2 // ERROR_CODE_NETWORK_ERROR
                         if (isMismatch) {
                             SanatanamAdFormatCache.markNonNative(adUnitId)
                         }
                         Log.w(
                             "SanatanamNativeAd",
-                            "Native failed ($adUnitId): code=${error.code}, mismatch=$isMismatch, message=${error.message}"
+                            "Native failed ($adUnitId): code=${error.code}, mismatch=$isMismatch, network=$isNetworkError, message=${error.message}"
                         )
-                        if (isMismatch && attemptIndex + 1 < candidates.size) {
+                        val canFailover = !isNetworkError
+                        if (canFailover && attemptIndex + 1 < candidates.size) {
                             loadNativeWithFallback(
                                 context = context,
                                 candidates = candidates,
                                 attemptIndex = attemptIndex + 1,
-                                sawFormatMismatch = true,
+                                sawRecoverableFailure = true,
                                 onLoaded = onLoaded,
                                 onAllFailed = onAllFailed
                             )
                         } else {
-                            onAllFailed(sawFormatMismatch || isMismatch)
+                            onAllFailed(sawRecoverableFailure || canFailover)
                         }
                     }
                 })
@@ -326,7 +329,7 @@ private fun loadNativeWithFallback(
             loader.loadAd(SanatanamAdSdk.buildAdRequest())
         } catch (t: Throwable) {
             Log.e("SanatanamNativeAd", "Native load exception ($adUnitId): ${t.message}", t)
-            onAllFailed(sawFormatMismatch)
+            onAllFailed(true)
         }
     }
 }
