@@ -48,6 +48,7 @@ import com.example.ads.BannerContainerStyle
 import com.example.ads.InterstitialTransitionSource
 import com.example.ads.SanatanamAdConfig
 import com.example.ads.SanatanamAdSdk
+import com.example.ads.SanatanamAppOpenManager
 import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamInterstitialManager
 import com.example.ads.SanatanamNativePool
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Default) {
                     SanatanamAdSdk.initializeOnce(applicationContext)
                 }
+                SanatanamAppOpenManager.preload(applicationContext)
                 SanatanamInterstitialManager.preload(applicationContext)
             }
             ShriSanatanamTheme {
@@ -123,10 +125,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         SanatanamInterstitialManager.onActivityStarted(applicationContext)
+        SanatanamAppOpenManager.onActivityStarted(this)
     }
 
     override fun onDestroy() {
         if (isFinishing) {
+            SanatanamAppOpenManager.release()
             SanatanamInterstitialManager.release()
             SanatanamNativePool.releaseAll()
         }
@@ -195,6 +199,16 @@ fun ShriSanatanamAppFlow(
 
     LaunchedEffect(stage) {
         FirebaseAnalyticsHelper.logScreenView(context, stage.name.lowercase())
+        val allowAppOpen = stage in setOf(
+            AppStage.WELCOME,
+            AppStage.HOME,
+            AppStage.DASHBOARD,
+            AppStage.GRANTHALAY,
+            AppStage.SANGAM,
+            AppStage.VEDIC_ASTROLOGY,
+            AppStage.AD_CENTER
+        )
+        SanatanamAppOpenManager.setCurrentScreenAllowed(allowAppOpen)
     }
 
     fun applyDeepLinkTarget(target: SanatanamDeepLinkTarget, isLoggedIn: Boolean) {
@@ -805,12 +819,13 @@ private fun EmptySanatanamHomeCanvas(language: AppLanguage) {
         SanatanamBannerAd(
             adUnitId = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
             placement = AdPlacement.HOME_MAIN,
-            style = BannerContainerStyle.PREMIUM_FRAME,
+            style = BannerContainerStyle.COMPACT_BAR,
+            sizeMode = com.example.ads.BannerSizeMode.COMPACT_BANNER,
             backgroundColor = DashBgCream,
             testTag = "home_official_banner_ad",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 10.dp)
+                .padding(top = 2.dp, bottom = 2.dp)
         )
     }
 }

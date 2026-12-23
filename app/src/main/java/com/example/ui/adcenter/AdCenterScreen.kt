@@ -77,9 +77,11 @@ import com.example.R
 import com.example.ads.AdLoadState
 import com.example.ads.AdPlacement
 import com.example.ads.BannerContainerStyle
+import com.example.ads.BannerSizeMode
 import com.example.ads.NativeAdStyle
 import com.example.ads.SanatanamAdConfig
 import com.example.ads.SanatanamAdRules
+import com.example.ads.SanatanamAppOpenManager
 import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamInterstitialManager
 import com.example.ads.SanatanamNativeAd
@@ -114,12 +116,15 @@ fun AdCenterScreen(
     var refreshKey by rememberSaveable { mutableIntStateOf(0) }
     var nativeSlotCount by rememberSaveable { mutableIntStateOf(4) }
     var bannerState by remember(refreshKey) { mutableStateOf(AdLoadState.LOADING) }
+    var largeBannerState by remember(refreshKey) { mutableStateOf(AdLoadState.LOADING) }
     val nativeStates = remember(refreshKey) { mutableStateMapOf<Int, AdLoadState>() }
 
     val interstitialStatus by SanatanamInterstitialManager.status.collectAsStateWithLifecycle()
+    val appOpenStatus by SanatanamAppOpenManager.status.collectAsStateWithLifecycle()
 
     LaunchedEffect(autoLoad, refreshKey) {
         if (autoLoad) {
+            SanatanamAppOpenManager.preload(context, forceReload = refreshKey > 0)
             SanatanamInterstitialManager.preload(context, forceReload = refreshKey > 0)
         }
     }
@@ -144,6 +149,8 @@ fun AdCenterScreen(
         refreshKey++
         nativeSlotCount = 4
         bannerState = AdLoadState.LOADING
+        largeBannerState = AdLoadState.LOADING
+        SanatanamAppOpenManager.preload(context, forceReload = true)
         SanatanamInterstitialManager.preload(context, forceReload = true)
         scope.launch {
             snackbarHostState.showSnackbar("ताज़ा विज्ञापन लोड हो रहे हैं…")
@@ -155,6 +162,7 @@ fun AdCenterScreen(
     val allNativeFailed = autoLoad && failedNativeCount >= nativeSlotCount && loadedNativeCount == 0
     val anyLoading = autoLoad && (
         bannerState == AdLoadState.LOADING ||
+            largeBannerState == AdLoadState.LOADING ||
             nativeStates.values.any { it == AdLoadState.LOADING } ||
             nativeStates.size < nativeSlotCount
         )
@@ -459,7 +467,107 @@ fun AdCenterScreen(
                     }
                 }
 
-                // 3) Live Banner Ad Section
+                // 2b) Official App Open Ad Card
+                item(key = "app_open_card") {
+                    val aoColor = when {
+                        appOpenStatus.isReady -> Color(0xFF2E7D32)
+                        appOpenStatus.isLoading -> accentGold
+                        else -> Color(0xFFAD5B17)
+                    }
+                    val aoText = when {
+                        appOpenStatus.isReady -> stringResource(R.string.ad_center_status_ready)
+                        appOpenStatus.isLoading -> stringResource(R.string.ad_center_status_loading)
+                        else -> stringResource(R.string.ad_center_status_retrying)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = cardColor,
+                        border = BorderStroke(1.2.dp, borderColor),
+                        shadowElevation = if (darkTheme) 0.dp else 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ad_center_app_open_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "ऐप ओपन विज्ञापन • App Open Ad",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        color = titleColor
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = aoColor.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.8.dp, aoColor.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = aoText,
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = aoColor
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    SanatanamAppOpenManager.showAdIfAvailable(
+                                        activity = hostActivity,
+                                        respectCooldown = false,
+                                        onUnavailable = {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("App Open विज्ञापन तैयार हो रहा है, कृपया कुछ क्षण बाद टैप करें।")
+                                            }
+                                        }
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryBtnColor,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("ad_center_watch_app_open_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "App Open विज्ञापन देखें",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3) Live Banner Ads Variety (Compact 320x50 + Large 320x100)
                 if (autoLoad) {
                     item(key = "banner_section_header") {
                         SectionTitleRow(
@@ -474,6 +582,7 @@ fun AdCenterScreen(
                             adUnitId = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
                             placement = AdPlacement.AD_CENTER,
                             style = BannerContainerStyle.PREMIUM_FRAME,
+                            sizeMode = BannerSizeMode.COMPACT_BANNER,
                             backgroundColor = Color.Transparent,
                             isDarkTheme = darkTheme,
                             refreshKey = refreshKey,
@@ -482,10 +591,33 @@ fun AdCenterScreen(
                             onLoadStateChanged = { state -> bannerState = state }
                         )
                     }
+
+                    item(key = "banner_large_header") {
+                        SectionTitleRow(
+                            title = stringResource(R.string.ad_center_large_banner_section),
+                            titleColor = titleColor,
+                            accentColor = accentGold
+                        )
+                    }
+
+                    item(key = "banner_large_live_$refreshKey") {
+                        SanatanamBannerAd(
+                            adUnitId = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
+                            placement = AdPlacement.AD_CENTER,
+                            style = BannerContainerStyle.PREMIUM_FRAME,
+                            sizeMode = BannerSizeMode.LARGE_BANNER,
+                            backgroundColor = Color.Transparent,
+                            isDarkTheme = darkTheme,
+                            refreshKey = refreshKey,
+                            keepSpaceWhileLoading = false,
+                            testTag = "ad_center_large_banner",
+                            onLoadStateChanged = { state -> largeBannerState = state }
+                        )
+                    }
                 }
 
-                // 4) Live Native Feed Ads Showcase (always expandable!)
-                if (autoLoad) {
+                // 4) Live Native Feed Ads Showcase (shown when Native unit ID is configured)
+                if (autoLoad && SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID.isNotBlank()) {
                     item(key = "native_section_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -549,11 +681,20 @@ fun AdCenterScreen(
                         count = nativeSlotCount,
                         key = { index -> "ad_center_native_${refreshKey}_$index" }
                     ) { index ->
-                        val style = when {
-                            index == 0 -> NativeAdStyle.CENTER_FEATURED
-                            index % 3 == 2 -> NativeAdStyle.LISTING_COMPACT
-                            else -> NativeAdStyle.FEED_MEDIUM
+                        val style = when (index % 4) {
+                            0 -> NativeAdStyle.CENTER_FEATURED
+                            1 -> NativeAdStyle.FEED_MEDIUM
+                            2 -> NativeAdStyle.VIDEO_CARD
+                            else -> NativeAdStyle.LISTING_COMPACT
                         }
+                        val unitRing = listOf(
+                            SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID,
+                            SanatanamAdConfig.SECONDARY_AD_UNIT_ID,
+                            SanatanamAdConfig.TERTIARY_AD_UNIT_ID
+                        ).filter { it.isNotBlank() }.distinct()
+                        val primaryUnit = unitRing.getOrElse(index % unitRing.size) { SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID }
+                        val secondaryUnit = unitRing.getOrElse((index + 1) % unitRing.size) { SanatanamAdConfig.SECONDARY_AD_UNIT_ID }
+                        val tertiaryUnit = unitRing.getOrElse((index + 2) % unitRing.size) { SanatanamAdConfig.TERTIARY_AD_UNIT_ID }
                         SanatanamNativeAd(
                             placement = AdPlacement.AD_CENTER,
                             slotKey = SanatanamAdRules.slotKey(
@@ -562,7 +703,10 @@ fun AdCenterScreen(
                                 scopeId = "center"
                             ),
                             style = style,
-                            adUnitId = SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID,
+                            adUnitId = primaryUnit,
+                            secondaryAdUnitId = secondaryUnit,
+                            tertiaryAdUnitId = tertiaryUnit,
+                            allowSlimBannerFallback = true,
                             isDarkTheme = darkTheme,
                             hasContent = true,
                             refreshKey = refreshKey,
@@ -610,8 +754,16 @@ fun AdCenterScreen(
 
                 // 5) Graceful empty/offline state ONLY when no ad could load
                 item(key = "empty_offline_state") {
+                    val nativeDisabled = SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID.isBlank() &&
+                        SanatanamAdConfig.SECONDARY_AD_UNIT_ID.isBlank()
                     AnimatedVisibility(
-                        visible = !autoLoad || (allNativeFailed && bannerState == AdLoadState.FAILED),
+                        visible = !autoLoad || (
+                            (allNativeFailed || nativeDisabled) &&
+                                bannerState == AdLoadState.FAILED &&
+                                largeBannerState == AdLoadState.FAILED &&
+                                !interstitialStatus.isReady &&
+                                !appOpenStatus.isReady
+                            ),
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {

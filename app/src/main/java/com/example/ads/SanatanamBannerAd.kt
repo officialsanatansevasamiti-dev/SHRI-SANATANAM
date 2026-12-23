@@ -1,6 +1,9 @@
 package com.example.ads
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -46,6 +49,8 @@ import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
 
+private const val BANNER_TAG = "SanatanamBannerAd"
+private val bannerMainHandler = Handler(Looper.getMainLooper())
 private val BannerGoldLight = Color(0xFFD4AF37)
 private val BannerMaroon = Color(0xFF7A1C12)
 private val BannerCreamCard = Color(0xFFFFFBF2)
@@ -57,6 +62,7 @@ fun SanatanamBannerAd(
     adUnitId: String = SanatanamAdConfig.BANNER_HOME_AD_UNIT_ID,
     placement: AdPlacement = AdPlacement.HOME_MAIN,
     style: BannerContainerStyle = BannerContainerStyle.COMPACT_BAR,
+    sizeMode: BannerSizeMode = BannerSizeMode.COMPACT_BANNER,
     backgroundColor: Color = Color(0xFFFFF8EC),
     dividerColor: Color = BannerGoldLight.copy(alpha = 0.4f),
     isDarkTheme: Boolean = false,
@@ -68,7 +74,7 @@ fun SanatanamBannerAd(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var loadState by remember(adUnitId, refreshKey) { mutableStateOf(AdLoadState.LOADING) }
+    var loadState by remember(adUnitId, sizeMode, refreshKey) { mutableStateOf(AdLoadState.LOADING) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -77,8 +83,8 @@ fun SanatanamBannerAd(
             .testTag(testTag)
     ) {
         val adWidthDp = maxWidth.value.toInt().coerceAtLeast(320)
-        val adSize = remember(context, adWidthDp) {
-            resolveAnchoredBannerSize(context, adWidthDp)
+        val adSize = remember(context, adWidthDp, sizeMode) {
+            resolveBannerSize(context, adWidthDp, sizeMode)
         }
 
         val adView = remember(context, adUnitId, adSize, refreshKey) {
@@ -92,11 +98,19 @@ fun SanatanamBannerAd(
                 contentDescription = context.getString(R.string.ad_banner_cd)
                 adListener = object : AdListener() {
                     override fun onAdLoaded() {
+                        Log.d(BANNER_TAG, "Banner loaded (${placement.name}, $sizeMode): $adUnitId")
                         loadState = AdLoadState.LOADED
                         onLoadStateChanged?.invoke(AdLoadState.LOADED)
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
+                        if (SanatanamAdFormatCache.isFormatMismatchMessage(error.message)) {
+                            SanatanamAdFormatCache.markNonBanner(adUnitId)
+                        }
+                        Log.w(
+                            BANNER_TAG,
+                            "Banner failed (${placement.name}, $adUnitId): code=${error.code}, domain=${error.domain}, message=${error.message}"
+                        )
                         loadState = AdLoadState.FAILED
                         onLoadStateChanged?.invoke(AdLoadState.FAILED)
                     }
@@ -104,13 +118,21 @@ fun SanatanamBannerAd(
             }
         }
 
-        DisposableEffect(adView, refreshKey) {
+        DisposableEffect(adView, adUnitId, refreshKey) {
+            if (adUnitId.isBlank()) {
+                loadState = AdLoadState.FAILED
+                onLoadStateChanged?.invoke(AdLoadState.FAILED)
+                return@DisposableEffect onDispose {}
+            }
+            var disposed = false
             onLoadStateChanged?.invoke(AdLoadState.LOADING)
             SanatanamAdSdk.initializeOnce(context) {
-                adView.post {
+                bannerMainHandler.post {
+                    if (disposed) return@post
                     try {
                         adView.loadAd(SanatanamAdSdk.buildAdRequest())
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        Log.e(BANNER_TAG, "Banner load exception: ${t.message}", t)
                         loadState = AdLoadState.FAILED
                         onLoadStateChanged?.invoke(AdLoadState.FAILED)
                     }
@@ -127,6 +149,7 @@ fun SanatanamBannerAd(
             lifecycleOwner.lifecycle.addObserver(observer)
 
             onDispose {
+                disposed = true
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 try {
                     adView.destroy()
@@ -150,20 +173,20 @@ fun SanatanamBannerAd(
 
             if (style == BannerContainerStyle.PREMIUM_FRAME) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = cardBg,
-                    border = BorderStroke(1.dp, borderClr),
-                    shadowElevation = if (isDarkTheme) 0.dp else 2.dp,
+                    border = BorderStroke(0.9.dp, borderClr),
+                    shadowElevation = if (isDarkTheme) 0.dp else 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -171,19 +194,19 @@ fun SanatanamBannerAd(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(5.dp),
+                                shape = RoundedCornerShape(4.dp),
                                 color = badgeBg,
-                                border = BorderStroke(0.6.dp, BannerGoldLight.copy(alpha = 0.8f))
+                                border = BorderStroke(0.5.dp, BannerGoldLight.copy(alpha = 0.8f))
                             ) {
                                 Text(
                                     text = "${stringResource(R.string.ad_banner_label)} • ${stringResource(R.string.ad_banner_label_en)}",
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 8.5.sp,
                                         color = badgeText
                                     ),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
                             if (placement == AdPlacement.AD_CENTER) {
@@ -192,7 +215,7 @@ fun SanatanamBannerAd(
                                     style = TextStyle(
                                         fontFamily = PoppinsFontFamily,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 9.sp,
                                         color = Color(0xFF2E7D32)
                                     )
                                 )
@@ -211,23 +234,24 @@ fun SanatanamBannerAd(
                 }
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(thickness = 0.8.dp, color = dividerColor)
+                    HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(backgroundColor)
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = "${stringResource(R.string.ad_banner_label)} • ${stringResource(R.string.ad_banner_label_en)}",
                             style = TextStyle(
                                 fontFamily = PoppinsFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 9.sp,
-                                color = badgeText.copy(alpha = 0.78f)
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                color = badgeText.copy(alpha = 0.68f)
                             ),
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            modifier = Modifier.padding(bottom = 1.dp)
                         )
                         AndroidView(
                             factory = { adView },
@@ -240,11 +264,19 @@ fun SanatanamBannerAd(
     }
 }
 
-private fun resolveAnchoredBannerSize(context: Context, widthDp: Int): AdSize {
-    return try {
-        val adaptive = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
-        if (adaptive.width > 0 && adaptive.height > 0) adaptive else AdSize.BANNER
-    } catch (_: Throwable) {
-        AdSize.BANNER
+private fun resolveBannerSize(
+    context: Context,
+    widthDp: Int,
+    sizeMode: BannerSizeMode
+): AdSize {
+    return when (sizeMode) {
+        BannerSizeMode.COMPACT_BANNER -> AdSize.BANNER
+        BannerSizeMode.LARGE_BANNER -> AdSize.LARGE_BANNER
+        BannerSizeMode.ADAPTIVE_BANNER -> try {
+            val adaptive = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+            if (adaptive.width > 0 && adaptive.height > 0) adaptive else AdSize.BANNER
+        } catch (_: Throwable) {
+            AdSize.BANNER
+        }
     }
 }

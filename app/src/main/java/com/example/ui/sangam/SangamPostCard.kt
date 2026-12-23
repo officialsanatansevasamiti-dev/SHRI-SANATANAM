@@ -437,7 +437,9 @@ fun SangamPostCard(
                         ) {
                             HorizontalPager(
                                 state = pagerState,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("post_media_pager_${post.id}")
                             ) { idx ->
                                 val item = post.media[idx]
                                 PostMediaTile(
@@ -455,6 +457,7 @@ fun SangamPostCard(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(10.dp)
+                                    .testTag("post_media_counter_${post.id}")
                             ) {
                                 Text(
                                     text = "${pagerState.currentPage + 1} / ${post.media.size}",
@@ -466,6 +469,30 @@ fun SangamPostCard(
                                     ),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
+                            }
+                            // Instagram-style dot indicator row
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp)
+                                    .background(Color.Black.copy(alpha = 0.36f), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val visibleCount = post.media.size.coerceAtMost(10)
+                                repeat(visibleCount) { dotIdx ->
+                                    val isActive = dotIdx == pagerState.currentPage.coerceAtMost(visibleCount - 1)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isActive) 7.dp else 5.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isActive) SangamGoldChampagne
+                                                else Color.White.copy(alpha = 0.55f)
+                                            )
+                                    )
+                                }
                             }
                         }
                     }

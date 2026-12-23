@@ -383,6 +383,19 @@ fun GranthalayHomeScreen(
                     }
                 }
 
+                if (homeData.authorBlocks.isNotEmpty() && homeData.categoryBlocks.isNotEmpty()) {
+                    item(key = "granthalay_home_native_ad_1") {
+                        SanatanamNativeAd(
+                            placement = AdPlacement.GRANTHALAY_HOME,
+                            slotKey = SanatanamAdRules.slotKey(AdPlacement.GRANTHALAY_HOME, 1, "home"),
+                            style = NativeAdStyle.LISTING_COMPACT,
+                            hasContent = true,
+                            testTag = "granthalay_home_native_ad_1",
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                }
+
                 // 9) Category Horizontal Carousels (📂 Category + सभी →)
                 items(homeData.categoryBlocks, key = { it.title + "_" + it.categoryUrl }) { cat ->
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

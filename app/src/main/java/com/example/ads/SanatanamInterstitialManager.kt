@@ -29,9 +29,9 @@ data class InterstitialStatus(
  * Brand-new Interstitial Ad Manager for Shri Sanatanam.
  *
  * Two clear modes:
- * 1) showOnNaturalTransition() -> Safe policy-compliant cooldown (2 min grace + 2 min cooldown)
+ * 1) showOnNaturalTransition() -> Safe policy-compliant 5-minute grace + 5-minute cooldown
  *    for normal app screen transitions (never blocks back, exit, reading, login, or payments).
- * 2) showVoluntaryInAdCenter() -> ZERO 5-minute lock! Used ONLY when the user explicitly
+ * 2) showVoluntaryInAdCenter() -> ZERO waiting lock! Used ONLY when the user explicitly
  *    clicks "पूर्ण-स्क्रीन विज्ञापन देखें" inside Ad Center, and immediately preloads the next ad.
  */
 object SanatanamInterstitialManager {
@@ -50,6 +50,8 @@ object SanatanamInterstitialManager {
 
     private val _status = MutableStateFlow(InterstitialStatus())
     val status: StateFlow<InterstitialStatus> = _status.asStateFlow()
+
+    fun isShowing(): Boolean = isShowingFlag.get()
 
     fun onActivityStarted(context: Context) {
         appContextRef = context.applicationContext
@@ -92,6 +94,10 @@ object SanatanamInterstitialManager {
                             override fun onAdFailedToLoad(error: LoadAdError) {
                                 isLoadingFlag.set(false)
                                 interstitialAd = null
+                                Log.w(
+                                    TAG,
+                                    "Interstitial failed to load (${SanatanamAdConfig.INTERSTITIAL_AD_UNIT_ID}): code=${error.code}, domain=${error.domain}, message=${error.message}"
+                                )
                                 _status.update {
                                     it.copy(
                                         isReady = false,
@@ -105,17 +111,31 @@ object SanatanamInterstitialManager {
                     )
                 } catch (t: Throwable) {
                     isLoadingFlag.set(false)
+                    Log.e(TAG, "Interstitial load exception: ${t.message}", t)
                     _status.update {
                         it.copy(isReady = false, isLoading = false, lastErrorMessage = t.message)
                     }
+                    scheduleRetryPreload(appContext)
                 }
             }
         }
     }
 
+    internal fun shouldAllowAutoShow(
+        nowElapsedMs: Long,
+        sessionStartElapsedMs: Long,
+        lastShownElapsedMs: Long,
+        initialGraceMs: Long = SanatanamAdConfig.NAV_INTERSTITIAL_INITIAL_GRACE_MS,
+        cooldownMs: Long = SanatanamAdConfig.NAV_INTERSTITIAL_COOLDOWN_MS
+    ): Boolean {
+        val elapsedSinceStart = nowElapsedMs - sessionStartElapsedMs
+        val elapsedSinceLast = if (lastShownElapsedMs == 0L) Long.MAX_VALUE else nowElapsedMs - lastShownElapsedMs
+        return elapsedSinceStart >= initialGraceMs && elapsedSinceLast >= cooldownMs
+    }
+
     /**
      * Used during natural navigation transitions outside Ad Center.
-     * Never delays or blocks navigation if no ad is ready or cooldown is active.
+     * Never delays or blocks navigation if no ad is ready or 5-minute cooldown is active.
      */
     fun showOnNaturalTransition(
         activity: Activity?,
@@ -123,8 +143,6 @@ object SanatanamInterstitialManager {
         onContinue: () -> Unit
     ) {
         val now = SystemClock.elapsedRealtime()
-        val elapsedSinceStart = now - appSessionStartElapsedMs
-        val elapsedSinceLast = if (lastShownElapsedMs == 0L) Long.MAX_VALUE else now - lastShownElapsedMs
         val ad = interstitialAd
 
         val canShow = activity != null &&
@@ -132,8 +150,11 @@ object SanatanamInterstitialManager {
             !activity.isDestroyed &&
             ad != null &&
             !isShowingFlag.get() &&
-            elapsedSinceStart >= SanatanamAdConfig.NAV_INTERSTITIAL_INITIAL_GRACE_MS &&
-            elapsedSinceLast >= SanatanamAdConfig.NAV_INTERSTITIAL_COOLDOWN_MS
+            shouldAllowAutoShow(
+                nowElapsedMs = now,
+                sessionStartElapsedMs = appSessionStartElapsedMs,
+                lastShownElapsedMs = lastShownElapsedMs
+            )
 
         if (!canShow) {
             appContextRef?.let { preload(it) }
@@ -209,6 +230,7 @@ object SanatanamInterstitialManager {
 
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 isShowingFlag.set(false)
+                Log.w(TAG, "Interstitial failed to show: code=${error.code}, message=${error.message}")
                 _status.update {
                     it.copy(
                         isShowing = false,

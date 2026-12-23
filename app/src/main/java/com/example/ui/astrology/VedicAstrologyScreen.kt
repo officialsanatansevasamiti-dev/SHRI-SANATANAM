@@ -458,6 +458,16 @@ fun VedicAstrologyScreen(
                                         }
                                     }
 
+                                    item(key = "astro_native_ad_1") {
+                                        SanatanamNativeAd(
+                                            placement = AdPlacement.VEDIC_ASTROLOGY,
+                                            slotKey = SanatanamAdRules.slotKey(AdPlacement.VEDIC_ASTROLOGY, 1, "astrosage"),
+                                            style = NativeAdStyle.VIDEO_CARD,
+                                            hasContent = true,
+                                            testTag = "astro_native_ad_1"
+                                        )
+                                    }
+
                                     // 8) More Services
                                     item(key = "astro_more_section") {
                                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

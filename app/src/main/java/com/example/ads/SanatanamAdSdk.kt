@@ -3,6 +3,8 @@ package com.example.ads
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.MobileAds
@@ -13,36 +15,76 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Thread-safe bootstrapper for the Google Mobile Ads SDK.
+ * Queues concurrent onReady callbacks until MobileAds.initialize actually completes.
  */
 object SanatanamAdSdk {
     private const val TAG = "SanatanamAdSdk"
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val initStarted = AtomicBoolean(false)
+    private val pendingLock = Any()
+    private val pendingCallbacks = mutableListOf<() -> Unit>()
+
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     fun initializeOnce(context: Context, onReady: (() -> Unit)? = null) {
         val appContext = context.applicationContext
         if (_isInitialized.value) {
-            onReady?.invoke()
+            if (onReady != null) {
+                runOnMain(onReady)
+            }
             return
         }
+
+        if (onReady != null) {
+            synchronized(pendingLock) {
+                if (_isInitialized.value) {
+                    runOnMain(onReady)
+                    return
+                }
+                pendingCallbacks.add(onReady)
+            }
+        }
+
         if (initStarted.compareAndSet(false, true)) {
             try {
                 MobileAds.initialize(appContext) { status ->
                     _isInitialized.value = true
-                    Log.d(TAG, "AdMob initialized: ${status.adapterStatusMap.keys}")
-                    onReady?.invoke()
+                    Log.d(TAG, "AdMob initialized (${SanatanamAdConfig.ADMOB_APP_ID}): ${status.adapterStatusMap.keys}")
+                    val callbacksToRun = synchronized(pendingLock) {
+                        val copy = pendingCallbacks.toList()
+                        pendingCallbacks.clear()
+                        copy
+                    }
+                    runOnMain {
+                        callbacksToRun.forEach { cb ->
+                            try {
+                                cb()
+                            } catch (t: Throwable) {
+                                Log.w(TAG, "AdMob ready callback error: ${t.message}")
+                            }
+                        }
+                    }
                 }
             } catch (t: Throwable) {
                 initStarted.set(false)
-                Log.w(TAG, "AdMob initialization deferred: ${t.message}")
+                Log.e(TAG, "AdMob initialization error: ${t.message}", t)
+                synchronized(pendingLock) {
+                    pendingCallbacks.clear()
+                }
             }
-        } else {
-            onReady?.invoke()
         }
     }
 
     fun buildAdRequest(): AdRequest = AdRequest.Builder().build()
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
 }
 
 /**

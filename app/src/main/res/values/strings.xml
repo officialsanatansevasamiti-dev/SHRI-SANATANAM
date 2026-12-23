@@ -35,10 +35,11 @@
     <string name="ad_center_empty_body">कृपया इंटरनेट कनेक्शन जाँचें या कुछ समय बाद पुनः प्रयास करें।</string>
     <string name="ad_center_retry">पुनः जाँचें</string>
     <string name="ad_center_cooldown_msg">कृपया कुछ क्षण बाद पुनः प्रयास करें।</string>
-    <string name="ad_center_banner_section">बैनर विज्ञापन • Banner Ad</string>
+    <string name="ad_center_banner_section">कॉम्पैक्ट बैनर विज्ञापन • Banner (320×50)</string>
+    <string name="ad_center_large_banner_section">बड़ा बैनर विज्ञापन • Large Banner</string>
     <string name="ad_center_interstitial_section">पूर्ण-स्क्रीन विज्ञापन • Interstitial Ad</string>
     <string name="ad_center_native_section">नेटिव फ़ीड विज्ञापन • Native Feed Ads</string>
-    <string name="ad_center_interstitial_note">यहाँ बिना किसी इंतज़ार के आप जब चाहें तब उपलब्ध पूर्ण-स्क्रीन और नेटिव विज्ञापन देख सकते हैं।</string>
+    <string name="ad_center_interstitial_note">सामान्य ऐप उपयोग में पूर्ण-स्क्रीन विज्ञापन केवल 5-5 मिनट के अंतराल पर आते हैं, और यहाँ आप जब चाहें विभिन्न प्रकार के विज्ञापन देख सकते हैं।</string>
     <string name="ad_center_watch_interstitial">पूर्ण-स्क्रीन विज्ञापन देखें</string>
     <string name="ad_center_load_more">और विज्ञापन लोड करें</string>
     <string name="ad_center_status_ready">उपलब्ध</string>
@@ -52,6 +53,7 @@
     <string name="native_ad_sponsored_label">विज्ञापन • Ad</string>
     <string name="native_ad_icon_cd">Advertiser icon</string>
     <string name="native_ad_loading_label">विज्ञापन लोड हो रहा है…</string>
+    <string name="native_ad_video_label">विज्ञापन • Video Ad</string>
     <string name="ad_center_featured_badge">प्रमुख विज्ञापन</string>
     <string name="delete_account_menu_label">Delete Account | अकाउंट डिलीट करें</string>
     <string name="delete_account_title">अकाउंट स्थायी रूप से डिलीट करें</string>

@@ -10,6 +10,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,9 +42,13 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -59,8 +69,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -68,6 +81,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -75,12 +89,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.PortalUrls
@@ -124,7 +140,11 @@ fun SangamExoVideoPlayer(
     onVideoEnded: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val player = remember(videoUrl, loopPlayback) {
+    var retryKey by remember(videoUrl) { mutableIntStateOf(0) }
+    var isBuffering by remember(videoUrl, retryKey) { mutableStateOf(true) }
+    var hasError by remember(videoUrl, retryKey) { mutableStateOf(false) }
+
+    val player = remember(videoUrl, loopPlayback, retryKey) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(videoUrl))
             repeatMode = if (loopPlayback) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -137,7 +157,7 @@ fun SangamExoVideoPlayer(
         player.volume = if (isMuted) 0f else 1f
     }
 
-    LaunchedEffect(isPaused) {
+    LaunchedEffect(isPaused, player) {
         player.playWhenReady = !isPaused
         if (isPaused) {
             player.pause()
@@ -149,9 +169,18 @@ fun SangamExoVideoPlayer(
     DisposableEffect(player, onVideoEnded) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    hasError = false
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     onVideoEnded?.invoke()
                 }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                hasError = true
             }
         }
         player.addListener(listener)
@@ -169,30 +198,100 @@ fun SangamExoVideoPlayer(
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                this.player = player
-                this.useController = useController
-                this.resizeMode = if (resizeToFit) {
-                    AspectRatioFrameLayout.RESIZE_MODE_FIT
-                } else {
-                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    this.player = player
+                    this.useController = useController
+                    this.resizeMode = if (resizeToFit) {
+                        AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    } else {
+                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    }
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                 }
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
+            },
+            update = { view ->
+                if (view.player !== player) {
+                    view.player = player
+                }
+                view.useController = useController
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (isBuffering && !hasError) {
+            CircularProgressIndicator(
+                color = SangamGoldChampagne,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+        if (hasError) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = SangamGoldChampagne,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Text(
+                        text = "वीडियो लोड नहीं हो सका",
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        )
+                    )
+                    Surface(
+                        onClick = {
+                            hasError = false
+                            isBuffering = true
+                            retryKey++
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = SangamBhagwaOrange,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "पुनः प्रयास करें",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
             }
-        },
-        update = { view ->
-            if (view.player !== player) {
-                view.player = player
-            }
-            view.useController = useController
-        },
-        modifier = modifier
-    )
+        }
+    }
 }
 
 @Composable
@@ -508,6 +607,22 @@ fun SangamStoryViewerModal(
     }
 }
 
+internal fun formatMediaCounter(currentIndexZeroBased: Int, totalCount: Int): String {
+    if (totalCount <= 0) return "0/0"
+    val safeIndex = currentIndexZeroBased.coerceIn(0, totalCount - 1)
+    return "${safeIndex + 1}/$totalCount"
+}
+
+internal fun clampZoomScale(scale: Float, minScale: Float = 1f, maxScale: Float = 4f): Float {
+    return scale.coerceIn(minScale, maxScale)
+}
+
+internal fun clampPanOffset(offset: Float, containerSizePx: Float, scale: Float): Float {
+    if (scale <= 1f || containerSizePx <= 0f) return 0f
+    val maxPan = (containerSizePx * (scale - 1f)) / 2f
+    return offset.coerceIn(-maxPan, maxPan)
+}
+
 @Composable
 fun SangamMediaLightboxModal(
     target: SangamLightboxTarget,
@@ -518,8 +633,25 @@ fun SangamMediaLightboxModal(
     onShare: (SangamPost) -> Unit,
     onSave: (Long) -> Unit
 ) {
-    val context = LocalContext.current
     val post = target.post
+    val mediaList = remember(post.id, post.media, target.media) {
+        post.media.ifEmpty { listOf(target.media) }
+    }
+    val initialPage = remember(target.slideIndex, mediaList.size) {
+        target.slideIndex.coerceIn(0, (mediaList.size - 1).coerceAtLeast(0))
+    }
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { mediaList.size }
+    )
+    var currentScale by remember { mutableFloatStateOf(1f) }
+    var resetSignal by remember { mutableIntStateOf(0) }
+    val activeItem = mediaList.getOrNull(pagerState.currentPage)
+    val isCurrentImageZoomed = activeItem?.isVideo != true && currentScale > 1.05f
+
+    LaunchedEffect(pagerState.currentPage) {
+        currentScale = 1f
+    }
 
     Dialog(
         onDismissRequest = onClose,
@@ -534,22 +666,21 @@ fun SangamMediaLightboxModal(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.96f))
+                .background(Color.Black.copy(alpha = 0.98f))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .testTag("sangam_media_lightbox")
         ) {
-            // Top bar
+            // Top bar: Title + always-visible Media Counter + Zoom Reset + Close Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = (post.title.ifBlank { post.owner.name }.ifBlank { "दिव्य दर्शन" }) +
-                        if (target.totalSlides > 1) " · ${target.slideIndex + 1}/${target.totalSlides}" else "",
+                    text = post.title.ifBlank { post.owner.name }.ifBlank { "दिव्य दर्शन" },
                     style = TextStyle(
                         fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -560,6 +691,49 @@ fun SangamMediaLightboxModal(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = SangamMaroonDeep.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.75f)),
+                    modifier = Modifier.testTag("lightbox_media_counter")
+                ) {
+                    Text(
+                        text = formatMediaCounter(pagerState.currentPage, mediaList.size),
+                        style = TextStyle(
+                            fontFamily = PoppinsFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = SangamGoldChampagne
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (isCurrentImageZoomed) {
+                    Surface(
+                        onClick = {
+                            resetSignal++
+                            currentScale = 1f
+                        },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("lightbox_reset_zoom_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.ZoomOutMap,
+                                contentDescription = "ज़ूम रीसेट करें",
+                                tint = SangamGoldChampagne,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -577,35 +751,76 @@ fun SangamMediaLightboxModal(
                 }
             }
 
-            // Center media
-            Box(
+            // Full-Screen Swipeable Media Pager (Photos with Pinch/Double-Tap Zoom + Videos with Controls)
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !isCurrentImageZoomed,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (target.media.isVideo) {
-                    SangamExoVideoPlayer(
-                        videoUrl = target.media.resolvedMediaUrl,
-                        useController = true,
-                        isMuted = false,
-                        isPaused = false,
-                        loopPlayback = false,
-                        resizeToFit = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(target.media.resolvedMediaUrl)
-                            .crossfade(true)
-                            .build(),
-                        imageLoader = SanatanamNetworkClient.imageLoader(context),
-                        error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                        contentDescription = post.title.ifBlank { post.owner.name },
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    .fillMaxWidth()
+                    .testTag("lightbox_media_pager")
+            ) { pageIndex ->
+                val item = mediaList[pageIndex]
+                val isCurrentPage = pagerState.currentPage == pageIndex
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (item.isVideo) {
+                        // Video pages never receive photo-zoom gestures; swipe left/right works seamlessly
+                        SangamExoVideoPlayer(
+                            videoUrl = item.resolvedMediaUrl,
+                            useController = true,
+                            isMuted = false,
+                            isPaused = !isCurrentPage,
+                            loopPlayback = false,
+                            resizeToFit = true,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("lightbox_video_page_$pageIndex")
+                        )
+                    } else {
+                        ZoomableLightboxImage(
+                            imageUrl = item.resolvedMediaUrl,
+                            contentDescription = "${post.title.ifBlank { post.owner.name }} · ${formatMediaCounter(pageIndex, mediaList.size)}",
+                            isCurrentPage = isCurrentPage,
+                            resetSignal = resetSignal,
+                            onScaleChanged = { newScale ->
+                                if (isCurrentPage) {
+                                    currentScale = newScale
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("lightbox_image_page_$pageIndex")
+                        )
+                    }
+                }
+            }
+
+            // Subtle dot indicator when post has multiple media items
+            if (mediaList.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val visibleCount = mediaList.size.coerceAtMost(12)
+                    repeat(visibleCount) { dotIdx ->
+                        val active = dotIdx == pagerState.currentPage.coerceAtMost(visibleCount - 1)
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .size(if (active) 7.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) SangamGoldChampagne
+                                    else Color.White.copy(alpha = 0.35f)
+                                )
+                        )
+                    }
                 }
             }
 
@@ -648,6 +863,174 @@ fun SangamMediaLightboxModal(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ZoomableLightboxImage(
+    imageUrl: String,
+    contentDescription: String,
+    isCurrentPage: Boolean,
+    resetSignal: Int,
+    onScaleChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var retryKey by remember(imageUrl) { mutableIntStateOf(0) }
+
+    val resetZoom: () -> Unit = {
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+        onScaleChanged(1f)
+    }
+
+    LaunchedEffect(isCurrentPage) {
+        if (!isCurrentPage && scale > 1f) {
+            resetZoom()
+        }
+    }
+
+    LaunchedEffect(resetSignal) {
+        if (resetSignal > 0 && scale > 1f) {
+            resetZoom()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { containerSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.15f) {
+                            resetZoom()
+                        } else {
+                            scale = 2.5f
+                            offsetX = 0f
+                            offsetY = 0f
+                            onScaleChanged(2.5f)
+                        }
+                    }
+                )
+            }
+            .pointerInput(containerSize) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount >= 2 || scale > 1.01f) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            if (pressedCount >= 2 || zoomChange != 1f) {
+                                val nextScale = clampZoomScale(scale * zoomChange)
+                                scale = nextScale
+                                offsetX = clampPanOffset(offsetX + panChange.x, containerSize.width.toFloat(), nextScale)
+                                offsetY = clampPanOffset(offsetY + panChange.y, containerSize.height.toFloat(), nextScale)
+                                onScaleChanged(nextScale)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            } else if (scale > 1.01f) {
+                                offsetX = clampPanOffset(offsetX + panChange.x, containerSize.width.toFloat(), scale)
+                                offsetY = clampPanOffset(offsetY + panChange.y, containerSize.height.toFloat(), scale)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        SubcomposeAsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(imageUrl)
+                .setParameter("retry_key", retryKey, memoryCacheKey = null)
+                .crossfade(true)
+                .build(),
+            imageLoader = SanatanamNetworkClient.imageLoader(context),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            loading = {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        color = SangamGoldChampagne,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            },
+            error = {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.Black.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, SangamGold.copy(alpha = 0.6f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = SangamGoldChampagne,
+                                modifier = Modifier.size(30.dp)
+                            )
+                            Text(
+                                text = "फ़ोटो लोड नहीं हो सकी",
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = Color.White
+                                )
+                            )
+                            Surface(
+                                onClick = { retryKey++ },
+                                shape = RoundedCornerShape(50),
+                                color = SangamBhagwaOrange,
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "पुनः प्रयास करें",
+                                        style = TextStyle(
+                                            fontFamily = PoppinsFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            color = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                }
+        )
     }
 }
 

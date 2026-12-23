@@ -1,6 +1,9 @@
 package com.example.ads
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
@@ -18,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
@@ -25,11 +29,14 @@ import com.example.R
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.VideoOptions
 import com.google.android.gms.ads.nativead.AdChoicesView
 import com.google.android.gms.ads.nativead.MediaView
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdOptions
 import com.google.android.gms.ads.nativead.NativeAdView
+
+private val nativeMainHandler = Handler(Looper.getMainLooper())
 
 /**
  * Lightweight in-memory pool for Native Advanced ads so scrolled lists keep smooth cards
@@ -96,7 +103,12 @@ fun SanatanamNativeAd(
     placement: AdPlacement,
     slotKey: String,
     style: NativeAdStyle = NativeAdStyle.FEED_MEDIUM,
-    adUnitId: String = SanatanamAdConfig.NATIVE_FEED_AD_UNIT_ID,
+    adUnitId: String = SanatanamAdConfig.effectiveNativeAdUnitId(
+        preferVideoTestAd = (style == NativeAdStyle.VIDEO_CARD)
+    ),
+    secondaryAdUnitId: String = SanatanamAdConfig.SECONDARY_AD_UNIT_ID,
+    tertiaryAdUnitId: String = SanatanamAdConfig.TERTIARY_AD_UNIT_ID,
+    allowSlimBannerFallback: Boolean = (placement != AdPlacement.AD_CENTER),
     isDarkTheme: Boolean = false,
     hasContent: Boolean = true,
     isLoadingContent: Boolean = false,
@@ -110,28 +122,57 @@ fun SanatanamNativeAd(
     val context = LocalContext.current
     val effectiveKey = if (refreshKey > 0) "${slotKey}_r$refreshKey" else slotKey
 
+    val candidateUnits = remember(adUnitId, secondaryAdUnitId, tertiaryAdUnitId, style) {
+        if (com.example.BuildConfig.DEBUG) {
+            listOf(SanatanamAdConfig.effectiveNativeAdUnitId(preferVideoTestAd = style == NativeAdStyle.VIDEO_CARD))
+        } else {
+            listOf(adUnitId, secondaryAdUnitId, tertiaryAdUnitId)
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+    }
+
     var nativeAd by remember(effectiveKey, forceFresh) {
         mutableStateOf(if (forceFresh) null else SanatanamNativePool.get(effectiveKey))
     }
+    var useSlimBannerFallback by remember(effectiveKey, forceFresh) { mutableStateOf(false) }
     var loadState by remember(effectiveKey, forceFresh) {
         mutableStateOf(
             if (nativeAd != null) AdLoadState.LOADED else AdLoadState.LOADING
         )
     }
 
-    val eligible = hasContent && !isLoadingContent && !isErrorContent
+    val eligible = hasContent && !isLoadingContent && !isErrorContent && candidateUnits.isNotEmpty()
 
-    DisposableEffect(context, effectiveKey, adUnitId, eligible, forceFresh) {
+    DisposableEffect(context, effectiveKey, candidateUnits, eligible, forceFresh, allowSlimBannerFallback) {
         var cancelled = false
         if (!eligible) {
+            if (candidateUnits.isEmpty()) {
+                loadState = AdLoadState.FAILED
+                onLoadStateChanged?.invoke(AdLoadState.FAILED)
+            }
             return@DisposableEffect onDispose { cancelled = true }
         }
 
         val existing = if (forceFresh) null else SanatanamNativePool.get(effectiveKey)
         if (existing != null) {
             nativeAd = existing
+            useSlimBannerFallback = false
             loadState = AdLoadState.LOADED
             onLoadStateChanged?.invoke(AdLoadState.LOADED)
+            return@DisposableEffect onDispose { cancelled = true }
+        }
+
+        val activeCandidates = candidateUnits.filterNot { SanatanamAdFormatCache.isMarkedNonNative(it) }
+        if (activeCandidates.isEmpty()) {
+            val bannerFallbackId = SanatanamAdConfig.effectiveBannerAdUnitId()
+            if (allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
+                useSlimBannerFallback = true
+                loadState = AdLoadState.LOADING
+            } else {
+                loadState = AdLoadState.FAILED
+                onLoadStateChanged?.invoke(AdLoadState.FAILED)
+            }
             return@DisposableEffect onDispose { cancelled = true }
         }
 
@@ -140,24 +181,30 @@ fun SanatanamNativeAd(
 
         SanatanamAdSdk.initializeOnce(context) {
             if (cancelled) return@initializeOnce
-            loadNativeAd(
+            loadNativeWithFallback(
                 context = context,
-                adUnitId = adUnitId,
+                candidates = activeCandidates,
+                attemptIndex = 0,
                 onLoaded = { loadedAd ->
                     if (cancelled) {
                         try {
                             loadedAd.destroy()
                         } catch (_: Throwable) {
                         }
-                        return@loadNativeAd
+                        return@loadNativeWithFallback
                     }
                     SanatanamNativePool.put(effectiveKey, loadedAd)
                     nativeAd = loadedAd
+                    useSlimBannerFallback = false
                     loadState = AdLoadState.LOADED
                     onLoadStateChanged?.invoke(AdLoadState.LOADED)
                 },
-                onFailed = {
-                    if (!cancelled) {
+                onAllFailed = { allWereFormatMismatch ->
+                    if (cancelled) return@loadNativeWithFallback
+                    val bannerFallbackId = SanatanamAdConfig.effectiveBannerAdUnitId()
+                    if (allWereFormatMismatch && allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
+                        useSlimBannerFallback = true
+                    } else {
                         loadState = AdLoadState.FAILED
                         onLoadStateChanged?.invoke(AdLoadState.FAILED)
                     }
@@ -171,64 +218,123 @@ fun SanatanamNativeAd(
     }
 
     val currentAd = nativeAd
-    AnimatedVisibility(
-        visible = eligible && currentAd != null && loadState == AdLoadState.LOADED,
-        enter = fadeIn(),
-        exit = fadeOut()
-    ) {
-        if (currentAd != null) {
-            AndroidView(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .testTag(testTag),
-                factory = { ctx ->
-                    val layoutRes = when (style) {
-                        NativeAdStyle.FEED_MEDIUM -> R.layout.layout_native_ad_sanatanam
-                        NativeAdStyle.LISTING_COMPACT -> R.layout.layout_native_ad_sanatanam_compact
-                        NativeAdStyle.CENTER_FEATURED -> R.layout.layout_native_ad_center_featured
+    if (eligible && useSlimBannerFallback) {
+        SanatanamBannerAd(
+            adUnitId = SanatanamAdConfig.effectiveBannerAdUnitId(),
+            placement = placement,
+            style = BannerContainerStyle.COMPACT_BAR,
+            sizeMode = BannerSizeMode.COMPACT_BANNER,
+            backgroundColor = Color.Transparent,
+            isDarkTheme = isDarkTheme,
+            refreshKey = refreshKey,
+            testTag = "${testTag}_slim_fallback",
+            onLoadStateChanged = { st ->
+                loadState = st
+                onLoadStateChanged?.invoke(st)
+            },
+            modifier = modifier
+        )
+    } else {
+        AnimatedVisibility(
+            visible = eligible && currentAd != null && loadState == AdLoadState.LOADED,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            if (currentAd != null) {
+                AndroidView(
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .testTag(testTag),
+                    factory = { ctx ->
+                        val layoutRes = when (style) {
+                            NativeAdStyle.FEED_MEDIUM -> R.layout.layout_native_ad_sanatanam
+                            NativeAdStyle.LISTING_COMPACT -> R.layout.layout_native_ad_sanatanam_compact
+                            NativeAdStyle.VIDEO_CARD -> R.layout.layout_native_ad_video_card
+                            NativeAdStyle.CENTER_FEATURED -> R.layout.layout_native_ad_center_featured
+                        }
+                        val adView = LayoutInflater.from(ctx).inflate(layoutRes, null) as NativeAdView
+                        bindNativeAdView(adView, currentAd, style, isDarkTheme)
+                        adView
+                    },
+                    update = { adView ->
+                        bindNativeAdView(adView, currentAd, style, isDarkTheme)
                     }
-                    val adView = LayoutInflater.from(ctx).inflate(layoutRes, null) as NativeAdView
-                    bindNativeAdView(adView, currentAd, isDarkTheme)
-                    adView
-                },
-                update = { adView ->
-                    bindNativeAdView(adView, currentAd, isDarkTheme)
-                }
-            )
+                )
+            }
         }
     }
 }
 
-private fun loadNativeAd(
+private fun loadNativeWithFallback(
     context: Context,
-    adUnitId: String,
+    candidates: List<String>,
+    attemptIndex: Int,
+    sawFormatMismatch: Boolean = false,
     onLoaded: (NativeAd) -> Unit,
-    onFailed: () -> Unit
+    onAllFailed: (allWereFormatMismatch: Boolean) -> Unit
 ) {
-    try {
-        val options = NativeAdOptions.Builder()
-            .setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT)
-            .build()
+    if (attemptIndex >= candidates.size) {
+        onAllFailed(sawFormatMismatch)
+        return
+    }
+    val adUnitId = candidates[attemptIndex]
+    nativeMainHandler.post {
+        try {
+            // Respect SDK video rules: start muted, expose SDK playback controls, never force-autoplay with sound
+            val videoOptions = VideoOptions.Builder()
+                .setStartMuted(true)
+                .setCustomControlsRequested(false)
+                .build()
 
-        val loader = AdLoader.Builder(context.applicationContext, adUnitId)
-            .forNativeAd { ad -> onLoaded(ad) }
-            .withAdListener(object : AdListener() {
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    onFailed()
+            val options = NativeAdOptions.Builder()
+                .setAdChoicesPlacement(NativeAdOptions.ADCHOICES_TOP_RIGHT)
+                .setVideoOptions(videoOptions)
+                .build()
+
+            val loader = AdLoader.Builder(context.applicationContext, adUnitId)
+                .forNativeAd { ad ->
+                    Log.d("SanatanamNativeAd", "Native loaded: $adUnitId (hasVideo=${ad.mediaContent?.hasVideoContent() == true})")
+                    onLoaded(ad)
                 }
-            })
-            .withNativeAdOptions(options)
-            .build()
+                .withAdListener(object : AdListener() {
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        val isMismatch = SanatanamAdFormatCache.isFormatMismatchMessage(error.message)
+                        if (isMismatch) {
+                            SanatanamAdFormatCache.markNonNative(adUnitId)
+                        }
+                        Log.w(
+                            "SanatanamNativeAd",
+                            "Native failed ($adUnitId): code=${error.code}, mismatch=$isMismatch, message=${error.message}"
+                        )
+                        if (isMismatch && attemptIndex + 1 < candidates.size) {
+                            loadNativeWithFallback(
+                                context = context,
+                                candidates = candidates,
+                                attemptIndex = attemptIndex + 1,
+                                sawFormatMismatch = true,
+                                onLoaded = onLoaded,
+                                onAllFailed = onAllFailed
+                            )
+                        } else {
+                            onAllFailed(sawFormatMismatch || isMismatch)
+                        }
+                    }
+                })
+                .withNativeAdOptions(options)
+                .build()
 
-        loader.loadAd(SanatanamAdSdk.buildAdRequest())
-    } catch (_: Throwable) {
-        onFailed()
+            loader.loadAd(SanatanamAdSdk.buildAdRequest())
+        } catch (t: Throwable) {
+            Log.e("SanatanamNativeAd", "Native load exception ($adUnitId): ${t.message}", t)
+            onAllFailed(sawFormatMismatch)
+        }
     }
 }
 
 private fun bindNativeAdView(
     adView: NativeAdView,
     nativeAd: NativeAd,
+    style: NativeAdStyle,
     isDarkTheme: Boolean
 ) {
     adView.setBackgroundResource(
@@ -245,6 +351,12 @@ private fun bindNativeAdView(
             if (isDarkTheme) R.drawable.native_ad_badge_bg_dark else R.drawable.native_ad_badge_bg_light
         )
         setTextColor(badgeColor)
+        if (style == NativeAdStyle.VIDEO_CARD) {
+            val hasVideo = nativeAd.mediaContent?.hasVideoContent() == true
+            text = adView.context.getString(
+                if (hasVideo) R.string.native_ad_video_label else R.string.native_ad_sponsored_label
+            )
+        }
     }
 
     adView.adChoicesView = adView.findViewById<AdChoicesView?>(R.id.ad_choices)
@@ -298,6 +410,7 @@ private fun bindNativeAdView(
     mediaView?.apply {
         val mediaContent = nativeAd.mediaContent
         if (mediaContent != null) {
+            setImageScaleType(ImageView.ScaleType.CENTER_CROP)
             setMediaContent(mediaContent)
             visibility = View.VISIBLE
         } else {

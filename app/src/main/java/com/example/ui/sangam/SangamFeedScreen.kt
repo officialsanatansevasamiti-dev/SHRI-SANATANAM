@@ -501,6 +501,12 @@ fun SangamFeedScreen(
                                     isError = uiState.feedError != null && posts.isEmpty()
                                 )
                             ) {
+                                val slotNumber = ((index - AdPlacement.SANGAM_FEED.allowFirstAfterIndex) / AdPlacement.SANGAM_FEED.frequency).coerceAtLeast(0)
+                                val rotatedStyle = when (slotNumber % 3) {
+                                    0 -> NativeAdStyle.FEED_MEDIUM      // Layout A: Image Banner Card
+                                    1 -> NativeAdStyle.VIDEO_CARD       // Layout C: Video Advertisement Card
+                                    else -> NativeAdStyle.LISTING_COMPACT // Layout B: Compact Content Card
+                                }
                                 SanatanamNativeAd(
                                     placement = AdPlacement.SANGAM_FEED,
                                     slotKey = SanatanamAdRules.slotKey(
@@ -508,7 +514,7 @@ fun SangamFeedScreen(
                                         index = index,
                                         scopeId = uiState.feedUserFilter.ifBlank { "global" }
                                     ),
-                                    style = NativeAdStyle.FEED_MEDIUM,
+                                    style = rotatedStyle,
                                     hasContent = posts.isNotEmpty(),
                                     isLoadingContent = uiState.isFeedLoading,
                                     isErrorContent = uiState.feedError != null && posts.isEmpty(),
