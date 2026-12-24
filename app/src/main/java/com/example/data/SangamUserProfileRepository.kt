@@ -50,10 +50,10 @@ object SangamUserProfileRepository {
         if (dq != null) {
             return runCatching {
                 JSONObject("{\"v\":\"${dq.groupValues[1]}\"}").getString("v")
-            }.getOrDefault(dq.groupValues[1])
+            }.getOrDefault(dq.groupValues[1].replace("\\/", "/"))
         }
         val sq = Regex("(?s)\\b$key\\s*:\\s*'((?:\\\\.|[^'\\\\])*)'").find(js)
-        return sq?.groupValues?.get(1).orEmpty()
+        return sq?.groupValues?.get(1)?.replace("\\/", "/").orEmpty()
     }
 
     private fun extractJsInt(js: String, key: String): Int {
@@ -116,19 +116,31 @@ object SangamUserProfileRepository {
                 val idCardHtml = idCardDeferred.await()
 
                 val parsedProfile = if (profileResp != null && profileResp.second.isNotBlank()) {
-                    parseUserProfileHtml(profileResp.second, cleanUser)
+                    val rawHtml = profileResp.second
+                    if (SangamOrgRepository.isOrganisationProfileHtml(rawHtml) ||
+                        (seed?.isOrganisation == true && !rawHtml.contains("class=\"profile-shell\""))
+                    ) {
+                        SangamOrgRepository.parseOrgProfileHtml(rawHtml, cleanUser)
+                            .toShareableUserProfileData()
+                    } else {
+                        parseUserProfileHtml(rawHtml, cleanUser)
+                    }
                 } else {
                     seed?.copy(isFromServer = false) ?: throw IllegalStateException("प्रोफ़ाइल लोड नहीं हो सकी")
                 }
 
-                val parsedIdCard = if (idCardHtml.isNotBlank()) {
-                    parseIdCardHtml(idCardHtml, parsedProfile.username)
-                } else null
-
-                if (parsedIdCard != null) {
-                    parsedProfile.copy(idCardData = parsedIdCard)
-                } else {
+                if (parsedProfile.isOrganisation) {
                     parsedProfile
+                } else {
+                    val parsedIdCard = if (idCardHtml.isNotBlank()) {
+                        parseIdCardHtml(idCardHtml, parsedProfile.username)
+                    } else null
+
+                    if (parsedIdCard != null) {
+                        parsedProfile.copy(idCardData = parsedIdCard)
+                    } else {
+                        parsedProfile
+                    }
                 }
             }
         }
@@ -157,7 +169,25 @@ object SangamUserProfileRepository {
             stripHtmlAndDecode(Regex("(?is)<h1[^>]*id=[\"']profileName[\"'][^>]*>(.*?)</h1>").find(html)?.groupValues?.get(1))
         }
         val nameEn = extractJsString(profileJsBlock, "nameEn").ifBlank { nameHi }
-        val profileUrl = extractJsString(profileJsBlock, "profileUrl").ifBlank { "https://shrisanatanam.com/sangam/$uname" }
+        val rawProfileUrl = extractJsString(profileJsBlock, "profileUrl")
+            .replace("\\/", "/")
+            .trim()
+        val profileUrl = when {
+            rawProfileUrl.startsWith("https://", ignoreCase = true) -> rawProfileUrl
+            rawProfileUrl.startsWith("http://", ignoreCase = true) -> rawProfileUrl
+            rawProfileUrl.startsWith("/") -> "https://shrisanatanam.com$rawProfileUrl"
+            else -> "https://shrisanatanam.com/sangam/$uname"
+        }
+        val detectedType = extractJsString(profileJsBlock, "accountType")
+            .ifBlank { extractJsString(profileJsBlock, "profileType") }
+            .ifBlank { extractJsString(profileJsBlock, "type") }
+            .ifBlank {
+                when {
+                    html.contains("देवालय", ignoreCase = true) && html.contains("deity", ignoreCase = true) -> "deity"
+                    html.contains("विभूति", ignoreCase = true) && html.contains("vibhuti", ignoreCase = true) -> "professional"
+                    else -> "user"
+                }
+            }
         val coverUrl = resolveMedia(extractJsString(profileJsBlock, "cover"))
         val avatarUrl = resolveMedia(extractJsString(profileJsBlock, "avatar"))
         val postsCount = extractJsInt(profileJsBlock, "posts")
@@ -265,6 +295,8 @@ object SangamUserProfileRepository {
             recentPosts = recentPosts,
             drishyaPosts = drishyaPosts,
             profileUrl = profileUrl,
+            profileType = detectedType,
+            isOrganisation = detectedType.equals("organisation", ignoreCase = true),
             isUnavailable = false,
             isFromServer = true
         )

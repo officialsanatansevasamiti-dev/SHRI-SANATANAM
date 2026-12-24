@@ -535,7 +535,12 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                                 prof.copy(
                                     isFollowing = res.isFollowing,
                                     followersCount = nextFollowers,
-                                    sangamId = if (prof.sangamId > 0L) prof.sangamId else res.resolvedAccountId
+                                    sangamId = if (prof.sangamId > 0L) prof.sangamId else res.resolvedAccountId,
+                                    orgProfile = prof.orgProfile?.copy(
+                                        isFollowing = res.isFollowing,
+                                        followersCount = nextFollowers,
+                                        sangamId = if (prof.orgProfile.sangamId > 0L) prof.orgProfile.sangamId else res.resolvedAccountId
+                                    )
                                 )
                             } else prof
                         }
@@ -620,7 +625,9 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                 followersCount = owner.followers,
                 isOwnProfile = isLikelyOwn,
                 isFollowing = knownPosts.firstOrNull()?.isFollowed ?: false,
-                profileUrl = "https://shrisanatanam.com/sangam/$cleanUser"
+                profileUrl = "https://shrisanatanam.com/sangam/$cleanUser",
+                profileType = owner.type.ifBlank { "user" },
+                isOrganisation = owner.type.equals("organisation", ignoreCase = true)
             )
         } ?: if (isLikelyOwn && cachedOwn != null) {
             val locParts = listOf(cachedOwn.tahsil, cachedOwn.district, cachedOwn.state, cachedOwn.country)

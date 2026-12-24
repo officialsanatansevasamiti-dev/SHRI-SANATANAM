@@ -70,6 +70,9 @@ data class SangamUserProfileData(
     val drishyaPosts: List<SangamUserPostTile> = emptyList(),
     val idCardData: SangamRoyalIdCardData? = null,
     val profileUrl: String = "https://shrisanatanam.com/sangam/$username",
+    val profileType: String = "user",
+    val isOrganisation: Boolean = false,
+    val orgProfile: SangamOrgProfileData? = null,
     val isUnavailable: Boolean = false,
     val isFromServer: Boolean = false
 ) {

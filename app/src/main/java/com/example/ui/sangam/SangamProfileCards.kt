@@ -881,27 +881,45 @@ fun SangamShareQrCardView(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var styledQrBitmap by remember(profile.profileUrl) { mutableStateOf<Bitmap?>(null) }
+    val canonicalProfileUrl = remember(profile.profileUrl, profile.username) {
+        SangamProfileCardUtils.canonicalSangamProfileUrl(profile.profileUrl, profile.username)
+    }
+    var styledQrBitmap by remember(canonicalProfileUrl) { mutableStateOf<Bitmap?>(null) }
     var isBusy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(profile.profileUrl) {
+    LaunchedEffect(canonicalProfileUrl) {
         styledQrBitmap = withContext(Dispatchers.Default) {
             runCatching {
                 val logo = SangamProfileCardUtils.loadDefaultLogoBitmap(context)
-                SangamProfileCardUtils.generateStyledShareQrBitmap(profile.profileUrl, 540, logo)
+                SangamProfileCardUtils.generateStyledShareQrBitmap(canonicalProfileUrl, 600, logo)
             }.getOrNull()
         }
     }
 
     val displayName = profile.displayNameForLang(isHi)
     val displayBio = profile.bio.ifBlank {
-        if (isHi) "सनातन सेवा समिति सदस्य" else "Sanatan Seva Samiti Member"
-    }
-    val shareMessage = remember(displayName, profile.profileUrl, isHi) {
-        if (isHi) {
-            "🙏 नमस्कार!\n\nमैंने अपनी डिजिटल प्रोफ़ाइल श्री सनातनम् | संगम पर साझा की है।\n\n$displayName\n\nइस प्रोफ़ाइल पर परिचय, गतिविधियाँ एवं योगदान देखें।\n\n⚜️ श्री सनातनम् — संस्कार, संस्कृति और सेवा का संगम। ⚜️\n\n🔗 मेरी प्रोफ़ाइल: ${profile.profileUrl}"
+        if (profile.isOrganisation || profile.profileType.equals("organisation", ignoreCase = true)) {
+            if (isHi) "सनातन सेवा समिति संगठन" else "Sanatan Seva Samiti Organisation"
         } else {
-            "🙏 Namaste!\n\nI have shared my digital profile on Shri Sanatanam | Sangam.\n\n$displayName\n\nView introduction, activities and contributions on this profile.\n\n⚜️ Shri Sanatanam — Sanskar, Culture & Service. ⚜️\n\n🔗 My profile: ${profile.profileUrl}"
+            if (isHi) "सनातन सेवा समिति सदस्य" else "Sanatan Seva Samiti Member"
+        }
+    }
+    val typeBadgeLabel = remember(profile.isOrganisation, profile.profileType, isHi) {
+        when {
+            profile.isOrganisation || profile.profileType.equals("organisation", ignoreCase = true) ->
+                if (isHi) "संगठन प्रोफ़ाइल" else "Organisation"
+            profile.profileType.equals("deity", ignoreCase = true) ->
+                if (isHi) "देवालय प्रोफ़ाइल" else "Deity Profile"
+            profile.profileType.contains("professional", ignoreCase = true) ->
+                if (isHi) "विभूति प्रोफ़ाइल" else "Vibhuti Profile"
+            else -> ""
+        }
+    }
+    val shareMessage = remember(displayName, canonicalProfileUrl, isHi) {
+        if (isHi) {
+            "🙏 नमस्कार!\n\nमैंने अपनी डिजिटल प्रोफ़ाइल श्री सनातनम् | संगम पर साझा की है।\n\n$displayName\n\nइस प्रोफ़ाइल पर परिचय, गतिविधियाँ एवं योगदान देखें।\n\n⚜️ श्री सनातनम् — संस्कार, संस्कृति और सेवा का संगम। ⚜️\n\n🔗 मेरी प्रोफ़ाइल: $canonicalProfileUrl"
+        } else {
+            "🙏 Namaste!\n\nI have shared my digital profile on Shri Sanatanam | Sangam.\n\n$displayName\n\nView introduction, activities and contributions on this profile.\n\n⚜️ Shri Sanatanam — Sanskar, Culture & Service. ⚜️\n\n🔗 My profile: $canonicalProfileUrl"
         }
     }
 
@@ -981,6 +999,27 @@ fun SangamShareQrCardView(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (typeBadgeLabel.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0x33FFD54F))
+                                    .border(0.8.dp, Color(0xFFFFD54F).copy(alpha = 0.7f), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = typeBadgeLabel,
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.5.sp,
+                                        color = Color(0xFFFFF8E1)
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                     Text("⚜", color = Color(0xFFFFD54F).copy(alpha = 0.85f), fontSize = 17.sp)
                 }
@@ -1016,11 +1055,12 @@ fun SangamShareQrCardView(
                     // Corner-bracketed white QR Frame with Lemon-Yellow Styled QR
                     Box(
                         modifier = Modifier
-                            .size(236.dp)
+                            .size(244.dp)
                             .shadow(8.dp, RoundedCornerShape(18.dp), ambientColor = Color(0xFFE65100).copy(alpha = 0.25f))
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.White)
-                            .border(2.dp, Color(0xFFFF6F00), RoundedCornerShape(18.dp)),
+                            .border(2.dp, Color(0xFFFF6F00), RoundedCornerShape(18.dp))
+                            .testTag("share_card_qr_frame"),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1037,10 +1077,11 @@ fun SangamShareQrCardView(
                         if (styledQrBitmap != null) {
                             Image(
                                 bitmap = styledQrBitmap!!.asImageBitmap(),
-                                contentDescription = "Profile QR Code",
+                                contentDescription = "Profile QR Code for $canonicalProfileUrl",
                                 modifier = Modifier
-                                    .size(210.dp)
+                                    .size(220.dp)
                                     .clip(RoundedCornerShape(10.dp))
+                                    .testTag("share_card_qr_image")
                             )
                         } else {
                             CircularProgressIndicator(color = Color(0xFFD84315))
@@ -1052,6 +1093,37 @@ fun SangamShareQrCardView(
                         text = if (isHi) "प्रोफ़ाइल देखने के लिए QR स्कैन करें" else "Scan QR to view profile on Sangam",
                         style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, color = Color(0xFFBF360C))
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        onClick = {
+                            QrAndCardHelper.copyToClipboard(
+                                context,
+                                "Profile Link",
+                                canonicalProfileUrl,
+                                if (isHi) "प्रोफ़ाइल लिंक कॉपी हो गया ✓" else "Profile link copied ✓"
+                            )
+                            onToast(if (isHi) "प्रोफ़ाइल लिंक कॉपी हो गया ✓" else "Profile link copied ✓")
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFFFFF8E1),
+                        border = BorderStroke(1.dp, Color(0xFFFFB74D)),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("share_card_link_chip")
+                    ) {
+                        Text(
+                            text = canonicalProfileUrl.removePrefix("https://").removePrefix("http://"),
+                            style = TextStyle(
+                                fontFamily = PoppinsFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF6D4C41)
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 // Dashed App Footer Strip

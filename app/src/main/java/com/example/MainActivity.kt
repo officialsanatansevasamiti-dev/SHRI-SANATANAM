@@ -190,6 +190,7 @@ fun ShriSanatanamAppFlow(
     var lastOpenedGranthalayTargetUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSangamDestination by remember { mutableStateOf<SangamDestination?>(null) }
     var pendingSangamPostTarget by remember { mutableStateOf<SanatanamDeepLinkTarget.SangamPostOrUser?>(null) }
+    var pendingSangamProfileUsername by remember { mutableStateOf<String?>(null) }
     var pendingReferralCode by rememberSaveable { mutableStateOf("") }
     var activeLanguage by rememberSaveable { mutableStateOf(AppLanguage.HI) }
     var seedProfile by remember { mutableStateOf<DashboardProfile?>(null) }
@@ -447,6 +448,10 @@ fun ShriSanatanamAppFlow(
                         SamitiScreen(
                             onBackClick = {
                                 stage = AppStage.HOME
+                            },
+                            onOpenOrgProfile = { orgUsername ->
+                                pendingSangamProfileUsername = orgUsername
+                                stage = AppStage.SANGAM
                             }
                         )
                     }
@@ -684,9 +689,11 @@ fun ShriSanatanamAppFlow(
                         },
                         initialDestination = pendingSangamDestination,
                         initialPostTarget = pendingSangamPostTarget,
+                        initialProfileUsername = pendingSangamProfileUsername,
                         onDeepLinkConsumed = {
                             pendingSangamDestination = null
                             pendingSangamPostTarget = null
+                            pendingSangamProfileUsername = null
                         }
                     )
                 }

@@ -27,6 +27,7 @@ fun SangamPortalScreen(
     onOpenLogin: () -> Unit,
     initialDestination: SangamDestination? = null,
     initialPostTarget: SanatanamDeepLinkTarget.SangamPostOrUser? = null,
+    initialProfileUsername: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
     sangamViewModel: SangamViewModel = viewModel()
@@ -35,8 +36,17 @@ fun SangamPortalScreen(
     val uiState by sangamViewModel.uiState.collectAsStateWithLifecycle()
     val isLoggedIn = SanatanamNetworkClient.isLoggedIn(context)
 
-    LaunchedEffect(initialDestination, initialPostTarget) {
-        if (initialPostTarget != null) {
+    LaunchedEffect(initialDestination, initialPostTarget, initialProfileUsername) {
+        if (!initialProfileUsername.isNullOrBlank()) {
+            sangamViewModel.openUserProfile(
+                username = initialProfileUsername,
+                seedProfile = com.example.data.SangamOrgProfileData(
+                    username = initialProfileUsername.trim().trimStart('@'),
+                    isFromServer = false
+                ).toShareableUserProfileData()
+            )
+            onDeepLinkConsumed()
+        } else if (initialPostTarget != null) {
             sangamViewModel.openDeepLinkPostOrUser(
                 postId = initialPostTarget.postId,
                 username = initialPostTarget.username,
@@ -58,30 +68,69 @@ fun SangamPortalScreen(
     if (uiState.currentDestination == SangamDestination.USER_PROFILE) {
         val isHi = SanatanamNetworkClient.loadCachedProfile(context)?.preferredLanguage?.equals("en", ignoreCase = true) != true
         val activeUserKey = uiState.activeProfileUsername.trim().lowercase()
-        SangamUserProfileScreen(
-            username = uiState.activeProfileUsername,
-            profile = uiState.userProfileData,
-            isLoading = uiState.isProfileLoading,
-            errorMessage = uiState.profileError,
-            isFollowBusy = uiState.followBusyUsernames.contains(activeUserKey),
-            isHi = isHi,
-            onBackClick = {
-                if (!sangamViewModel.navigateBack()) {
-                    onOpenSanatanamHome()
-                }
-            },
-            onRetry = { sangamViewModel.retryActiveProfile() },
-            onToggleFollow = { sangamViewModel.toggleActiveProfileFollow(onRequireLogin = onOpenLogin) },
-            onOpenDashboard = onOpenDashboard,
-            onOpenSearch = { sangamViewModel.navigateTo(SangamDestination.SEARCH) },
-            onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
-            onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
-            followBusyUsernames = uiState.followBusyUsernames,
-            onFollowSuggestion = { uname ->
-                sangamViewModel.toggleFollow(uname, 0L, onRequireLogin = onOpenLogin)
-            },
-            modifier = modifier
-        )
+        val loadedProfile = uiState.userProfileData
+        if (loadedProfile != null && (loadedProfile.isOrganisation || loadedProfile.orgProfile != null)) {
+            val orgData = loadedProfile.orgProfile ?: com.example.data.SangamOrgProfileData(
+                username = loadedProfile.username.ifBlank { uiState.activeProfileUsername },
+                sangamId = loadedProfile.sangamId,
+                nameHi = loadedProfile.nameHi,
+                nameEn = loadedProfile.nameEn,
+                profilePhotoUrl = loadedProfile.profilePhotoUrl,
+                coverPhotoUrl = loadedProfile.coverPhotoUrl,
+                bio = loadedProfile.bio,
+                locationText = loadedProfile.locationText,
+                postsCount = loadedProfile.postsCount,
+                followersCount = loadedProfile.followersCount,
+                followingCount = loadedProfile.followingCount,
+                isFollowing = loadedProfile.isFollowing,
+                isOwnProfile = loadedProfile.isOwnProfile,
+                recentPosts = loadedProfile.recentPosts,
+                drishyaPosts = loadedProfile.drishyaPosts,
+                profileUrl = loadedProfile.profileUrl,
+                isFromServer = loadedProfile.isFromServer,
+                isUnavailable = loadedProfile.isUnavailable
+            )
+            SangamOrgProfileScreen(
+                org = orgData,
+                isLoading = uiState.isProfileLoading,
+                isFollowBusy = uiState.followBusyUsernames.contains(activeUserKey),
+                isHi = isHi,
+                onBackClick = {
+                    if (!sangamViewModel.navigateBack()) {
+                        onOpenSanatanamHome()
+                    }
+                },
+                onToggleFollow = { sangamViewModel.toggleActiveProfileFollow(onRequireLogin = onOpenLogin) },
+                onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
+                onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
+                modifier = modifier
+            )
+        } else {
+            SangamUserProfileScreen(
+                username = uiState.activeProfileUsername,
+                profile = loadedProfile,
+                isLoading = uiState.isProfileLoading,
+                errorMessage = uiState.profileError,
+                isFollowBusy = uiState.followBusyUsernames.contains(activeUserKey),
+                isHi = isHi,
+                onBackClick = {
+                    if (!sangamViewModel.navigateBack()) {
+                        onOpenSanatanamHome()
+                    }
+                },
+                onRetry = { sangamViewModel.retryActiveProfile() },
+                onToggleFollow = { sangamViewModel.toggleActiveProfileFollow(onRequireLogin = onOpenLogin) },
+                onOpenDashboard = onOpenDashboard,
+                onOpenSearch = { sangamViewModel.navigateTo(SangamDestination.SEARCH) },
+                onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
+                onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
+                followBusyUsernames = uiState.followBusyUsernames,
+                onFollowSuggestion = { uname ->
+                    sangamViewModel.toggleFollow(uname, 0L, onRequireLogin = onOpenLogin)
+                },
+                modifier = modifier
+            )
+        }
     } else {
         SangamShell(
             uiState = uiState,

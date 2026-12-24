@@ -43,124 +43,220 @@ import java.io.FileOutputStream
 object SangamProfileCardUtils {
 
     /**
+     * Always resolves a clean, scannable canonical Sangam profile URL:
+     * https://shrisanatanam.com/sangam/{username}
+     */
+    fun canonicalSangamProfileUrl(rawUrl: String?, username: String): String {
+        val cleanUser = username.trim().trimStart('@')
+        val unescaped = rawUrl.orEmpty()
+            .replace("\\/", "/")
+            .trim()
+        val candidate = when {
+            unescaped.startsWith("https://", ignoreCase = true) -> unescaped
+            unescaped.startsWith("http://shrisanatanam.com", ignoreCase = true) ->
+                "https://" + unescaped.removePrefix("http://").removePrefix("HTTP://")
+            unescaped.startsWith("http://", ignoreCase = true) -> unescaped
+            unescaped.startsWith("/") -> "https://shrisanatanam.com$unescaped"
+            unescaped.startsWith("shrisanatanam.com", ignoreCase = true) -> "https://$unescaped"
+            cleanUser.isNotBlank() -> {
+                val enc = java.net.URLEncoder.encode(cleanUser, "UTF-8").replace("+", "%20")
+                "https://shrisanatanam.com/sangam/$enc"
+            }
+            else -> "https://shrisanatanam.com/sangam/"
+        }
+        return candidate.ifBlank { "https://shrisanatanam.com/sangam/" }
+    }
+
+    /**
      * Exact styled QR matching /sangam/profile/share/index.php:
-     * Lemon yellow background (#FFF59D), rounded gradient red-orange dots (#B71C1C -> #D84315),
-     * extra-rounded dark maroon eyes (#8E0000), and circular center Shri Sanatanam logo.
+     * Lemon yellow background (#FFF59D), rounded high-contrast red dots (#7F0000 -> #B71C1C),
+     * crisp rounded dark maroon eyes (#6A0000), quiet zone, and compact circular center logo
+     * rendered directly via pixel buffer for razor-sharp, 100% reliable scanning everywhere.
      */
     fun generateStyledShareQrBitmap(
         content: String,
         sizePx: Int,
         centerLogo: Bitmap?
     ): Bitmap {
+        val safeContent = content.replace("\\/", "/").trim()
+            .ifBlank { "https://shrisanatanam.com/sangam/" }
         val hints = mapOf(
             EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
-            EncodeHintType.MARGIN to 1,
+            EncodeHintType.MARGIN to 2,
             EncodeHintType.CHARACTER_SET to "UTF-8"
         )
-        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
+        val matrix = QRCodeWriter().encode(safeContent, BarcodeFormat.QR_CODE, 0, 0, hints)
         val modules = matrix.width
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
 
-        // Lemon-yellow background (#FFF59D)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.parseColor("#FFF59D")
-        }
-        canvas.drawRoundRect(
-            RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
-            sizePx * 0.04f,
-            sizePx * 0.04f,
-            bgPaint
-        )
+        val yellowBg = AndroidColor.parseColor("#FFF59D")
+        val redStartR = 0x7F; val redStartG = 0x00; val redStartB = 0x00
+        val redEndR = 0xB7; val redEndG = 0x1C; val redEndB = 0x1C
+        val eyeColor = AndroidColor.parseColor("#6A0000")
+        val ringColor = AndroidColor.parseColor("#B71C1C")
 
-        val quietMargin = sizePx * 0.06f
+        val pixels = IntArray(sizePx * sizePx) { yellowBg }
+
+        val quietMargin = sizePx * 0.04f
         val drawSize = sizePx - quietMargin * 2f
         val cell = drawSize / modules
 
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, sizePx.toFloat(), sizePx.toFloat(),
-                AndroidColor.parseColor("#B71C1C"),
-                AndroidColor.parseColor("#D84315"),
-                Shader.TileMode.CLAMP
-            )
-        }
-        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.parseColor("#8E0000")
-        }
-
-        // Helper to test if module is inside a 7x7 finder eye pattern
-        fun isFinder(x: Int, y: Int): Boolean =
-            (x < 7 && y < 7) || (x >= modules - 7 && y < 7) || (x < 7 && y >= modules - 7)
-
-        // Hide dots under center circular logo
-        val logoRadius = sizePx * 0.165f
-        val cx = sizePx / 2f
-        val cy = sizePx / 2f
-
+        // Detect actual QR finder bounds inside matrix (with MARGIN=2)
+        var minX = modules
+        var minY = modules
+        var maxX = -1
+        var maxY = -1
         for (y in 0 until modules) {
             for (x in 0 until modules) {
-                if (!matrix.get(x, y)) continue
-                if (isFinder(x, y)) continue
-                val left = quietMargin + x * cell
-                val top = quietMargin + y * cell
-                val mx = left + cell / 2f
-                val my = top + cell / 2f
-                val dx = mx - cx
-                val dy = my - cy
-                if (centerLogo != null && (dx * dx + dy * dy) < (logoRadius + cell * 0.8f) * (logoRadius + cell * 0.8f)) {
-                    continue
+                if (matrix.get(x, y)) {
+                    if (x < minX) minX = x
+                    if (y < minY) minY = y
+                    if (x > maxX) maxX = x
+                    if (y > maxY) maxY = y
                 }
-                val pad = cell * 0.09f
-                canvas.drawRoundRect(
-                    RectF(left + pad, top + pad, left + cell - pad, top + cell - pad),
-                    cell * 0.38f,
-                    cell * 0.38f,
-                    dotPaint
-                )
+            }
+        }
+        val fMinX = if (maxX >= minX) minX else 0
+        val fMinY = if (maxY >= minY) minY else 0
+        val fMaxX = if (maxX >= minX) maxX - 6 else modules - 7
+        val fMaxY = if (maxY >= minY) maxY - 6 else modules - 7
+
+        fun isFinder(mx: Int, my: Int): Boolean =
+            (mx in fMinX..(fMinX + 6) && my in fMinY..(fMinY + 6)) ||
+                (mx in fMaxX..(fMaxX + 6) && my in fMinY..(fMinY + 6)) ||
+                (mx in fMinX..(fMinX + 6) && my in fMaxY..(fMaxY + 6))
+
+        fun insideRoundRect(px: Float, py: Float, l: Float, t: Float, r: Float, b: Float, rad: Float): Boolean {
+            if (px < l || px > r || py < t || py > b) return false
+            val cr = rad.coerceAtMost((r - l) / 2f).coerceAtMost((b - t) / 2f)
+            val cx = when {
+                px < l + cr -> l + cr
+                px > r - cr -> r - cr
+                else -> return true
+            }
+            val cy = when {
+                py < t + cr -> t + cr
+                py > b - cr -> b - cr
+                else -> return true
+            }
+            val dx = px - cx
+            val dy = py - cy
+            return dx * dx + dy * dy <= cr * cr
+        }
+
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+        // Compact circular center logo (~22% width) stays safely inside ECC-H recovery margin
+        val logoRadius = sizePx * 0.112f
+        val clearRadius = logoRadius + cell * 0.25f
+        val clearRadiusSq = clearRadius * clearRadius
+
+        // 1) Draw rounded red-gradient QR data modules
+        val pad = cell * 0.03f
+        val dotCorner = cell * 0.24f
+        for (my in 0 until modules) {
+            for (mx in 0 until modules) {
+                if (!matrix.get(mx, my) || isFinder(mx, my)) continue
+                val l = quietMargin + mx * cell
+                val t = quietMargin + my * cell
+                val modCx = l + cell / 2f
+                val modCy = t + cell / 2f
+                if (centerLogo != null) {
+                    val ddx = modCx - cx
+                    val ddy = modCy - cy
+                    if (ddx * ddx + ddy * ddy < clearRadiusSq) continue
+                }
+                val progress = ((mx + my).toFloat() / (modules * 2f)).coerceIn(0f, 1f)
+                val rr = (redStartR + (redEndR - redStartR) * progress).toInt()
+                val gg = (redStartG + (redEndG - redStartG) * progress).toInt()
+                val bb = (redStartB + (redEndB - redStartB) * progress).toInt()
+                val dotColor = AndroidColor.rgb(rr, gg, bb)
+
+                val x0 = (l + pad).toInt().coerceAtLeast(0)
+                val y0 = (t + pad).toInt().coerceAtLeast(0)
+                val x1 = (l + cell - pad).toInt().coerceAtMost(sizePx - 1)
+                val y1 = (t + cell - pad).toInt().coerceAtMost(sizePx - 1)
+                for (py in y0..y1) {
+                    val rowOff = py * sizePx
+                    for (px in x0..x1) {
+                        if (insideRoundRect(px + 0.5f, py + 0.5f, l + pad, t + pad, l + cell - pad, t + cell - pad, dotCorner)) {
+                            pixels[rowOff + px] = dotColor
+                        }
+                    }
+                }
             }
         }
 
-        // Draw 3 extra-rounded finder eyes (#8E0000)
+        // 2) Draw 3 crisp rounded dark maroon finder eyes (#6A0000)
         fun drawEye(startX: Int, startY: Int) {
             val l = quietMargin + startX * cell
             val t = quietMargin + startY * cell
             val outer = cell * 7f
-            canvas.drawRoundRect(RectF(l, t, l + outer, t + outer), cell * 1.9f, cell * 1.9f, eyePaint)
-            canvas.drawRoundRect(
-                RectF(l + cell, t + cell, l + outer - cell, t + outer - cell),
-                cell * 1.25f,
-                cell * 1.25f,
-                bgPaint
-            )
-            val innerL = l + cell * 2f
-            val innerT = t + cell * 2f
-            val inner = cell * 3f
-            canvas.drawOval(RectF(innerL, innerT, innerL + inner, innerT + inner), eyePaint)
+            val x0 = l.toInt().coerceAtLeast(0)
+            val y0 = t.toInt().coerceAtLeast(0)
+            val x1 = (l + outer).toInt().coerceAtMost(sizePx - 1)
+            val y1 = (t + outer).toInt().coerceAtMost(sizePx - 1)
+            for (py in y0..y1) {
+                val rowOff = py * sizePx
+                for (px in x0..x1) {
+                    val fx = px + 0.5f
+                    val fy = py + 0.5f
+                    val inOuter = insideRoundRect(fx, fy, l, t, l + outer, t + outer, cell * 0.9f)
+                    if (!inOuter) continue
+                    val inGap = insideRoundRect(fx, fy, l + cell, t + cell, l + outer - cell, t + outer - cell, cell * 0.55f)
+                    val inInner = insideRoundRect(fx, fy, l + cell * 2f, t + cell * 2f, l + cell * 5f, t + cell * 5f, cell * 0.55f)
+                    pixels[rowOff + px] = if (inInner || !inGap) eyeColor else yellowBg
+                }
+            }
         }
-        drawEye(0, 0)
-        drawEye(modules - 7, 0)
-        drawEye(0, modules - 7)
+        drawEye(fMinX, fMinY)
+        drawEye(fMaxX, fMinY)
+        drawEye(fMinX, fMaxY)
 
-        // Draw circular logo in center with #D84315 border
+        // 3) Draw center circular logo + crisp border ring directly into pixels
         if (centerLogo != null) {
-            val whitePadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.parseColor("#FFF59D")
-            }
-            canvas.drawCircle(cx, cy, logoRadius + 6f, whitePadPaint)
+            val haloR = logoRadius + 4f
+            val ringInnerR = (logoRadius - (sizePx * 0.008f).coerceAtLeast(2f)).coerceAtLeast(1f)
+            val logoDiam = (ringInnerR * 2f).toInt().coerceAtLeast(1)
+            val srcMin = minOf(centerLogo.width, centerLogo.height).coerceAtLeast(1)
+            val srcL = (centerLogo.width - srcMin) / 2
+            val srcT = (centerLogo.height - srcMin) / 2
+            val scaledLogo = runCatching {
+                Bitmap.createScaledBitmap(
+                    Bitmap.createBitmap(centerLogo, srcL, srcT, srcMin, srcMin),
+                    logoDiam,
+                    logoDiam,
+                    true
+                )
+            }.getOrNull()
 
-            val logoSize = (logoRadius * 2f).toInt().coerceAtLeast(16)
-            val circular = cropCircularBitmap(centerLogo, logoSize)
-            canvas.drawBitmap(circular, cx - logoRadius, cy - logoRadius, null)
-
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.parseColor("#D84315")
-                style = Paint.Style.STROKE
-                strokeWidth = (sizePx * 0.012f).coerceAtLeast(3f)
+            val x0 = (cx - haloR).toInt().coerceAtLeast(0)
+            val y0 = (cy - haloR).toInt().coerceAtLeast(0)
+            val x1 = (cx + haloR).toInt().coerceAtMost(sizePx - 1)
+            val y1 = (cy + haloR).toInt().coerceAtMost(sizePx - 1)
+            for (py in y0..y1) {
+                val rowOff = py * sizePx
+                val dy = py + 0.5f - cy
+                for (px in x0..x1) {
+                    val dx = px + 0.5f - cx
+                    val distSq = dx * dx + dy * dy
+                    if (distSq > haloR * haloR) continue
+                    when {
+                        distSq > logoRadius * logoRadius -> pixels[rowOff + px] = yellowBg
+                        distSq > ringInnerR * ringInnerR -> pixels[rowOff + px] = ringColor
+                        scaledLogo != null -> {
+                            val lx = (px - (cx - ringInnerR)).toInt().coerceIn(0, scaledLogo.width - 1)
+                            val ly = (py - (cy - ringInnerR)).toInt().coerceIn(0, scaledLogo.height - 1)
+                            val sp = scaledLogo.getPixel(lx, ly)
+                            pixels[rowOff + px] = if (AndroidColor.alpha(sp) > 120) sp else yellowBg
+                        }
+                        else -> pixels[rowOff + px] = yellowBg
+                    }
+                }
             }
-            canvas.drawCircle(cx, cy, logoRadius, ringPaint)
         }
 
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
         return bitmap
     }
 
@@ -307,6 +403,24 @@ object SangamProfileCardUtils {
         }
         c.drawText(bioLine, 174f, 134f, subPaint)
 
+        val typeBadgeText = when {
+            profile.isOrganisation || profile.profileType.equals("organisation", ignoreCase = true) ->
+                if (isHi) "संगठन प्रोफ़ाइल" else "Organisation"
+            profile.profileType.equals("deity", ignoreCase = true) ->
+                if (isHi) "देवालय प्रोफ़ाइल" else "Deity Profile"
+            profile.profileType.contains("professional", ignoreCase = true) ->
+                if (isHi) "विभूति प्रोफ़ाइल" else "Vibhuti Profile"
+            else -> ""
+        }
+        if (typeBadgeText.isNotBlank()) {
+            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = AndroidColor.parseColor("#FFD54F")
+                textSize = 21f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            c.drawText(typeBadgeText, 174f, 162f, badgePaint)
+        }
+
         // MY PROFILE QR badge
         val badgeW = 360f
         val badgeL = (w - badgeW) / 2f
@@ -349,22 +463,30 @@ object SangamProfileCardUtils {
                 strokeWidth = 5f
             }
         )
-        val qrBmp = generateStyledShareQrBitmap(profile.profileUrl, 530, logo)
+        val canonicalUrl = canonicalSangamProfileUrl(profile.profileUrl, profile.username)
+        val qrBmp = generateStyledShareQrBitmap(canonicalUrl, 530, logo)
         c.drawBitmap(qrBmp, 215f, 361f, null)
 
-        // Scan hint
+        // Scan hint + visible canonical link
         val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = AndroidColor.parseColor("#BF360C")
-            textSize = 28f
+            textSize = 27f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         c.drawText(
             if (isHi) "प्रोफ़ाइल देखने के लिए QR स्कैन करें" else "Scan QR to view profile on Sangam",
             w / 2f,
-            974f,
+            966f,
             hintPaint
         )
+        val urlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.parseColor("#6D4C41")
+            textSize = 20f
+            textAlign = Paint.Align.CENTER
+        }
+        val shortDisplayUrl = canonicalUrl.removePrefix("https://").removePrefix("http://").take(48)
+        c.drawText(shortDisplayUrl, w / 2f, 996f, urlPaint)
 
         // Dashed App Footer Strip
         val footRect = RectF(38f, 1012f, w - 38f, 1142f)

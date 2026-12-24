@@ -44,6 +44,7 @@ import com.example.util.QrAndCardHelper
 @Composable
 fun SamitiScreen(
     onBackClick: () -> Unit,
+    onOpenOrgProfile: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
@@ -65,7 +66,17 @@ fun SamitiScreen(
     }
 
     val openUrl: (String) -> Unit = { url ->
-        QrAndCardHelper.openExternalUrl(context, url)
+        val profilePrefix = "https://shrisanatanam.com/sangam/"
+        if (onOpenOrgProfile != null && url.startsWith(profilePrefix, ignoreCase = true)) {
+            val slug = url.substringAfter(profilePrefix).substringBefore('?').substringBefore('/').trim()
+            if (slug.isNotBlank()) {
+                onOpenOrgProfile(slug)
+            } else {
+                QrAndCardHelper.openExternalUrl(context, url)
+            }
+        } else {
+            QrAndCardHelper.openExternalUrl(context, url)
+        }
     }
 
     val dialPhone: () -> Unit = {
