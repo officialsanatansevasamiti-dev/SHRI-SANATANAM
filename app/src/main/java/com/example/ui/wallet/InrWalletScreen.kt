@@ -117,6 +117,9 @@ fun InrWalletScreen(
                 onWithdrawMoneyClick = { walletViewModel.toggleWithdrawPanel() }
             )
 
+            // Transparent Purpose & Policy Clarification Card
+            WalletPurposeNoticeCard(strings = strings)
+
             // Inline Feedback Banner (Success / Validation Error)
             uiState.bannerMessage?.let { msg ->
                 WalletBannerAlert(

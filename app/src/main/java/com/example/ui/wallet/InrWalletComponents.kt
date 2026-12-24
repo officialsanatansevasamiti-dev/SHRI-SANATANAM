@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.SouthWest
@@ -1067,5 +1068,73 @@ private fun ConsentCheckboxRow(
                 .weight(1f)
                 .padding(top = 8.dp, end = 6.dp)
         )
+    }
+}
+
+@Composable
+fun WalletPurposeNoticeCard(
+    strings: InrWalletStrings,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFFFFF4E6),
+        border = BorderStroke(1.dp, WalletGoldBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("wallet_purpose_notice_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = strings.walletPurposeTitle,
+                    tint = WalletCardMid,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = strings.walletPurposeTitle,
+                    style = TextStyle(
+                        fontFamily = TiroDevanagariFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = WalletInkDark
+                    )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(WalletCardMid.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = strings.walletPurposeBadge,
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.5.sp,
+                        color = WalletCardRedStart
+                    )
+                )
+            }
+            Text(
+                text = strings.walletPurposeBody,
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = WalletInkMuted
+                )
+            )
+        }
     }
 }

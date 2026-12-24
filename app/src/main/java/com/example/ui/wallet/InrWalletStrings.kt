@@ -55,7 +55,10 @@ data class InrWalletStrings(
     val filterPending: String,
     val filterApproved: String,
     val filterRejectedFailed: String,
-    val emptyFilteredTxHistory: String
+    val emptyFilteredTxHistory: String,
+    val walletPurposeBadge: String,
+    val walletPurposeTitle: String,
+    val walletPurposeBody: String
 ) {
     fun statusText(status: WalletTxStatus): String = when (status) {
         WalletTxStatus.PENDING -> statusPending
@@ -139,7 +142,10 @@ data class InrWalletStrings(
             filterPending = "प्रतीक्षाधीन",
             filterApproved = "स्वीकृत",
             filterRejectedFailed = "अस्वीकृत / असफल",
-            emptyFilteredTxHistory = "इस फ़िल्टर में कोई लेन-देन नहीं है।"
+            emptyFilteredTxHistory = "इस फ़िल्टर में कोई लेन-देन नहीं है।",
+            walletPurposeBadge = "बैंकिंग / लोन / निवेश सेवा नहीं",
+            walletPurposeTitle = "वॉलेट का उद्देश्य एवं स्पष्टीकरण",
+            walletPurposeBody = "यह कोई बैंकिंग, लोन, स्टॉक ट्रेडिंग, निवेश या क्रिप्टो वॉलेट नहीं है। श्री सनातनम् वॉलेट केवल इस प्लेटफ़ॉर्म के भीतर सदस्यता (Membership), ज्योतिष सेवाओं और भविष्य में आने वाली ई-कॉमर्स सेवाओं के उपयोग के लिए रखा गया है। सभी अनुरोध केवल उपयोगकर्ता की अपनी इच्छा से किए जाते हैं।"
         )
 
         val EN = InrWalletStrings(
@@ -197,7 +203,10 @@ data class InrWalletStrings(
             filterPending = "Pending",
             filterApproved = "Approved",
             filterRejectedFailed = "Rejected / Failed",
-            emptyFilteredTxHistory = "No transactions match this filter."
+            emptyFilteredTxHistory = "No transactions match this filter.",
+            walletPurposeBadge = "Not a banking / loan / investment service",
+            walletPurposeTitle = "Wallet Purpose & Clarification",
+            walletPurposeBody = "This is not a banking, lending, stock trading, investment, or cryptocurrency wallet. The Shri Sanatanam Wallet is intended solely for platform memberships, Vedic astrology services, and future e-commerce offerings within Shri Sanatanam. All requests are strictly voluntary and user-initiated."
         )
     }
 }
