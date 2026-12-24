@@ -81,6 +81,7 @@ import com.example.ui.registration.SamitiRegistrationScreen
 import com.example.ui.registration.SanatanamRegistrationScreen
 import com.example.ui.adcenter.AdCenterScreen
 import com.example.ui.astrology.VedicAstrologyScreen
+import com.example.ui.samiti.SamitiScreen
 import com.example.ui.sangam.SangamPortalScreen
 import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.PoppinsFontFamily
@@ -165,6 +166,7 @@ private enum class AppStage {
     GRANTHALAY,
     SANGAM,
     VEDIC_ASTROLOGY,
+    SAMITI,
     AD_CENTER,
     DELETE_ACCOUNT,
     EDIT_PROFILE
@@ -295,11 +297,14 @@ fun ShriSanatanamAppFlow(
         )
     }
 
-    val isAuthenticatedStage = stage == AppStage.HOME || stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET
+    val isAuthenticatedStage = stage == AppStage.HOME ||
+        stage == AppStage.DASHBOARD ||
+        stage == AppStage.INR_WALLET ||
+        stage == AppStage.SAMITI
 
     if (isAuthenticatedStage) {
         val syncedProfile = seedProfile ?: headerProfile
-        BackHandler(enabled = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET) {
+        BackHandler(enabled = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET || stage == AppStage.SAMITI) {
             if (stage == AppStage.INR_WALLET) {
                 if (inrWalletReturnStage == AppStage.GRANTHALAY) {
                     granthalayWalletReturnTick++
@@ -312,7 +317,7 @@ fun ShriSanatanamAppFlow(
         ImperialDharmaShell(
             profile = syncedProfile,
             language = activeLanguage,
-            activeTab = ImperialNavTab.HOME,
+            activeTab = if (stage == AppStage.SAMITI) ImperialNavTab.SAMITI else ImperialNavTab.HOME,
             onHomeClick = {
                 if (stage == AppStage.DASHBOARD) {
                     SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_HOME) {
@@ -352,6 +357,9 @@ fun ShriSanatanamAppFlow(
                 SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_ASTROLOGY) {
                     stage = AppStage.VEDIC_ASTROLOGY
                 }
+            },
+            onOpenSamiti = {
+                stage = AppStage.SAMITI
             },
             modifier = modifier.fillMaxSize()
         ) {
@@ -431,6 +439,14 @@ fun ShriSanatanamAppFlow(
                                     granthalayWalletReturnTick++
                                 }
                                 stage = inrWalletReturnStage
+                            }
+                        )
+                    }
+
+                    AppStage.SAMITI -> {
+                        SamitiScreen(
+                            onBackClick = {
+                                stage = AppStage.HOME
                             }
                         )
                     }

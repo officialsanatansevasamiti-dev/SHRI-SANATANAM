@@ -20,6 +20,16 @@ val PoppinsFontFamily = FontFamily(
     Font(R.font.poppins, FontWeight.Normal)
 )
 
+val YatraOneFontFamily = FontFamily(
+    Font(R.font.yatra_one, FontWeight.Normal)
+)
+
+val MuktaFontFamily = FontFamily(
+    Font(R.font.mukta, FontWeight.Normal),
+    Font(R.font.mukta, FontWeight.SemiBold),
+    Font(R.font.mukta, FontWeight.Bold)
+)
+
 val ShriSanatanamTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = CinzelDecorativeFontFamily,

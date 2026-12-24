@@ -207,6 +207,7 @@ fun ImperialDharmaShell(
     onOpenGranthalay: () -> Unit = {},
     onOpenSangam: () -> Unit = {},
     onOpenAstrology: () -> Unit = {},
+    onOpenSamiti: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val isHi = language == AppLanguage.HI
@@ -228,9 +229,10 @@ fun ImperialDharmaShell(
             onOpenSangam()
         } else if (url == PortalUrls.ASTROLOGY || url == PortalUrls.ASTROLOGY_INDEX) {
             onOpenAstrology()
+        } else if (url == PortalUrls.SAMITI_HOME) {
+            onOpenSamiti()
         } else {
             val featureLabel = when (url) {
-                PortalUrls.SAMITI_HOME -> if (isHi) "सनातन सेवा समिति" else "Sanatan Seva Samiti"
                 PortalUrls.SAMVAD -> if (isHi) "संवाद (Samvad)" else "Samvad"
                 PortalUrls.MART -> if (isHi) "मार्ट (Mart)" else "Mart"
                 PortalUrls.ASTROLOGY -> if (isHi) "वैदिक एस्ट्रोलॉजी एंड गाइडेंस" else "Vedic Astrology & Guidance"
