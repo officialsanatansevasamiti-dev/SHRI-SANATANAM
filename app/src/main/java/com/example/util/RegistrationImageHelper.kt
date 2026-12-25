@@ -18,57 +18,185 @@ import kotlin.math.roundToInt
 
 object RegistrationImageHelper {
 
+    private const val DRAFT_MEDIA_DIR = "registration_draft_media"
+
+    private fun draftMediaDir(context: Context): File {
+        return File(context.applicationContext.filesDir, DRAFT_MEDIA_DIR).apply { mkdirs() }
+    }
+
     fun createCameraOutputUri(context: Context, prefix: String): Pair<Uri, File> {
-        val dir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
-        val file = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+        val dir = draftMediaDir(context)
+        val file = File(dir, "${prefix}_cam_${System.currentTimeMillis()}.jpg")
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         return uri to file
     }
 
-    suspend fun decodeOrientedBitmap(context: Context, uri: Uri, maxDim: Int = 1600): Bitmap? =
+    /**
+     * Immediately copies a picked content:// or file:// URI into app-private persistent storage
+     * so temporary Photo Picker permissions or cache purges never lose the user's photo mid-form.
+     */
+    suspend fun copyUriToSafeFile(context: Context, uri: Uri, prefix: String): File? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, boundsOpts)
-                }
-                var sampleSize = 1
-                while (boundsOpts.outWidth / sampleSize > maxDim || boundsOpts.outHeight / sampleSize > maxDim) {
-                    sampleSize *= 2
-                }
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                val rawBitmap = context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, decodeOpts)
-                } ?: return@runCatching null
-
-                val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    runCatching {
-                        val exif = ExifInterface(stream)
-                        when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                            else -> 0f
+                val appCtx = context.applicationContext
+                if (uri.scheme == "file") {
+                    val existing = uri.path?.let { File(it) }
+                    if (existing != null && existing.exists() && existing.length() > 0L) {
+                        if (existing.parentFile?.absolutePath == draftMediaDir(appCtx).absolutePath) {
+                            return@runCatching existing
                         }
-                    }.getOrDefault(0f)
-                } ?: 0f
-
-                if (rotationDegrees == 0f) {
-                    rawBitmap
-                } else {
-                    val matrix = Matrix().apply { postRotate(rotationDegrees) }
-                    Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-                        .also { if (it !== rawBitmap) rawBitmap.recycle() }
+                        val dest = File(draftMediaDir(appCtx), "${prefix}_src_${System.currentTimeMillis()}.img")
+                        existing.inputStream().use { input ->
+                            FileOutputStream(dest).use { output -> input.copyTo(output) }
+                        }
+                        return@runCatching dest.takeIf { it.exists() && it.length() > 0L }
+                    }
+                }
+                val dest = File(draftMediaDir(appCtx), "${prefix}_src_${System.currentTimeMillis()}.img")
+                val copied = appCtx.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { output ->
+                        input.copyTo(output)
+                        true
+                    }
+                } ?: false
+                if (copied && dest.exists() && dest.length() > 0L) dest else {
+                    dest.delete()
+                    null
                 }
             }.getOrNull()
         }
 
+    fun decodeFilePreviewSafe(filePath: String, maxDim: Int = 720): Bitmap? {
+        if (filePath.isBlank()) return null
+        val file = File(filePath)
+        if (!file.exists() || file.length() <= 0L) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            var sample = 1
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }.getOrNull()
+    }
+
+    suspend fun decodeOrientedBitmap(context: Context, uri: Uri, maxDim: Int = 1280): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val safeFile = if (uri.scheme == "file") {
+                uri.path?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+            } else {
+                copyUriToSafeFile(context, uri, "decode")
+            }
+
+            if (safeFile != null) {
+                val fromFile = decodeOrientedFromFile(safeFile, maxDim)
+                if (fromFile != null) return@withContext fromFile
+            }
+
+            // Fallback direct stream decode if copying wasn't possible
+            decodeOrientedFromUri(context, uri, maxDim)
+        }
+
+    private fun decodeOrientedFromFile(file: File, maxDim: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, boundsOpts) }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+
+        val rotationDegrees = runCatching {
+            val exif = ExifInterface(file.absolutePath)
+            exifOrientationToDegrees(
+                exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            )
+        }.getOrDefault(0f)
+
+        val attempts = listOf(
+            maxDim to Bitmap.Config.ARGB_8888,
+            (maxDim * 3 / 4).coerceAtLeast(640) to Bitmap.Config.RGB_565,
+            640 to Bitmap.Config.RGB_565
+        )
+        for ((limit, config) in attempts) {
+            val decoded = try {
+                var sampleSize = 1
+                while (boundsOpts.outWidth / sampleSize > limit || boundsOpts.outHeight / sampleSize > limit) {
+                    sampleSize *= 2
+                }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = config
+                }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+            } catch (_: OutOfMemoryError) {
+                null
+            } catch (_: Throwable) {
+                null
+            }
+            if (decoded != null) {
+                return rotateIfNeeded(decoded, rotationDegrees)
+            }
+        }
+        return null
+    }
+
+    private fun decodeOrientedFromUri(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+        return runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, boundsOpts)
+            }
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return@runCatching null
+
+            var sampleSize = 1
+            while (boundsOpts.outWidth / sampleSize > maxDim || boundsOpts.outHeight / sampleSize > maxDim) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val rawBitmap = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return@runCatching null
+
+            val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { stream ->
+                runCatching {
+                    val exif = ExifInterface(stream)
+                    exifOrientationToDegrees(
+                        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                    )
+                }.getOrDefault(0f)
+            } ?: 0f
+
+            rotateIfNeeded(rawBitmap, rotationDegrees)
+        }.getOrNull()
+    }
+
+    private fun exifOrientationToDegrees(orientation: Int): Float = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+
+    private fun rotateIfNeeded(rawBitmap: Bitmap, rotationDegrees: Float): Bitmap {
+        if (rotationDegrees == 0f) return rawBitmap
+        return try {
+            val matrix = Matrix().apply { postRotate(rotationDegrees) }
+            Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+                .also { if (it !== rawBitmap) rawBitmap.recycle() }
+        } catch (_: Throwable) {
+            rawBitmap
+        }
+    }
+
     /**
      * Crops [sourceBitmap] using normalized viewport parameters (scale >= 1f, panX/panY normalized
-     * to viewport offset) and compresses cleanly into WebP <= [maxBytes] (~18-20 KB).
+     * to viewport offset) and compresses cleanly into persistent WebP <= [maxBytes] (~18-20 KB).
      */
     suspend fun cropAndCompressWebp(
         context: Context,
@@ -127,7 +255,7 @@ object RegistrationImageHelper {
             val webpBytes = compressToTargetWebpBytes(working, maxBytes)
             working.recycle()
 
-            val outDir = File(context.cacheDir, "cropped_webp").apply { mkdirs() }
+            val outDir = draftMediaDir(context)
             val outFile = File(outDir, "${filePrefix}_${System.currentTimeMillis()}.webp")
             FileOutputStream(outFile).use { it.write(webpBytes) }
 

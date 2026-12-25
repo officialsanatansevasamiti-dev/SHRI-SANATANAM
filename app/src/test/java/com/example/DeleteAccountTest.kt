@@ -135,8 +135,8 @@ class DeleteAccountTest {
     }
 
     @Test
-    fun dashboardDrawerDisplaysDeleteAccountItemAndTriggersCallback() {
-        var deleteClicked = false
+    fun dashboardDrawerHidesDeleteAccountAndShowsSwitchAccount() {
+        var switchClicked = false
         val profile = DashboardProfile(
             identity = "SNMP-9001",
             naamHindi = "अर्जुन वर्मा",
@@ -158,13 +158,43 @@ class DeleteAccountTest {
                     onDaanHistoryClick = {},
                     onLogoutClick = {},
                     onAdCenterClick = {},
-                    onDeleteAccountClick = { deleteClicked = true }
+                    savedAccountsCount = 2,
+                    onSwitchAccountClick = { switchClicked = true }
                 )
             }
         }
 
-        composeTestRule.onNodeWithTag("drawer_item_delete_account").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("drawer_item_delete_account").performClick()
+        composeTestRule.onNodeWithTag("drawer_item_delete_account").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("drawer_item_switch_account").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("drawer_item_switch_account").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(switchClicked)
+    }
+
+    @Test
+    fun dashboardMoreMenuExposesDeleteAccountQuietlyAndTriggersCallback() {
+        var deleteClicked = false
+        val profile = DashboardProfile(
+            identity = "SNMP-9001",
+            naamHindi = "अर्जुन वर्मा",
+            username = "arjun_verma"
+        )
+
+        composeTestRule.setContent {
+            ShriSanatanamTheme {
+                com.example.ui.dashboard.DashboardScreen(
+                    seedProfile = profile,
+                    onLoggedOut = {},
+                    onOpenDeleteAccount = { deleteClicked = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("dashboard_more_menu_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_more_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dashboard_menu_delete_account").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_menu_delete_account").performClick()
         composeTestRule.waitForIdle()
         assertTrue(deleteClicked)
     }

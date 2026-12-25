@@ -17,6 +17,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.example.data.RegistrationDraftStore
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,15 +56,25 @@ data class SanatanamRegistrationUiState(
 )
 
 class SanatanamRegistrationViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = RegistrationRepository(application.applicationContext)
-    private val _uiState = MutableStateFlow(SanatanamRegistrationUiState())
+    private val appCtx = application.applicationContext
+    private val repository = RegistrationRepository(appCtx)
+    private val _uiState = MutableStateFlow(
+        RegistrationDraftStore.loadSanatanamDraft(appCtx) ?: SanatanamRegistrationUiState()
+    )
     val uiState: StateFlow<SanatanamRegistrationUiState> = _uiState.asStateFlow()
 
     private var referralJob: Job? = null
     private var otpTimerJob: Job? = null
 
     init {
-        lookupReferral("SNMP-000001", silent = true)
+        val code = _uiState.value.referralCode.trim().ifBlank { "SNMP-000001" }
+        lookupReferral(code, silent = true)
+        viewModelScope.launch {
+            @Suppress("OPT_IN_USAGE")
+            _uiState.drop(1).debounce(250).collect { st ->
+                RegistrationDraftStore.saveSanatanamDraft(appCtx, st)
+            }
+        }
     }
 
     fun setInitialLanguage(language: AppLanguage) {
@@ -404,6 +417,7 @@ class SanatanamRegistrationViewModel(application: Application) : AndroidViewMode
             )
             _uiState.update { it.copy(isSubmitting = false) }
             if (result.ok && result.receipt != null) {
+                RegistrationDraftStore.clearSanatanamDraft(appCtx)
                 onRegistrationSuccess(result.receipt)
             } else {
                 _uiState.update { it.copy(errorBanner = result.message) }

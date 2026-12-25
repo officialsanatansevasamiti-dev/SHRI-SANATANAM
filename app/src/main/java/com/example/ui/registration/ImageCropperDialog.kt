@@ -93,6 +93,7 @@ fun ImageCropperDialog(
     val scope = rememberCoroutineScope()
 
     var sourceBitmap by remember(spec.sourceUri) { mutableStateOf<Bitmap?>(null) }
+    var decodeFailed by remember(spec.sourceUri) { mutableStateOf(false) }
     var isCompressing by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
@@ -101,7 +102,13 @@ fun ImageCropperDialog(
     var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     LaunchedEffect(spec.sourceUri) {
-        sourceBitmap = RegistrationImageHelper.decodeOrientedBitmap(context, spec.sourceUri)
+        decodeFailed = false
+        val bmp = RegistrationImageHelper.decodeOrientedBitmap(context, spec.sourceUri)
+        if (bmp == null) {
+            decodeFailed = true
+        } else {
+            sourceBitmap = bmp
+        }
     }
 
     Dialog(
@@ -171,7 +178,36 @@ fun ImageCropperDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     val bmp = sourceBitmap
-                    if (bmp == null) {
+                    if (decodeFailed) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            Text(
+                                text = if (isHindi) {
+                                    "फ़ोटो पढ़ने में समस्या आई। कृपया कोई दूसरी फ़ोटो चुनें।"
+                                } else {
+                                    "Could not load this photo. Please choose another photo."
+                                },
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = Color(0xFFFDF4D7)
+                                )
+                            )
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                border = BorderStroke(1.dp, Color(0xFFEBD39D))
+                            ) {
+                                Text(
+                                    text = if (isHindi) "वापस जाएं" else "Go Back",
+                                    color = Color(0xFFFFB703)
+                                )
+                            }
+                        }
+                    } else if (bmp == null) {
                         CircularProgressIndicator(color = Color(0xFFFF8C00))
                     } else {
                         Box(
@@ -367,7 +403,11 @@ fun ImageCropperDialog(
                                     if (asset != null) {
                                         onCropped(asset)
                                     } else {
-                                        onDismiss()
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (isHindi) "फ़ोटो सेव नहीं हो पाई, कृपया फिर प्रयास करें" else "Could not save photo. Please try again.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
                                     }
                                 }
                             },

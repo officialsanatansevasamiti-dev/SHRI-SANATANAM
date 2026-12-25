@@ -3,6 +3,7 @@ package com.example.ui.dashboard
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AccountVault
 import com.example.data.DashboardProfile
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SanatanamRepository
@@ -70,6 +71,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val result = repository.fetchDashboard()
             result.onSuccess { loaded ->
                 lastFetchTimeMs = System.currentTimeMillis()
+                AccountVault.snapshotActiveSession(getApplication())
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -88,10 +90,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun logout(onLoggedOut: () -> Unit) {
+    fun logout(onLoggedOut: (DashboardProfile?) -> Unit) {
         viewModelScope.launch {
-            repository.logout()
-            onLoggedOut()
+            val nextActive = repository.logout()
+            onLoggedOut(nextActive)
         }
     }
 }

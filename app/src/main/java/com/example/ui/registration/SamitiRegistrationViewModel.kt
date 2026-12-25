@@ -21,6 +21,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.example.data.RegistrationDraftStore
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -95,8 +98,11 @@ data class SamitiRegistrationUiState(
 )
 
 class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = RegistrationRepository(application.applicationContext)
-    private val _uiState = MutableStateFlow(SamitiRegistrationUiState())
+    private val appCtx = application.applicationContext
+    private val repository = RegistrationRepository(appCtx)
+    private val _uiState = MutableStateFlow(
+        RegistrationDraftStore.loadSamitiDraft(appCtx) ?: SamitiRegistrationUiState()
+    )
     val uiState: StateFlow<SamitiRegistrationUiState> = _uiState.asStateFlow()
 
     private var usernameCheckJob: Job? = null
@@ -106,7 +112,13 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
         loadPlans()
         loadSangathans()
         loadDefaultCountry()
-        verifyReferralSilent("SNMP-000001")
+        verifyReferralSilent(_uiState.value.referralCode.trim().ifBlank { "SNMP-000001" })
+        viewModelScope.launch {
+            @Suppress("OPT_IN_USAGE")
+            _uiState.drop(1).debounce(250).collect { st ->
+                RegistrationDraftStore.saveSamitiDraft(appCtx, st)
+            }
+        }
     }
 
     fun setInitialLanguage(language: AppLanguage) {
@@ -775,6 +787,7 @@ class SamitiRegistrationViewModel(application: Application) : AndroidViewModel(a
             )
             _uiState.update { it.copy(isSubmitting = false) }
             if (result.ok && result.receipt != null) {
+                RegistrationDraftStore.clearSamitiDraft(appCtx)
                 onRegistrationSuccess(result.receipt)
             } else {
                 _uiState.update { it.copy(errorBanner = result.message) }

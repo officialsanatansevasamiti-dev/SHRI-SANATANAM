@@ -306,23 +306,22 @@ class AccountDeletionRepository(private val context: Context) {
     }
 
     private fun clearAllLocalAuthData() {
-        runCatching {
-            SanatanamNetworkClient.cookieJar(context).clear()
-        }
-        runCatching {
-            SanatanamNetworkClient.clearSessionCache(context)
-        }
-        runCatching {
-            SanatanamNetworkClient.prefs(context).edit()
-                .remove("remembered_identifier")
-                .remove("last_identifier")
-                .remove("remember_checked")
-                .apply()
-        }
-        runCatching {
-            val cm = CookieManager.getInstance()
-            cm.removeAllCookies(null)
-            cm.flush()
+        val nextActive = runCatching {
+            AccountVault.removeActiveAccountOnLogout(context)
+        }.getOrNull()
+        if (nextActive == null) {
+            runCatching {
+                SanatanamNetworkClient.prefs(context).edit()
+                    .remove("remembered_identifier")
+                    .remove("last_identifier")
+                    .remove("remember_checked")
+                    .apply()
+            }
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+            }
         }
     }
 }

@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -671,51 +672,62 @@ fun WebpPhotoUploadCard(
     testTagPrefix: String
 ) {
     val context = LocalContext.current
-    var activeCropSpec by remember { mutableStateOf<CropRequestSpec?>(null) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var activeCropPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var isPreparingPhoto by remember { mutableStateOf(false) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            activeCropSpec = CropRequestSpec(
-                sourceUri = uri,
-                title = title,
-                aspectRatio = previewAspect,
-                outputWidth = outputWidth,
-                outputHeight = outputHeight,
-                filePrefix = filePrefix
-            )
+            isPreparingPhoto = true
+            scope.launch {
+                val safeFile = RegistrationImageHelper.copyUriToSafeFile(context, uri, filePrefix)
+                isPreparingPhoto = false
+                if (safeFile != null) {
+                    activeCropPath = safeFile.absolutePath
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isHindi) "फ़ोटो लोड नहीं हो सकी। कृपया फिर चुनें।" else "Could not load photo. Please pick again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
-        val uri = pendingCameraUri
-        if (success && uri != null) {
-            activeCropSpec = CropRequestSpec(
-                sourceUri = uri,
-                title = title,
-                aspectRatio = previewAspect,
-                outputWidth = outputWidth,
-                outputHeight = outputHeight,
-                filePrefix = filePrefix
-            )
+        val path = pendingCameraPath
+        if (success && !path.isNullOrBlank() && File(path).exists() && File(path).length() > 0L) {
+            activeCropPath = path
+        } else if (!success && !path.isNullOrBlank()) {
+            // Clean up empty file only on cancel
+            runCatching {
+                val f = File(path)
+                if (f.exists() && f.length() == 0L) f.delete()
+            }
         }
+        pendingCameraPath = null
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val (uri, _) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
-            pendingCameraUri = uri
-            runCatching { cameraLauncher.launch(uri) }.onFailure {
+            runCatching {
+                val (uri, file) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
+                pendingCameraPath = file.absolutePath
+                cameraLauncher.launch(uri)
+            }.onFailure {
+                pendingCameraPath = null
                 Toast.makeText(context, if (isHindi) "कैमरा खोलने में असमर्थ" else "Unable to open camera", Toast.LENGTH_SHORT).show()
             }
         } else {
-            Toast.makeText(context, if (isHindi) "कैमरा अनुमति आवश्यक है। कृपया गैलरी का उपयोग करें।" else "Camera permission denied. Please use Gallery.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, if (isHindi) "कैमरा अनुमति आवश्यक है। कृपया फ़ाइल्स/गैलरी का उपयोग करें।" else "Camera permission denied. Please use Files/Gallery.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -775,11 +787,27 @@ fun WebpPhotoUploadCard(
                 }
             }
 
+            if (isPreparingPhoto) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = RegOrange,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isHindi) "फ़ोटो तैयार की जा रही है..." else "Preparing photo...",
+                        style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.sp, color = RegMutedInk)
+                    )
+                }
+            }
+
             if (asset != null) {
                 val previewBitmap = remember(asset.filePath) {
-                    runCatching {
-                        android.graphics.BitmapFactory.decodeFile(File(asset.filePath).absolutePath)
-                    }.getOrNull()
+                    RegistrationImageHelper.decodeFilePreviewSafe(asset.filePath, maxDim = 720)
                 }
                 if (previewBitmap != null) {
                     Box(
@@ -800,30 +828,27 @@ fun WebpPhotoUploadCard(
                         )
                     }
                     if (asset.sourceUri.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                activeCropSpec = CropRequestSpec(
-                                    sourceUri = Uri.parse(asset.sourceUri),
-                                    title = title,
-                                    aspectRatio = previewAspect,
-                                    outputWidth = outputWidth,
-                                    outputHeight = outputHeight,
-                                    filePrefix = filePrefix
+                        val safeSourcePath = remember(asset.sourceUri) {
+                            val parsed = runCatching { Uri.parse(asset.sourceUri) }.getOrNull()
+                            if (parsed?.scheme == "file") parsed.path else null
+                        }
+                        if (!safeSourcePath.isNullOrBlank() && File(safeSourcePath).exists()) {
+                            TextButton(
+                                onClick = { activeCropPath = safeSourcePath },
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("${testTagPrefix}_recrop_btn")
+                            ) {
+                                Text(
+                                    text = if (isHindi) "✂️ पुनः क्रॉप करें" else "✂️ Re-Crop Photo",
+                                    style = TextStyle(
+                                        fontFamily = PoppinsFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = RegVermilion
+                                    )
                                 )
-                            },
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .testTag("${testTagPrefix}_recrop_btn")
-                        ) {
-                            Text(
-                                text = if (isHindi) "✂️ पुनः क्रॉप करें" else "✂️ Re-Crop Photo",
-                                style = TextStyle(
-                                    fontFamily = PoppinsFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = RegVermilion
-                                )
-                            )
+                            }
                         }
                     }
                 }
@@ -837,9 +862,12 @@ fun WebpPhotoUploadCard(
                     onClick = {
                         val permCheck = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA)
                         if (permCheck == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                            val (uri, _) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
-                            pendingCameraUri = uri
-                            runCatching { cameraLauncher.launch(uri) }.onFailure {
+                            runCatching {
+                                val (uri, file) = RegistrationImageHelper.createCameraOutputUri(context, filePrefix)
+                                pendingCameraPath = file.absolutePath
+                                cameraLauncher.launch(uri)
+                            }.onFailure {
+                                pendingCameraPath = null
                                 Toast.makeText(context, if (isHindi) "कैमरा खोलने में असमर्थ" else "Unable to open camera", Toast.LENGTH_SHORT).show()
                             }
                         } else {
@@ -905,13 +933,21 @@ fun WebpPhotoUploadCard(
         }
     }
 
-    activeCropSpec?.let { spec ->
+    activeCropPath?.let { path ->
+        val safeUri = remember(path) { Uri.fromFile(File(path)) }
         ImageCropperDialog(
-            spec = spec,
+            spec = CropRequestSpec(
+                sourceUri = safeUri,
+                title = title,
+                aspectRatio = previewAspect,
+                outputWidth = outputWidth,
+                outputHeight = outputHeight,
+                filePrefix = filePrefix
+            ),
             isHindi = isHindi,
-            onDismiss = { activeCropSpec = null },
+            onDismiss = { activeCropPath = null },
             onCropped = { croppedAsset ->
-                activeCropSpec = null
+                activeCropPath = null
                 onCropped(croppedAsset)
             }
         )

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -720,6 +721,8 @@ fun ShriSanatanamDrawerSheet(
     onDaanHistoryClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onAdCenterClick: () -> Unit = {},
+    savedAccountsCount: Int = 1,
+    onSwitchAccountClick: () -> Unit = {},
     onDeleteAccountClick: () -> Unit = {}
 ) {
     ModalDrawerSheet(
@@ -866,12 +869,12 @@ fun ShriSanatanamDrawerSheet(
             NavigationDrawerItem(
                 label = {
                     Text(
-                        text = stringResource(R.string.delete_account_menu_label),
+                        text = "खाता बदलें / जोड़ें (${savedAccountsCount}/10)",
                         style = TextStyle(
                             fontFamily = PoppinsFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp,
-                            color = Color(0xFFB91C1C)
+                            color = DashDarkBhagwa
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -879,19 +882,19 @@ fun ShriSanatanamDrawerSheet(
                 },
                 icon = {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteForever,
+                        imageVector = Icons.Rounded.SwitchAccount,
                         contentDescription = null,
-                        tint = Color(0xFFB91C1C)
+                        tint = DashDarkBhagwa
                     )
                 },
                 selected = false,
-                onClick = onDeleteAccountClick,
+                onClick = onSwitchAccountClick,
                 colors = NavigationDrawerItemDefaults.colors(
-                    unselectedContainerColor = Color(0x12DC2626)
+                    unselectedContainerColor = DashTintBhagwa
                 ),
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .testTag("drawer_item_delete_account")
+                    .testTag("drawer_item_switch_account")
             )
             NavigationDrawerItem(
                 label = {

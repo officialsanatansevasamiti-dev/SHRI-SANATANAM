@@ -74,6 +74,23 @@ class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJa
     }
 
     @Synchronized
+    fun exportCookiesJson(): String {
+        ensureLoaded()
+        val now = System.currentTimeMillis()
+        val valid = memoryCookies.filter { !it.persistent || it.expiresAt >= now }
+        return serializeCookies(valid)
+    }
+
+    @Synchronized
+    fun replaceAll(cookies: List<Cookie>) {
+        val now = System.currentTimeMillis()
+        memoryCookies.clear()
+        memoryCookies.addAll(cookies.filter { !it.persistent || it.expiresAt >= now })
+        loaded = true
+        persistLocked()
+    }
+
+    @Synchronized
     fun clear() {
         memoryCookies.clear()
         loaded = true
@@ -84,53 +101,66 @@ class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJa
         if (loaded) return
         loaded = true
         val raw = preferences.getString(storeKey, null) ?: return
-        val now = System.currentTimeMillis()
-        runCatching {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val persistent = obj.optBoolean("persistent", false)
-                val expiresAt = obj.optLong("expiresAt", Long.MAX_VALUE)
-                if (persistent && expiresAt < now) continue
-
-                val domain = obj.getString("domain")
-                val builder = Cookie.Builder()
-                    .name(obj.getString("name"))
-                    .value(obj.getString("value"))
-                    .path(obj.optString("path", "/"))
-                if (persistent) {
-                    builder.expiresAt(expiresAt)
-                }
-                if (obj.optBoolean("secure", false)) builder.secure()
-                if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
-                if (obj.optBoolean("hostOnly", false)) {
-                    builder.hostOnlyDomain(domain)
-                } else {
-                    builder.domain(domain)
-                }
-                memoryCookies.add(builder.build())
-            }
-        }
+        memoryCookies.addAll(deserializeCookies(raw))
     }
 
     private fun persistLocked() {
-        val arr = JSONArray()
-        memoryCookies.forEach { c ->
-            arr.put(
-                JSONObject().apply {
-                    put("name", c.name)
-                    put("value", c.value)
-                    put("domain", c.domain)
-                    put("path", c.path)
-                    put("expiresAt", c.expiresAt)
-                    put("persistent", c.persistent)
-                    put("secure", c.secure)
-                    put("httpOnly", c.httpOnly)
-                    put("hostOnly", c.hostOnly)
-                }
-            )
+        preferences.edit().putString(storeKey, serializeCookies(memoryCookies)).apply()
+    }
+
+    companion object {
+        fun serializeCookies(cookies: List<Cookie>): String {
+            val arr = JSONArray()
+            cookies.forEach { c ->
+                arr.put(
+                    JSONObject().apply {
+                        put("name", c.name)
+                        put("value", c.value)
+                        put("domain", c.domain)
+                        put("path", c.path)
+                        put("expiresAt", c.expiresAt)
+                        put("persistent", c.persistent)
+                        put("secure", c.secure)
+                        put("httpOnly", c.httpOnly)
+                        put("hostOnly", c.hostOnly)
+                    }
+                )
+            }
+            return arr.toString()
         }
-        preferences.edit().putString(storeKey, arr.toString()).apply()
+
+        fun deserializeCookies(raw: String?): List<Cookie> {
+            if (raw.isNullOrBlank()) return emptyList()
+            val now = System.currentTimeMillis()
+            val result = mutableListOf<Cookie>()
+            runCatching {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val persistent = obj.optBoolean("persistent", false)
+                    val expiresAt = obj.optLong("expiresAt", Long.MAX_VALUE)
+                    if (persistent && expiresAt < now) continue
+
+                    val domain = obj.getString("domain")
+                    val builder = Cookie.Builder()
+                        .name(obj.getString("name"))
+                        .value(obj.getString("value"))
+                        .path(obj.optString("path", "/"))
+                    if (persistent) {
+                        builder.expiresAt(expiresAt)
+                    }
+                    if (obj.optBoolean("secure", false)) builder.secure()
+                    if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
+                    if (obj.optBoolean("hostOnly", false)) {
+                        builder.hostOnlyDomain(domain)
+                    } else {
+                        builder.domain(domain)
+                    }
+                    result.add(builder.build())
+                }
+            }
+            return result
+        }
     }
 }
 
@@ -315,9 +345,8 @@ object SanatanamNetworkClient {
             }
     }
 
-    fun saveCachedProfile(context: Context, profile: DashboardProfile) {
-        cachedProfile = profile
-        val json = JSONObject().apply {
+    fun encodeProfileJson(profile: DashboardProfile): String {
+        return JSONObject().apply {
             put("identity", profile.identity)
             put("email", profile.email)
             put("naamHindi", profile.naamHindi)
@@ -352,13 +381,11 @@ object SanatanamNetworkClient {
             put("isServerSynced", profile.isServerSynced)
             put("membershipExpiresAt", profile.membershipExpiresAt)
             put("granthalayShortcutEnabled", profile.granthalayShortcutEnabled)
-        }
-        prefs(context).edit().putString("cached_profile_json", json.toString()).apply()
+        }.toString()
     }
 
-    fun loadCachedProfile(context: Context): DashboardProfile? {
-        cachedProfile?.let { return it }
-        val raw = prefs(context).getString("cached_profile_json", null) ?: return null
+    fun decodeProfileJson(raw: String?): DashboardProfile? {
+        if (raw.isNullOrBlank()) return null
         return runCatching {
             val j = JSONObject(raw)
             DashboardProfile(
@@ -396,8 +423,19 @@ object SanatanamNetworkClient {
                 isServerSynced = j.optBoolean("isServerSynced", false),
                 membershipExpiresAt = j.optString("membershipExpiresAt"),
                 granthalayShortcutEnabled = j.optBoolean("granthalayShortcutEnabled", false)
-            ).also { cachedProfile = it }
+            )
         }.getOrNull()
+    }
+
+    fun saveCachedProfile(context: Context, profile: DashboardProfile) {
+        cachedProfile = profile
+        prefs(context).edit().putString("cached_profile_json", encodeProfileJson(profile)).apply()
+    }
+
+    fun loadCachedProfile(context: Context): DashboardProfile? {
+        cachedProfile?.let { return it }
+        val raw = prefs(context).getString("cached_profile_json", null) ?: return null
+        return decodeProfileJson(raw)?.also { cachedProfile = it }
     }
 
     fun saveCachedWallet(context: Context, wallet: InrWalletData) {
@@ -507,6 +545,13 @@ class SanatanamRepository(private val context: Context) {
         val cleanId = identifier.trim()
         saveRememberState(cleanId, remember)
 
+        // Preserve any existing active account before starting a fresh login session
+        val hadActiveSession = SanatanamNetworkClient.isLoggedIn(context)
+        if (hadActiveSession) {
+            AccountVault.snapshotActiveSession(context)
+        }
+        val previousCookies = cookieJar.snapshotCookies()
+
         val payload = JSONObject().apply {
             put("identifier", cleanId)
             put("password", password)
@@ -520,6 +565,9 @@ class SanatanamRepository(private val context: Context) {
             .header("Content-Type", "application/json")
             .header("X-Requested-With", "XMLHttpRequest")
             .build()
+
+        // Isolate live cookie jar so server creates a separate PHP session for this account
+        cookieJar.clear()
 
         runCatching {
             client.newCall(request).execute().use { response ->
@@ -537,32 +585,52 @@ class SanatanamRepository(private val context: Context) {
                         parsed.optString("error")
                     )
 
-                    val seed = if (ok) {
-                        prefs.edit().putString("last_identifier", cleanId).apply()
-                        SanatanamNetworkClient.setLoggedIn(context, cleanId, password)
+                    if (ok) {
                         val userObj = parsed.optJSONObject("user")
                             ?: parsed.optJSONObject("data")
                             ?: parsed
-                        parseProfileFromJson(userObj, cleanId).also {
-                            SanatanamNetworkClient.saveCachedProfile(context, it)
-                            SanatanamNetworkClient.preloadImages(
-                                context,
-                                it.profilePhoto1x1,
-                                it.coverPhoto16x9,
-                                it.orgPhoto,
-                                PortalUrls.UPI_QR_IMAGE
+                        val newProfile = parseProfileFromJson(userObj, cleanId)
+                        val newCookies = cookieJar.snapshotCookies()
+                        val saveResult = AccountVault.upsertAndActivate(
+                            context = context,
+                            profile = newProfile,
+                            authIdentifier = cleanId,
+                            authPassword = password,
+                            cookies = newCookies
+                        )
+                        if (!saveResult.saved && saveResult.limitReached) {
+                            cookieJar.replaceAll(previousCookies)
+                            return@use ApiActionResult(
+                                ok = false,
+                                message = "एक बार में अधिकतम ${AccountVault.MAX_SAVED_ACCOUNTS} अकाउंट ही लॉगिन किए जा सकते हैं। कृपया पहले किसी एक अकाउंट से लॉगआउट करें।"
                             )
                         }
-                    } else null
-
-                    ApiActionResult(
-                        ok = ok,
-                        message = msg.ifBlank {
-                            if (ok) "Login successful" else "Invalid credentials. Please try again."
-                        },
-                        seedProfile = seed
-                    )
+                        prefs.edit().putString("last_identifier", cleanId).apply()
+                        SanatanamNetworkClient.preloadImages(
+                            context,
+                            newProfile.profilePhoto1x1,
+                            newProfile.coverPhoto16x9,
+                            newProfile.orgPhoto,
+                            PortalUrls.UPI_QR_IMAGE
+                        )
+                        ApiActionResult(
+                            ok = true,
+                            message = msg.ifBlank { "Login successful" },
+                            seedProfile = newProfile
+                        )
+                    } else {
+                        if (hadActiveSession) {
+                            cookieJar.replaceAll(previousCookies)
+                        }
+                        ApiActionResult(
+                            ok = false,
+                            message = msg.ifBlank { "Invalid credentials. Please try again." }
+                        )
+                    }
                 } else {
+                    if (hadActiveSession) {
+                        cookieJar.replaceAll(previousCookies)
+                    }
                     ApiActionResult(
                         ok = false,
                         message = if (response.isSuccessful) {
@@ -574,6 +642,9 @@ class SanatanamRepository(private val context: Context) {
                 }
             }
         }.getOrElse { ex ->
+            if (hadActiveSession) {
+                cookieJar.replaceAll(previousCookies)
+            }
             ApiActionResult(
                 ok = false,
                 message = ex.localizedMessage ?: "Network connection error. Please check your internet."
@@ -716,13 +787,12 @@ class SanatanamRepository(private val context: Context) {
             }
         }
 
-    suspend fun logout() = withContext(Dispatchers.IO) {
+    suspend fun logout(): DashboardProfile? = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder().url(PortalUrls.LOGOUT).get().build()
             client.newCall(request).execute().close()
         }
-        cookieJar.clear()
-        SanatanamNetworkClient.clearSessionCache(context)
+        AccountVault.removeActiveAccountOnLogout(context)
     }
 
     private fun isLoginHtmlPage(html: String): Boolean {

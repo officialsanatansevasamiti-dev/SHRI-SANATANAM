@@ -35,12 +35,17 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalNavigationDrawer
@@ -81,6 +86,7 @@ import com.example.data.DashboardProfile
 import com.example.data.GranthalayPreviewTarget
 import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
+import com.example.ui.components.AccountSwitcherDialog
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.components.SanatanamComingSoonDialog
 import com.example.ui.granthalay.SangamProfileModalDialog
@@ -99,6 +105,9 @@ fun DashboardScreen(
     onOpenAdCenter: () -> Unit = {},
     onOpenDeleteAccount: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
+    onAccountSwitched: (DashboardProfile) -> Unit = {},
+    onAddAccountLogin: () -> Unit = {},
+    onAddAccountRegister: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
     modifier: Modifier = Modifier,
     dashboardViewModel: DashboardViewModel = viewModel()
@@ -113,15 +122,26 @@ fun DashboardScreen(
     var fullScreenImageUrl by remember { mutableStateOf<String?>(null) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showIdCardDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showAccountSwitcher by remember { mutableStateOf(false) }
+    var savedAccounts by remember { mutableStateOf(AccountVault.getSavedAccounts(context)) }
+    var activeAccountKey by remember { mutableStateOf(AccountVault.getActiveAccountKey(context)) }
     var comingSoonFeature by remember { mutableStateOf<String?>(null) }
     var activeSangamTarget by remember { mutableStateOf<GranthalayPreviewTarget?>(null) }
 
-    LaunchedEffect(Unit) {
+    fun reloadVaultState() {
+        savedAccounts = AccountVault.getSavedAccounts(context)
+        activeAccountKey = AccountVault.getActiveAccountKey(context)
+    }
+
+    LaunchedEffect(seedProfile?.username, seedProfile?.identity) {
         dashboardViewModel.seedAndRefresh(seedProfile)
+        reloadVaultState()
     }
 
     LaunchedEffect(profile) {
         onProfileSynced(profile)
+        reloadVaultState()
     }
 
     ModalNavigationDrawer(
@@ -171,14 +191,31 @@ fun DashboardScreen(
                 },
                 onLogoutClick = {
                     scope.launch { drawerState.close() }
-                    dashboardViewModel.logout {
-                        Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
-                        onLoggedOut()
+                    dashboardViewModel.logout { nextProfile ->
+                        reloadVaultState()
+                        if (nextProfile != null) {
+                            Toast.makeText(
+                                context,
+                                "खाता बंद हो गया • अब @${nextProfile.username.ifBlank { nextProfile.displayName }} सक्रिय है",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onAccountSwitched(nextProfile)
+                            dashboardViewModel.seedAndRefresh(nextProfile)
+                        } else {
+                            Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
+                            onLoggedOut()
+                        }
                     }
                 },
                 onAdCenterClick = {
                     scope.launch { drawerState.close() }
                     onOpenAdCenter()
+                },
+                savedAccountsCount = savedAccounts.size.coerceAtLeast(1),
+                onSwitchAccountClick = {
+                    scope.launch { drawerState.close() }
+                    reloadVaultState()
+                    showAccountSwitcher = true
                 },
                 onDeleteAccountClick = {
                     scope.launch { drawerState.close() }
@@ -278,7 +315,7 @@ fun DashboardScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OverlayCircleIconButton(
                                 onClick = { dashboardViewModel.refreshDashboard() },
                                 contentDescription = "Refresh dashboard"
@@ -313,6 +350,74 @@ fun DashboardScreen(
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
+                            }
+                            Box {
+                                OverlayCircleIconButton(
+                                    onClick = {
+                                        reloadVaultState()
+                                        showMoreMenu = true
+                                    },
+                                    contentDescription = "More options",
+                                    modifier = Modifier.testTag("dashboard_more_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "More options",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
+                                    modifier = Modifier.background(Color.White)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "खाता बदलें / जोड़ें (${savedAccounts.size.coerceAtLeast(1)}/10)",
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontSize = 13.5.sp,
+                                                    color = DashInkDark
+                                                )
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SwitchAccount,
+                                                contentDescription = null,
+                                                tint = DashDarkBhagwa
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            reloadVaultState()
+                                            showAccountSwitcher = true
+                                        },
+                                        modifier = Modifier.testTag("dashboard_menu_switch_account")
+                                    )
+                                    HorizontalDivider(color = DashBorderGold)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.delete_account_menu_label),
+                                                style = TextStyle(
+                                                    fontFamily = PoppinsFontFamily,
+                                                    fontWeight = FontWeight.Normal,
+                                                    fontSize = 12.5.sp,
+                                                    color = DashInkMuted
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onOpenDeleteAccount()
+                                        },
+                                        modifier = Modifier.testTag("dashboard_menu_delete_account")
+                                    )
+                                }
                             }
                         }
                     }
@@ -829,6 +934,66 @@ fun DashboardScreen(
             onOpenGranthalayUrl = { bookOrGlUrl ->
                 activeSangamTarget = null
                 onOpenGranthalayUrl(bookOrGlUrl)
+            }
+        )
+    }
+
+    if (showAccountSwitcher) {
+        AccountSwitcherDialog(
+            accounts = savedAccounts,
+            activeAccountKey = activeAccountKey,
+            isHindi = true,
+            onDismiss = { showAccountSwitcher = false },
+            onSelectAccount = { target ->
+                showAccountSwitcher = false
+                if (!target.accountKey.equals(activeAccountKey, ignoreCase = true)) {
+                    val switched = AccountVault.switchToAccount(context, target.accountKey)
+                    reloadVaultState()
+                    if (switched != null) {
+                        Toast.makeText(
+                            context,
+                            "अब @${switched.username.ifBlank { switched.displayName }} सक्रिय है",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onAccountSwitched(switched)
+                        dashboardViewModel.seedAndRefresh(switched)
+                    }
+                }
+            },
+            onLogoutAccount = { target ->
+                val (wasActive, nextProfile) = AccountVault.removeAccountByKey(context, target.accountKey)
+                reloadVaultState()
+                if (wasActive) {
+                    showAccountSwitcher = false
+                    if (nextProfile != null) {
+                        Toast.makeText(
+                            context,
+                            "खाता बंद हो गया • अब @${nextProfile.username.ifBlank { nextProfile.displayName }} सक्रिय है",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onAccountSwitched(nextProfile)
+                        dashboardViewModel.seedAndRefresh(nextProfile)
+                    } else {
+                        Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
+                        onLoggedOut()
+                    }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "@${target.username.ifBlank { target.displayName }} लॉगआउट हो गया",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onAddAccountLogin = {
+                showAccountSwitcher = false
+                AccountVault.snapshotActiveSession(context)
+                onAddAccountLogin()
+            },
+            onAddAccountRegister = {
+                showAccountSwitcher = false
+                AccountVault.snapshotActiveSession(context)
+                onAddAccountRegister()
             }
         )
     }

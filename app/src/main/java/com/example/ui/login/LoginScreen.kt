@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,8 +91,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.AccountVault
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
+import com.example.ui.components.AccountSwitcherDialog
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.theme.CinzelDecorativeFontFamily
@@ -126,6 +129,7 @@ fun LoginScreen(
     onBackClick: () -> Unit,
     onLoginSuccess: (AppLanguage, DashboardProfile?) -> Unit,
     onRegisterClick: () -> Unit = {},
+    onSwitchExistingAccount: ((DashboardProfile) -> Unit)? = null,
     modifier: Modifier = Modifier,
     loginViewModel: LoginViewModel = viewModel()
 ) {
@@ -133,10 +137,13 @@ fun LoginScreen(
     var language by rememberSaveable { mutableStateOf(initialLanguage) }
     var showForgetUsernameDialog by remember { mutableStateOf(false) }
     var showForgetPasswordDialog by remember { mutableStateOf(false) }
+    var showAccountSwitcher by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val isHindi = language == AppLanguage.HI
+    var savedAccounts by remember { mutableStateOf(AccountVault.getSavedAccounts(context)) }
+    var activeAccountKey by remember { mutableStateOf(AccountVault.getActiveAccountKey(context)) }
 
     BackHandler(onBack = onBackClick)
 
@@ -171,7 +178,54 @@ fun LoginScreen(
                 // Crest / Header: Dual logos with diamond divider
                 LoginCrestHeader(isHindi = isHindi)
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (savedAccounts.isNotEmpty() && onSwitchExistingAccount != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Surface(
+                        onClick = {
+                            savedAccounts = AccountVault.getSavedAccounts(context)
+                            activeAccountKey = AccountVault.getActiveAccountKey(context)
+                            showAccountSwitcher = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = LoginCardBg,
+                        border = BorderStroke(1.dp, LoginGoldBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("login_saved_accounts_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwitchAccount,
+                                contentDescription = null,
+                                tint = LoginBtnStart,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isHindi) {
+                                    "सहेजे गए खाते (${savedAccounts.size}/${AccountVault.MAX_SAVED_ACCOUNTS}) • स्विच करें"
+                                } else {
+                                    "Saved Accounts (${savedAccounts.size}/${AccountVault.MAX_SAVED_ACCOUNTS}) • Switch"
+                                },
+                                style = TextStyle(
+                                    fontFamily = PoppinsFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    color = LoginCrimsonTitle
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Login Card (#FFFDF9, border #E6CDA1)
                 Surface(
@@ -633,6 +687,35 @@ fun LoginScreen(
             isSuccess = uiState.forgetPasswordSuccess,
             onDismiss = { showForgetPasswordDialog = false },
             onSubmit = { id -> loginViewModel.submitForgetPassword(id, language) }
+        )
+    }
+    if (showAccountSwitcher && onSwitchExistingAccount != null) {
+        AccountSwitcherDialog(
+            accounts = savedAccounts,
+            activeAccountKey = activeAccountKey,
+            isHindi = isHindi,
+            onDismiss = { showAccountSwitcher = false },
+            onSelectAccount = { target ->
+                showAccountSwitcher = false
+                val switched = AccountVault.switchToAccount(context, target.accountKey)
+                savedAccounts = AccountVault.getSavedAccounts(context)
+                activeAccountKey = AccountVault.getActiveAccountKey(context)
+                if (switched != null) {
+                    onSwitchExistingAccount(switched)
+                }
+            },
+            onLogoutAccount = { target ->
+                AccountVault.removeAccountByKey(context, target.accountKey)
+                savedAccounts = AccountVault.getSavedAccounts(context)
+                activeAccountKey = AccountVault.getActiveAccountKey(context)
+                if (savedAccounts.isEmpty()) showAccountSwitcher = false
+            },
+            onAddAccountLogin = { showAccountSwitcher = false },
+            onAddAccountRegister = {
+                showAccountSwitcher = false
+                AccountVault.snapshotActiveSession(context)
+                onRegisterClick()
+            }
         )
     }
 }

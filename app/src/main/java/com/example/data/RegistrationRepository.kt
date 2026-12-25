@@ -17,9 +17,16 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class RegistrationRepository(private val context: Context) {
     private val client: OkHttpClient = SanatanamNetworkClient.okHttpClient(context)
+        .newBuilder()
+        .connectTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(120, TimeUnit.SECONDS)
+        .build()
 
     suspend fun verifyReferral(
         baseUrl: String,

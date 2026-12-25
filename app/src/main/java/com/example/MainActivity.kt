@@ -3,6 +3,7 @@ package com.example
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -58,6 +59,7 @@ import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamInterstitialManager
 import com.example.ads.SanatanamNativePool
 import com.example.ads.findHostActivity
+import com.example.data.AccountVault
 import com.example.data.AppUpdateRepository
 import com.example.data.AppUpdateStatus
 import com.example.data.DashboardProfile
@@ -197,6 +199,7 @@ fun ShriSanatanamAppFlow(
     var pendingGranthalayUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var returnToGranthalayAfterLogin by rememberSaveable { mutableStateOf(false) }
     var returnToDashboardAfterLogin by rememberSaveable { mutableStateOf(false) }
+    var returnToDashboardOnAddAccount by rememberSaveable { mutableStateOf(false) }
     var lastOpenedGranthalayTargetUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSangamDestination by remember { mutableStateOf<SangamDestination?>(null) }
     var pendingSangamPostTarget by remember { mutableStateOf<SanatanamDeepLinkTarget.SangamPostOrUser?>(null) }
@@ -505,6 +508,24 @@ fun ShriSanatanamAppFlow(
                             onOpenEditProfile = {
                                 stage = AppStage.EDIT_PROFILE
                             },
+                            onAccountSwitched = { next ->
+                                seedProfile = next
+                                headerProfile = next
+                                when (next.preferredLanguage.trim().lowercase()) {
+                                    "hi" -> activeLanguage = AppLanguage.HI
+                                    "en" -> activeLanguage = AppLanguage.EN
+                                }
+                            },
+                            onAddAccountLogin = {
+                                returnToDashboardAfterLogin = true
+                                returnToDashboardOnAddAccount = true
+                                stage = AppStage.LOGIN
+                            },
+                            onAddAccountRegister = {
+                                AccountVault.snapshotActiveSession(context)
+                                returnToDashboardOnAddAccount = true
+                                stage = AppStage.REGISTER_HUB
+                            },
                             onProfileSynced = { synced ->
                                 headerProfile = synced
                                 seedProfile = synced
@@ -516,6 +537,7 @@ fun ShriSanatanamAppFlow(
                             onLoggedOut = {
                                 seedProfile = null
                                 headerProfile = DashboardProfile()
+                                returnToDashboardOnAddAccount = false
                                 stage = AppStage.LOGIN
                             }
                         )
@@ -603,7 +625,11 @@ fun ShriSanatanamAppFlow(
                     LoginScreen(
                         initialLanguage = activeLanguage,
                         onBackClick = {
-                            if (returnToGranthalayAfterLogin) {
+                            if (returnToDashboardOnAddAccount && SanatanamNetworkClient.isLoggedIn(context)) {
+                                returnToDashboardOnAddAccount = false
+                                returnToDashboardAfterLogin = false
+                                stage = AppStage.DASHBOARD
+                            } else if (returnToGranthalayAfterLogin) {
                                 returnToGranthalayAfterLogin = false
                                 stage = AppStage.GRANTHALAY
                             } else {
@@ -611,7 +637,19 @@ fun ShriSanatanamAppFlow(
                                 stage = AppStage.WELCOME
                             }
                         },
+                        onSwitchExistingAccount = { switched ->
+                            returnToDashboardOnAddAccount = false
+                            returnToDashboardAfterLogin = false
+                            seedProfile = switched
+                            headerProfile = switched
+                            when (switched.preferredLanguage.trim().lowercase()) {
+                                "hi" -> activeLanguage = AppLanguage.HI
+                                "en" -> activeLanguage = AppLanguage.EN
+                            }
+                            stage = AppStage.DASHBOARD
+                        },
                         onLoginSuccess = { lang, profile ->
+                            returnToDashboardOnAddAccount = false
                             activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
                                 "hi" -> AppLanguage.HI
                                 "en" -> AppLanguage.EN
@@ -635,6 +673,7 @@ fun ShriSanatanamAppFlow(
                             }
                         },
                         onRegisterClick = {
+                            AccountVault.snapshotActiveSession(context)
                             stage = AppStage.REGISTER_HUB
                         }
                     )
@@ -651,7 +690,12 @@ fun ShriSanatanamAppFlow(
                             stage = AppStage.REGISTER_SANATANAM
                         },
                         onBackClick = {
-                            stage = AppStage.LOGIN
+                            if (returnToDashboardOnAddAccount && SanatanamNetworkClient.isLoggedIn(context)) {
+                                returnToDashboardOnAddAccount = false
+                                stage = AppStage.DASHBOARD
+                            } else {
+                                stage = AppStage.LOGIN
+                            }
                         }
                     )
                 }
@@ -693,6 +737,7 @@ fun ShriSanatanamAppFlow(
                             receipt = receipt,
                             onGoToPortal = {
                                 if (receipt.registrationType == com.example.data.RegistrationType.SANATANAM) {
+                                    AccountVault.snapshotActiveSession(context)
                                     val newProfile = DashboardProfile(
                                         naamHindi = receipt.fullName,
                                         nameEnglish = receipt.fullName,
@@ -704,16 +749,29 @@ fun ShriSanatanamAppFlow(
                                         ),
                                         preferredLanguage = if (activeLanguage == AppLanguage.HI) "hi" else "en"
                                     )
-                                    seedProfile = newProfile
-                                    headerProfile = newProfile
-                                    SanatanamNetworkClient.saveCachedProfile(context, newProfile)
-                                    SanatanamNetworkClient.setLoggedIn(
+                                    val identifier = receipt.username.ifBlank { receipt.email }
+                                    val saveResult = AccountVault.upsertAndActivate(
                                         context = context,
-                                        identifier = receipt.username.ifBlank { receipt.email },
-                                        password = receipt.password
+                                        profile = newProfile,
+                                        authIdentifier = identifier,
+                                        authPassword = receipt.password,
+                                        cookies = null
                                     )
-                                    stage = AppStage.HOME
+                                    returnToDashboardOnAddAccount = false
+                                    if (saveResult.limitReached) {
+                                        Toast.makeText(
+                                            context,
+                                            "अधिकतम ${AccountVault.MAX_SAVED_ACCOUNTS} खाते पहले से जुड़े हैं। नए खाते के लिए पहले किसी एक को लॉगआउट करें।",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        stage = AppStage.LOGIN
+                                    } else {
+                                        seedProfile = newProfile
+                                        headerProfile = newProfile
+                                        stage = AppStage.HOME
+                                    }
                                 } else {
+                                    returnToDashboardOnAddAccount = false
                                     stage = AppStage.LOGIN
                                 }
                             }
@@ -830,11 +888,21 @@ fun ShriSanatanamAppFlow(
                             stage = AppStage.DASHBOARD
                         },
                         onAccountDeleted = {
-                            seedProfile = null
-                            headerProfile = DashboardProfile()
+                            val nextProfile = if (SanatanamNetworkClient.isLoggedIn(context)) {
+                                SanatanamNetworkClient.loadCachedProfile(context)
+                            } else null
                             returnToDashboardAfterLogin = false
                             returnToGranthalayAfterLogin = false
-                            stage = AppStage.LOGIN
+                            returnToDashboardOnAddAccount = false
+                            if (nextProfile != null) {
+                                seedProfile = nextProfile
+                                headerProfile = nextProfile
+                                stage = AppStage.DASHBOARD
+                            } else {
+                                seedProfile = null
+                                headerProfile = DashboardProfile()
+                                stage = AppStage.LOGIN
+                            }
                         }
                     )
                 }

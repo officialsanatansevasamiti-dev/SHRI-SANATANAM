@@ -9,4 +9,7 @@
     <cache-path
         name="cropped_webp"
         path="cropped_webp/" />
+    <files-path
+        name="registration_draft_media"
+        path="registration_draft_media/" />
 </paths>
