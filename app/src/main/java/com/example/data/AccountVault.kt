@@ -16,6 +16,7 @@ data class SavedAccountSession(
     val authPassword: String,
     val cookiesJson: String,
     val profileJson: String,
+    val walletJson: String = "",
     val lastUsedAtMs: Long
 )
 
@@ -58,6 +59,14 @@ object AccountVault {
         return prefs(context).getString(KEY_ACTIVE_KEY, "").orEmpty()
     }
 
+    fun isMatchingActiveAccount(context: Context, profile: DashboardProfile?): Boolean {
+        if (profile == null) return false
+        val activeKey = getActiveAccountKey(context)
+        if (activeKey.isBlank()) return true
+        val candidateKey = computeAccountKey(profile)
+        return candidateKey.isNotBlank() && candidateKey.equals(activeKey, ignoreCase = true)
+    }
+
     fun getSavedAccounts(context: Context): List<SavedAccountSession> {
         migrateLegacySessionIfNeeded(context)
         return readAllRaw(context).sortedByDescending { it.lastUsedAtMs }
@@ -89,6 +98,7 @@ object AccountVault {
         if (key.isBlank()) return
 
         val cookiesJson = SanatanamNetworkClient.cookieJar(context).exportCookiesJson()
+        val walletJson = p.getString("cached_wallet_json", "").orEmpty()
         val session = SavedAccountSession(
             accountKey = key,
             username = profile.username,
@@ -100,6 +110,7 @@ object AccountVault {
             authPassword = authPass,
             cookiesJson = cookiesJson,
             profileJson = SanatanamNetworkClient.encodeProfileJson(profile),
+            walletJson = walletJson,
             lastUsedAtMs = System.currentTimeMillis()
         )
         writeAllRaw(context, listOf(session))
@@ -121,6 +132,7 @@ object AccountVault {
         if (key.isBlank()) return
 
         val cookiesJson = SanatanamNetworkClient.cookieJar(context).exportCookiesJson()
+        val walletJson = p.getString("cached_wallet_json", "").orEmpty()
         val authId = p.getString("persisted_auth_identifier", "").orEmpty()
         val authPass = p.getString("persisted_auth_password", "").orEmpty()
         val existingList = readAllRaw(context).toMutableList()
@@ -137,6 +149,7 @@ object AccountVault {
             authPassword = authPass.ifEmpty { if (idx >= 0) existingList[idx].authPassword else "" },
             cookiesJson = if (cookiesJson.length > 2) cookiesJson else if (idx >= 0) existingList[idx].cookiesJson else "[]",
             profileJson = SanatanamNetworkClient.encodeProfileJson(profile),
+            walletJson = walletJson.ifBlank { if (idx >= 0) existingList[idx].walletJson else "" },
             lastUsedAtMs = System.currentTimeMillis()
         )
         if (idx >= 0) {
@@ -198,6 +211,7 @@ object AccountVault {
             authPassword = resolvedPass,
             cookiesJson = cookieJson,
             profileJson = SanatanamNetworkClient.encodeProfileJson(profile),
+            walletJson = if (existingIdx >= 0) list[existingIdx].walletJson else "",
             lastUsedAtMs = System.currentTimeMillis()
         )
 
@@ -208,18 +222,27 @@ object AccountVault {
         }
         writeAllRaw(context, list)
 
-        // Activate live session
+        // Isolate session strictly for the newly activated account
+        SanatanamNetworkClient.bumpSessionEpoch()
+        SanatanamNetworkClient.cancelPendingNetworkCalls()
+        SangamRepository.clearCachedAccountIds()
         if (cookies != null) {
             SanatanamNetworkClient.cookieJar(context).replaceAll(cookies)
         }
+        SanatanamNetworkClient.cachedProfile = null
         SanatanamNetworkClient.cachedWallet = null
-        SanatanamNetworkClient.saveCachedProfile(context, profile)
-        SanatanamNetworkClient.setLoggedIn(context, resolvedAuthId, resolvedPass)
-        p.edit()
+        val edit = p.edit()
             .putString(KEY_ACTIVE_KEY, entry.accountKey)
             .remove("cached_wallet_json")
-            .apply()
-        SanatanamNetworkClient.syncCookiesToWebView(context)
+        if (entry.walletJson.isNotBlank()) {
+            edit.putString("cached_wallet_json", entry.walletJson)
+            SanatanamNetworkClient.cachedWallet = SanatanamNetworkClient.decodeWalletJson(entry.walletJson)
+        }
+        edit.commit()
+
+        SanatanamNetworkClient.saveCachedProfile(context, profile)
+        SanatanamNetworkClient.setLoggedIn(context, resolvedAuthId, resolvedPass)
+        SanatanamNetworkClient.syncCookiesToWebView(context, clearFirst = true)
 
         return AccountVaultSaveResult(saved = true, limitReached = false, totalCount = list.size)
     }
@@ -240,15 +263,27 @@ object AccountVault {
         list[idx] = target
         writeAllRaw(context, list)
 
+        // Cancel in-flight requests and bump epoch BEFORE swapping cookies/caches
+        SanatanamNetworkClient.bumpSessionEpoch()
+        SanatanamNetworkClient.cancelPendingNetworkCalls()
+        SangamRepository.clearCachedAccountIds()
+
         val cookies = PersistentCookieJar.deserializeCookies(target.cookiesJson)
         SanatanamNetworkClient.cookieJar(context).replaceAll(cookies)
+        SanatanamNetworkClient.cachedProfile = null
         SanatanamNetworkClient.cachedWallet = null
-        p.edit()
+
+        val restoredWallet = SanatanamNetworkClient.decodeWalletJson(target.walletJson)
+        val edit = p.edit()
             .putString(KEY_ACTIVE_KEY, target.accountKey)
             .remove("cached_wallet_json")
-            .apply()
+        if (restoredWallet != null) {
+            edit.putString("cached_wallet_json", target.walletJson)
+            SanatanamNetworkClient.cachedWallet = restoredWallet
+        }
+        edit.commit()
 
-        val profile = SanatanamNetworkClient.decodeProfileJson(target.profileJson) ?: DashboardProfile(
+        val baseProfile = SanatanamNetworkClient.decodeProfileJson(target.profileJson) ?: DashboardProfile(
             identity = target.identity,
             email = target.email,
             naamHindi = target.displayName,
@@ -256,9 +291,14 @@ object AccountVault {
             username = target.username,
             profilePhoto1x1 = target.photoUrl
         )
+        val profile = if (restoredWallet != null) {
+            baseProfile.copy(inrWallet = restoredWallet.balanceFormatted)
+        } else {
+            baseProfile
+        }
         SanatanamNetworkClient.saveCachedProfile(context, profile)
         SanatanamNetworkClient.setLoggedIn(context, target.authIdentifier, target.authPassword)
-        SanatanamNetworkClient.syncCookiesToWebView(context)
+        SanatanamNetworkClient.syncCookiesToWebView(context, clearFirst = true)
         return profile
     }
 
@@ -284,16 +324,26 @@ object AccountVault {
         }
         writeAllRaw(context, list)
 
+        SanatanamNetworkClient.bumpSessionEpoch()
+        SanatanamNetworkClient.cancelPendingNetworkCalls()
+        SangamRepository.clearCachedAccountIds()
+
         val next = list.maxByOrNull { it.lastUsedAtMs }
         if (next != null) {
             val cookies = PersistentCookieJar.deserializeCookies(next.cookiesJson)
             SanatanamNetworkClient.cookieJar(context).replaceAll(cookies)
+            SanatanamNetworkClient.cachedProfile = null
             SanatanamNetworkClient.cachedWallet = null
-            p.edit()
+            val restoredWallet = SanatanamNetworkClient.decodeWalletJson(next.walletJson)
+            val edit = p.edit()
                 .putString(KEY_ACTIVE_KEY, next.accountKey)
                 .remove("cached_wallet_json")
-                .apply()
-            val profile = SanatanamNetworkClient.decodeProfileJson(next.profileJson) ?: DashboardProfile(
+            if (restoredWallet != null) {
+                edit.putString("cached_wallet_json", next.walletJson)
+                SanatanamNetworkClient.cachedWallet = restoredWallet
+            }
+            edit.commit()
+            val baseProfile = SanatanamNetworkClient.decodeProfileJson(next.profileJson) ?: DashboardProfile(
                 identity = next.identity,
                 email = next.email,
                 naamHindi = next.displayName,
@@ -301,15 +351,20 @@ object AccountVault {
                 username = next.username,
                 profilePhoto1x1 = next.photoUrl
             )
+            val profile = if (restoredWallet != null) {
+                baseProfile.copy(inrWallet = restoredWallet.balanceFormatted)
+            } else {
+                baseProfile
+            }
             SanatanamNetworkClient.saveCachedProfile(context, profile)
             SanatanamNetworkClient.setLoggedIn(context, next.authIdentifier, next.authPassword)
-            SanatanamNetworkClient.syncCookiesToWebView(context)
+            SanatanamNetworkClient.syncCookiesToWebView(context, clearFirst = true)
             return profile
         }
 
         SanatanamNetworkClient.cookieJar(context).clear()
         SanatanamNetworkClient.clearSessionCache(context)
-        p.edit().remove(KEY_ACTIVE_KEY).apply()
+        p.edit().remove(KEY_ACTIVE_KEY).commit()
         return null
     }
 
@@ -361,6 +416,7 @@ object AccountVault {
                             authPassword = o.optString("authPassword"),
                             cookiesJson = o.optString("cookiesJson", "[]"),
                             profileJson = o.optString("profileJson", "{}"),
+                            walletJson = o.optString("walletJson", ""),
                             lastUsedAtMs = o.optLong("lastUsedAtMs", 0L)
                         )
                     )
@@ -384,10 +440,11 @@ object AccountVault {
                     put("authPassword", s.authPassword)
                     put("cookiesJson", s.cookiesJson)
                     put("profileJson", s.profileJson)
+                    put("walletJson", s.walletJson)
                     put("lastUsedAtMs", s.lastUsedAtMs)
                 }
             )
         }
-        prefs(context).edit().putString(KEY_VAULT_JSON, arr.toString()).apply()
+        prefs(context).edit().putString(KEY_VAULT_JSON, arr.toString()).commit()
     }
 }

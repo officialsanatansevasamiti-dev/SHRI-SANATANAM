@@ -100,11 +100,22 @@ import com.example.ui.theme.ShriSanatanamTheme
 import com.example.ui.theme.TiroDevanagariFontFamily
 import com.example.ui.wallet.InrWalletScreen
 import com.example.ui.welcome.WelcomeScreen
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import com.example.data.SavedAccountSession
+import com.example.data.SanatanamRepository
+import com.example.ui.components.AccountSwitchOverlay
+import com.example.ui.components.AccountSwitchUiPayload
 import com.example.util.FirebaseAnalyticsHelper
+import com.example.util.NetworkBandwidthHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private val deepLinkTargetFlow = MutableStateFlow<SanatanamDeepLinkTarget?>(null)
@@ -122,8 +133,10 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Default) {
                     SanatanamAdSdk.initializeOnce(applicationContext)
                 }
-                SanatanamAppOpenManager.preload(applicationContext)
-                SanatanamInterstitialManager.preload(applicationContext)
+                // Preload only App Open ad lazily on startup when Data Saver is off (saves 4G bandwidth)
+                if (NetworkBandwidthHelper.shouldPreloadBackgroundAds(applicationContext)) {
+                    SanatanamAppOpenManager.preload(applicationContext)
+                }
             }
             ShriSanatanamTheme {
                 val pendingDeepLink by deepLinkTargetFlow.collectAsStateWithLifecycle()
@@ -212,10 +225,13 @@ fun ShriSanatanamAppFlow(
     }
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
+    var activeSessionKey by remember { mutableStateOf(AccountVault.getActiveAccountKey(context)) }
+    var accountSwitchOverlay by remember { mutableStateOf<AccountSwitchUiPayload?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var isCheckingUpdate by remember { mutableStateOf(false) }
+    var lastUpdateCheckElapsedMs by remember { mutableLongStateOf(0L) }
     var dismissedOptionalInSession by remember { mutableStateOf(false) }
     var updateStatus by remember {
         mutableStateOf<AppUpdateStatus>(
@@ -230,9 +246,17 @@ fun ShriSanatanamAppFlow(
         )
     }
 
-    fun performLiveUpdateCheck() {
+    fun performLiveUpdateCheck(force: Boolean = false) {
         if (isCheckingUpdate) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!force && lastUpdateCheckElapsedMs > 0L &&
+            (nowElapsed - lastUpdateCheckElapsedMs) < NetworkBandwidthHelper.UPDATE_CHECK_COOLDOWN_MS
+        ) {
+            return
+        }
+        if (!NetworkBandwidthHelper.isOnline(context)) return
         isCheckingUpdate = true
+        lastUpdateCheckElapsedMs = nowElapsed
         coroutineScope.launch {
             val latest = AppUpdateRepository.checkForUpdate(
                 context = context,
@@ -244,14 +268,94 @@ fun ShriSanatanamAppFlow(
         }
     }
 
+    fun performAnimatedAccountSwitch(target: SavedAccountSession, navigateToDashboard: Boolean = false) {
+        if (accountSwitchOverlay != null) return
+        val currentProfile = seedProfile ?: headerProfile
+        val fromName = currentProfile.displayName.ifBlank { currentProfile.username.ifBlank { "Account" } }
+        val fromHandle = currentProfile.username.ifBlank { currentProfile.identity }
+        val fromPhoto = currentProfile.profilePhoto1x1.ifBlank { PortalUrls.FALLBACK_LOGO }
+        val toName = target.displayName.ifBlank { target.username.ifBlank { target.accountKey } }
+        val toHandle = target.username.ifBlank { target.accountKey }
+        val toPhoto = target.photoUrl.ifBlank { PortalUrls.FALLBACK_LOGO }
+
+        accountSwitchOverlay = AccountSwitchUiPayload(
+            fromName = fromName,
+            fromHandle = fromHandle,
+            fromPhotoUrl = fromPhoto,
+            toName = toName,
+            toHandle = toHandle,
+            toPhotoUrl = toPhoto,
+            statusText = if (activeLanguage == AppLanguage.HI) {
+                "सेशन, कुकीज़ और वॉलेट सुरक्षित रूप से बदले जा रहे हैं..."
+            } else {
+                "Securely switching session, cookies & wallet..."
+            }
+        )
+
+        coroutineScope.launch {
+            val startMs = SystemClock.elapsedRealtime()
+            val switched = withContext(Dispatchers.IO) {
+                AccountVault.switchToAccount(context, target.accountKey)
+            }
+            if (switched != null) {
+                activeSessionKey = target.accountKey
+                seedProfile = switched
+                headerProfile = switched
+                when (switched.preferredLanguage.trim().lowercase()) {
+                    "hi" -> activeLanguage = AppLanguage.HI
+                    "en" -> activeLanguage = AppLanguage.EN
+                }
+                if (navigateToDashboard) {
+                    returnToDashboardOnAddAccount = false
+                    returnToDashboardAfterLogin = false
+                    stage = AppStage.DASHBOARD
+                }
+
+                // Quick live sync under timeout so slow 4G phones never stall
+                val freshEpoch = SanatanamNetworkClient.activeSessionEpoch.get()
+                val liveSynced = withTimeoutOrNull(1400L) {
+                    SanatanamRepository(context).fetchDashboard(
+                        expectedEpoch = freshEpoch,
+                        expectedAccountKey = target.accountKey
+                    ).getOrNull()
+                }
+                if (liveSynced != null &&
+                    SanatanamNetworkClient.activeSessionEpoch.get() == freshEpoch &&
+                    AccountVault.getActiveAccountKey(context).equals(target.accountKey, ignoreCase = true)
+                ) {
+                    seedProfile = liveSynced
+                    headerProfile = liveSynced
+                }
+            }
+
+            // Ensure the Chakra animation plays smoothly for at least ~1.05s
+            val elapsed = SystemClock.elapsedRealtime() - startMs
+            if (elapsed < 1050L) {
+                delay(1050L - elapsed)
+            }
+            accountSwitchOverlay = null
+            if (switched != null) {
+                Toast.makeText(
+                    context,
+                    if (activeLanguage == AppLanguage.HI) {
+                        "अब @${switched.username.ifBlank { switched.displayName }} सक्रिय है"
+                    } else {
+                        "Now active: @${switched.username.ifBlank { switched.displayName }}"
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        performLiveUpdateCheck()
+        performLiveUpdateCheck(force = true)
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                performLiveUpdateCheck()
+                performLiveUpdateCheck(force = false)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -284,7 +388,7 @@ fun ShriSanatanamAppFlow(
             onUpdateClick = {
                 AppUpdateRepository.openUpdatePage(context, currentForceStatus.config.updateUrl)
             },
-            onRecheckClick = { performLiveUpdateCheck() },
+            onRecheckClick = { performLiveUpdateCheck(force = true) },
             modifier = modifier
         )
         return
@@ -400,6 +504,13 @@ fun ShriSanatanamAppFlow(
         stage == AppStage.INR_WALLET ||
         stage == AppStage.SAMITI
 
+    LaunchedEffect(isAuthenticatedStage) {
+        if (isAuthenticatedStage && NetworkBandwidthHelper.shouldPreloadBackgroundAds(context)) {
+            SanatanamInterstitialManager.preload(context)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     if (isAuthenticatedStage) {
         val syncedProfile = seedProfile ?: headerProfile
         BackHandler(enabled = stage == AppStage.DASHBOARD || stage == AppStage.INR_WALLET || stage == AppStage.SAMITI) {
@@ -476,88 +587,99 @@ fun ShriSanatanamAppFlow(
                     }
 
                     AppStage.DASHBOARD -> {
-                        DashboardScreen(
-                            seedProfile = seedProfile,
-                            onOpenInrWallet = {
-                                inrWalletReturnStage = AppStage.DASHBOARD
-                                stage = AppStage.INR_WALLET
-                            },
-                            onOpenGranthalay = {
-                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
-                                    pendingGranthalayUrl = null
-                                    stage = AppStage.GRANTHALAY
+                        key(activeSessionKey) {
+                            DashboardScreen(
+                                seedProfile = seedProfile,
+                                onOpenInrWallet = {
+                                    inrWalletReturnStage = AppStage.DASHBOARD
+                                    stage = AppStage.INR_WALLET
+                                },
+                                onOpenGranthalay = {
+                                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
+                                        pendingGranthalayUrl = null
+                                        stage = AppStage.GRANTHALAY
+                                    }
+                                },
+                                onOpenGranthalayUrl = { url ->
+                                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
+                                        pendingGranthalayUrl = url
+                                        stage = AppStage.GRANTHALAY
+                                    }
+                                },
+                                onOpenSangam = {
+                                    SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
+                                        stage = AppStage.SANGAM
+                                    }
+                                },
+                                onOpenAdCenter = {
+                                    stage = AppStage.AD_CENTER
+                                },
+                                onOpenDeleteAccount = {
+                                    stage = AppStage.DELETE_ACCOUNT
+                                },
+                                onOpenEditProfile = {
+                                    stage = AppStage.EDIT_PROFILE
+                                },
+                                onAccountSwitched = { next ->
+                                    activeSessionKey = AccountVault.getActiveAccountKey(context)
+                                    seedProfile = next
+                                    headerProfile = next
+                                    when (next.preferredLanguage.trim().lowercase()) {
+                                        "hi" -> activeLanguage = AppLanguage.HI
+                                        "en" -> activeLanguage = AppLanguage.EN
+                                    }
+                                },
+                                onSwitchAccountRequest = { target ->
+                                    performAnimatedAccountSwitch(target, navigateToDashboard = false)
+                                },
+                                onAddAccountLogin = {
+                                    returnToDashboardAfterLogin = true
+                                    returnToDashboardOnAddAccount = true
+                                    stage = AppStage.LOGIN
+                                },
+                                onAddAccountRegister = {
+                                    AccountVault.snapshotActiveSession(context)
+                                    returnToDashboardOnAddAccount = true
+                                    stage = AppStage.REGISTER_HUB
+                                },
+                                onProfileSynced = { synced ->
+                                    if (AccountVault.isMatchingActiveAccount(context, synced)) {
+                                        headerProfile = synced
+                                        seedProfile = synced
+                                        when (synced.preferredLanguage.trim().lowercase()) {
+                                            "hi" -> activeLanguage = AppLanguage.HI
+                                            "en" -> activeLanguage = AppLanguage.EN
+                                        }
+                                    }
+                                },
+                                onLoggedOut = {
+                                    activeSessionKey = ""
+                                    seedProfile = null
+                                    headerProfile = DashboardProfile()
+                                    returnToDashboardOnAddAccount = false
+                                    stage = AppStage.LOGIN
                                 }
-                            },
-                            onOpenGranthalayUrl = { url ->
-                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_GRANTHALAY) {
-                                    pendingGranthalayUrl = url
-                                    stage = AppStage.GRANTHALAY
-                                }
-                            },
-                            onOpenSangam = {
-                                SanatanamInterstitialManager.showOnNaturalTransition(hostActivity, InterstitialTransitionSource.NAV_SANGAM) {
-                                    stage = AppStage.SANGAM
-                                }
-                            },
-                            onOpenAdCenter = {
-                                stage = AppStage.AD_CENTER
-                            },
-                            onOpenDeleteAccount = {
-                                stage = AppStage.DELETE_ACCOUNT
-                            },
-                            onOpenEditProfile = {
-                                stage = AppStage.EDIT_PROFILE
-                            },
-                            onAccountSwitched = { next ->
-                                seedProfile = next
-                                headerProfile = next
-                                when (next.preferredLanguage.trim().lowercase()) {
-                                    "hi" -> activeLanguage = AppLanguage.HI
-                                    "en" -> activeLanguage = AppLanguage.EN
-                                }
-                            },
-                            onAddAccountLogin = {
-                                returnToDashboardAfterLogin = true
-                                returnToDashboardOnAddAccount = true
-                                stage = AppStage.LOGIN
-                            },
-                            onAddAccountRegister = {
-                                AccountVault.snapshotActiveSession(context)
-                                returnToDashboardOnAddAccount = true
-                                stage = AppStage.REGISTER_HUB
-                            },
-                            onProfileSynced = { synced ->
-                                headerProfile = synced
-                                seedProfile = synced
-                                when (synced.preferredLanguage.trim().lowercase()) {
-                                    "hi" -> activeLanguage = AppLanguage.HI
-                                    "en" -> activeLanguage = AppLanguage.EN
-                                }
-                            },
-                            onLoggedOut = {
-                                seedProfile = null
-                                headerProfile = DashboardProfile()
-                                returnToDashboardOnAddAccount = false
-                                stage = AppStage.LOGIN
-                            }
-                        )
+                            )
+                        }
                     }
 
                     AppStage.INR_WALLET -> {
-                        InrWalletScreen(
-                            language = activeLanguage,
-                            seedBalance = syncedProfile.inrWallet.ifBlank { "0.00" },
-                            onBalanceUpdated = { newBalance ->
-                                seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
-                                headerProfile = headerProfile.copy(inrWallet = newBalance)
-                            },
-                            onBackClick = {
-                                if (inrWalletReturnStage == AppStage.GRANTHALAY) {
-                                    granthalayWalletReturnTick++
+                        key(activeSessionKey) {
+                            InrWalletScreen(
+                                language = activeLanguage,
+                                seedBalance = syncedProfile.inrWallet.ifBlank { "0.00" },
+                                onBalanceUpdated = { newBalance ->
+                                    seedProfile = (seedProfile ?: headerProfile).copy(inrWallet = newBalance)
+                                    headerProfile = headerProfile.copy(inrWallet = newBalance)
+                                },
+                                onBackClick = {
+                                    if (inrWalletReturnStage == AppStage.GRANTHALAY) {
+                                        granthalayWalletReturnTick++
+                                    }
+                                    stage = inrWalletReturnStage
                                 }
-                                stage = inrWalletReturnStage
-                            }
-                        )
+                            )
+                        }
                     }
 
                     AppStage.SAMITI -> {
@@ -638,6 +760,7 @@ fun ShriSanatanamAppFlow(
                             }
                         },
                         onSwitchExistingAccount = { switched ->
+                            activeSessionKey = AccountVault.getActiveAccountKey(context)
                             returnToDashboardOnAddAccount = false
                             returnToDashboardAfterLogin = false
                             seedProfile = switched
@@ -648,7 +771,11 @@ fun ShriSanatanamAppFlow(
                             }
                             stage = AppStage.DASHBOARD
                         },
+                        onSwitchAccountRequest = { target ->
+                            performAnimatedAccountSwitch(target, navigateToDashboard = true)
+                        },
                         onLoginSuccess = { lang, profile ->
+                            activeSessionKey = AccountVault.getActiveAccountKey(context)
                             returnToDashboardOnAddAccount = false
                             activeLanguage = when (profile?.preferredLanguage?.trim()?.lowercase()) {
                                 "hi" -> AppLanguage.HI
@@ -766,6 +893,7 @@ fun ShriSanatanamAppFlow(
                                         ).show()
                                         stage = AppStage.LOGIN
                                     } else {
+                                        activeSessionKey = AccountVault.getActiveAccountKey(context)
                                         seedProfile = newProfile
                                         headerProfile = newProfile
                                         stage = AppStage.HOME
@@ -931,6 +1059,20 @@ fun ShriSanatanamAppFlow(
                 else -> Unit
             }
         }
+    }
+
+    AnimatedVisibility(
+        visible = accountSwitchOverlay != null,
+        enter = fadeIn(animationSpec = tween(durationMillis = 160)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 220))
+    ) {
+        accountSwitchOverlay?.let { payload ->
+            AccountSwitchOverlay(
+                payload = payload,
+                isHindi = activeLanguage == AppLanguage.HI
+            )
+        }
+    }
     }
 }
 

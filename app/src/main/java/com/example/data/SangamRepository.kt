@@ -20,6 +20,11 @@ object SangamRepository {
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val resolvedAccountIdsByUsername = mutableMapOf<String, Long>()
 
+    @Synchronized
+    fun clearCachedAccountIds() {
+        resolvedAccountIdsByUsername.clear()
+    }
+
     suspend fun fetchInitialFeed(
         context: Context,
         forceRefresh: Boolean = false

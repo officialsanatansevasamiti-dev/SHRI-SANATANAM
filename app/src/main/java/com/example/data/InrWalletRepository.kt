@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
@@ -36,10 +37,37 @@ class InrWalletRepository(private val context: Context) {
     @Volatile
     private var lastWalletHtml: String = ""
 
+    @Volatile
+    private var lastLoadedEpoch: Long = SanatanamNetworkClient.activeSessionEpoch.get()
+
+    private fun resetFormCacheIfEpochChanged() {
+        val current = SanatanamNetworkClient.activeSessionEpoch.get()
+        if (current != lastLoadedEpoch) {
+            lastLoadedEpoch = current
+            lastCsrfPair = null
+            lastWalletHtml = ""
+        }
+    }
+
+    private fun isSessionValid(expectedEpoch: Long, expectedAccountKey: String): Boolean {
+        if (SanatanamNetworkClient.activeSessionEpoch.get() != expectedEpoch) return false
+        val currentKey = AccountVault.getActiveAccountKey(context)
+        return expectedAccountKey.isBlank() || currentKey.isBlank() ||
+            currentKey.equals(expectedAccountKey, ignoreCase = true)
+    }
+
     fun getCachedWallet(): InrWalletData? = SanatanamNetworkClient.loadCachedWallet(context)
 
-    suspend fun fetchWallet(fallbackBalance: String = "0.00"): Result<InrWalletData> =
+    suspend fun fetchWallet(
+        fallbackBalance: String = "0.00",
+        expectedEpoch: Long = SanatanamNetworkClient.activeSessionEpoch.get(),
+        expectedAccountKey: String = AccountVault.getActiveAccountKey(context)
+    ): Result<InrWalletData> =
         withContext(Dispatchers.IO) {
+            resetFormCacheIfEpochChanged()
+            if (!isSessionValid(expectedEpoch, expectedAccountKey)) {
+                return@withContext Result.failure(CancellationException("ACCOUNT_SWITCHED"))
+            }
             val cached = SanatanamNetworkClient.loadCachedWallet(context)
             val fallbackNum = cached?.balanceAmount ?: parseAmount(fallbackBalance)
             val fallbackData = cached ?: InrWalletData(
@@ -49,12 +77,30 @@ class InrWalletRepository(private val context: Context) {
                 transactions = emptyList()
             )
 
-            fetchLiveWalletFromServer(fallbackNum).map { it }.recoverCatching {
-                fallbackData
+            val liveResult = fetchLiveWalletFromServer(
+                fallbackNum = fallbackNum,
+                allowReauth = true,
+                expectedEpoch = expectedEpoch,
+                expectedAccountKey = expectedAccountKey
+            )
+            val ex = liveResult.exceptionOrNull()
+            if (ex is CancellationException || !isSessionValid(expectedEpoch, expectedAccountKey)) {
+                Result.failure(CancellationException("ACCOUNT_SWITCHED"))
+            } else {
+                liveResult.recoverCatching { fallbackData }
             }
         }
 
-    private fun fetchLiveWalletFromServer(fallbackNum: Double, allowReauth: Boolean = true): Result<InrWalletData> {
+    private fun fetchLiveWalletFromServer(
+        fallbackNum: Double,
+        allowReauth: Boolean = true,
+        expectedEpoch: Long = SanatanamNetworkClient.activeSessionEpoch.get(),
+        expectedAccountKey: String = AccountVault.getActiveAccountKey(context)
+    ): Result<InrWalletData> {
+        resetFormCacheIfEpochChanged()
+        if (!isSessionValid(expectedEpoch, expectedAccountKey)) {
+            return Result.failure(CancellationException("ACCOUNT_SWITCHED"))
+        }
         val request = Request.Builder()
             .url(PortalUrls.INR_WALLET)
             .get()
@@ -66,19 +112,33 @@ class InrWalletRepository(private val context: Context) {
 
         return runCatching {
             client.newCall(request).execute().use { response ->
+                if (!isSessionValid(expectedEpoch, expectedAccountKey)) {
+                    throw CancellationException("ACCOUNT_SWITCHED")
+                }
                 if (response.request.url.encodedPath.contains("login.php", ignoreCase = true)) {
                     if (allowReauth && SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
-                        return@runCatching fetchLiveWalletFromServer(fallbackNum, allowReauth = false).getOrThrow()
+                        if (!isSessionValid(expectedEpoch, expectedAccountKey)) {
+                            throw CancellationException("ACCOUNT_SWITCHED")
+                        }
+                        return@runCatching fetchLiveWalletFromServer(
+                            fallbackNum = fallbackNum,
+                            allowReauth = false,
+                            expectedEpoch = expectedEpoch,
+                            expectedAccountKey = expectedAccountKey
+                        ).getOrThrow()
                     }
                     throw IllegalStateException("SESSION_EXPIRED")
                 }
                 val rawBody = response.body?.string().orEmpty().trim()
+                if (!isSessionValid(expectedEpoch, expectedAccountKey)) {
+                    throw CancellationException("ACCOUNT_SWITCHED")
+                }
                 if (rawBody.isNotBlank() && !rawBody.trimStart().startsWith("{")) {
                     lastWalletHtml = rawBody
                 }
                 extractCsrfToken(rawBody)?.let { lastCsrfPair = it }
                 val parsed = parseWalletResponse(rawBody, fallbackNum)
-                persistSyncedWallet(parsed)
+                persistSyncedWallet(parsed, expectedEpoch, expectedAccountKey)
                 parsed
             }
         }
@@ -436,7 +496,12 @@ class InrWalletRepository(private val context: Context) {
         return parseWalletResponseStatic(rawBody, fallbackBalance)
     }
 
-    private fun persistSyncedWallet(wallet: InrWalletData) {
+    private fun persistSyncedWallet(
+        wallet: InrWalletData,
+        expectedEpoch: Long = SanatanamNetworkClient.activeSessionEpoch.get(),
+        expectedAccountKey: String = AccountVault.getActiveAccountKey(context)
+    ) {
+        if (!isSessionValid(expectedEpoch, expectedAccountKey)) return
         SanatanamNetworkClient.saveCachedWallet(context, wallet)
         val cachedProfile = SanatanamNetworkClient.loadCachedProfile(context)
         if (cachedProfile != null && cachedProfile.inrWallet != wallet.balanceFormatted) {

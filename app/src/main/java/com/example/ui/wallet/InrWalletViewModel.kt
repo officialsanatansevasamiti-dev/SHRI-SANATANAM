@@ -3,13 +3,15 @@ package com.example.ui.wallet
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AccountVault
 import com.example.data.InrWalletData
 import com.example.data.InrWalletRepository
-import com.example.data.PortalUrls
 import com.example.data.SanatanamNetworkClient
 import com.example.data.WalletTransaction
 import com.example.data.WalletTxStatus
 import com.example.ui.onboarding.AppLanguage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,11 +54,12 @@ data class InrWalletUiState(
 
 class InrWalletViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = InrWalletRepository(application)
+    private var boundAccountKey: String = AccountVault.getActiveAccountKey(application)
+    private var loadJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         run {
             val cached = SanatanamNetworkClient.loadCachedWallet(application)
-            SanatanamNetworkClient.preloadImages(application, PortalUrls.UPI_QR_IMAGE)
             InrWalletUiState(
                 isLoading = cached == null,
                 wallet = cached ?: InrWalletData()
@@ -66,19 +69,37 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<InrWalletUiState> = _uiState.asStateFlow()
 
     fun loadWallet(seedBalance: String = "0.00", showLoading: Boolean = false) {
-        viewModelScope.launch {
+        val currentKey = AccountVault.getActiveAccountKey(getApplication())
+        val startEpoch = SanatanamNetworkClient.activeSessionEpoch.get()
+        val accountChanged = currentKey != boundAccountKey
+        if (accountChanged) {
+            boundAccountKey = currentKey
+            loadJob?.cancel()
+            // Immediately wipe previous account's wallet balance & transactions
+            _uiState.update {
+                it.copy(
+                    wallet = InrWalletData(),
+                    bannerMessage = null,
+                    bannerIsError = false,
+                    activePanel = WalletActionPanel.NONE
+                )
+            }
+        }
+
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val cached = repository.getCachedWallet()
             val seedNum = InrWalletRepository.parseAmount(seedBalance)
-            val currentWallet = _uiState.value.wallet
+            val currentWallet = if (accountChanged) InrWalletData() else _uiState.value.wallet
             val initialWallet = when {
-                currentWallet.transactions.isNotEmpty() || currentWallet.balanceAmount > 0.0 -> currentWallet
                 cached != null -> cached
+                currentWallet.transactions.isNotEmpty() || currentWallet.balanceAmount > 0.0 -> currentWallet
                 else -> InrWalletData(
                     balanceAmount = seedNum,
                     balanceFormatted = InrWalletRepository.formatMoney(seedNum)
                 )
             }
-            val shouldShowSpinner = showLoading ||
+            val shouldShowSpinner = showLoading || accountChanged ||
                 (cached == null && initialWallet.transactions.isEmpty() && initialWallet.balanceAmount == 0.0)
 
             _uiState.update {
@@ -88,10 +109,20 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
 
-            val result = repository.fetchWallet(seedBalance)
+            val result = repository.fetchWallet(
+                fallbackBalance = seedBalance,
+                expectedEpoch = startEpoch,
+                expectedAccountKey = currentKey
+            )
+            if (SanatanamNetworkClient.activeSessionEpoch.get() != startEpoch ||
+                AccountVault.getActiveAccountKey(getApplication()) != currentKey
+            ) {
+                return@launch
+            }
             result.onSuccess { loaded ->
                 _uiState.update { it.copy(isLoading = false, wallet = loaded) }
-            }.onFailure {
+            }.onFailure { err ->
+                if (err is CancellationException) return@onFailure
                 _uiState.update { it.copy(isLoading = false) }
             }
         }
@@ -99,7 +130,6 @@ class InrWalletViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onFilterSelected(filter: WalletTxFilter) {
         _uiState.update { it.copy(selectedFilter = filter) }
-        loadWallet(_uiState.value.wallet.balanceFormatted, showLoading = false)
     }
 
     fun toggleAddMoneyPanel() {

@@ -106,6 +106,7 @@ fun DashboardScreen(
     onOpenDeleteAccount: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
     onAccountSwitched: (DashboardProfile) -> Unit = {},
+    onSwitchAccountRequest: ((SavedAccountSession) -> Unit)? = null,
     onAddAccountLogin: () -> Unit = {},
     onAddAccountRegister: () -> Unit = {},
     onProfileSynced: (DashboardProfile) -> Unit = {},
@@ -134,13 +135,18 @@ fun DashboardScreen(
         activeAccountKey = AccountVault.getActiveAccountKey(context)
     }
 
-    LaunchedEffect(seedProfile?.username, seedProfile?.identity) {
+    LaunchedEffect(seedProfile?.username, seedProfile?.identity, activeAccountKey) {
         dashboardViewModel.seedAndRefresh(seedProfile)
         reloadVaultState()
     }
 
-    LaunchedEffect(profile) {
-        onProfileSynced(profile)
+    LaunchedEffect(profile, uiState.boundAccountKey) {
+        val currentActiveKey = AccountVault.getActiveAccountKey(context)
+        val matchesBound = currentActiveKey.isBlank() || uiState.boundAccountKey.equals(currentActiveKey, ignoreCase = true)
+        val matchesProfile = currentActiveKey.isBlank() || AccountVault.isMatchingActiveAccount(context, profile)
+        if (matchesBound && matchesProfile && profile != seedProfile) {
+            onProfileSynced(profile)
+        }
         reloadVaultState()
     }
 
@@ -200,7 +206,10 @@ fun DashboardScreen(
                                 Toast.LENGTH_SHORT
                             ).show()
                             onAccountSwitched(nextProfile)
-                            dashboardViewModel.seedAndRefresh(nextProfile)
+                            dashboardViewModel.resetAndSwitchToAccount(
+                                nextProfile,
+                                AccountVault.getActiveAccountKey(context)
+                            )
                         } else {
                             Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
                             onLoggedOut()
@@ -947,16 +956,20 @@ fun DashboardScreen(
             onSelectAccount = { target ->
                 showAccountSwitcher = false
                 if (!target.accountKey.equals(activeAccountKey, ignoreCase = true)) {
-                    val switched = AccountVault.switchToAccount(context, target.accountKey)
-                    reloadVaultState()
-                    if (switched != null) {
-                        Toast.makeText(
-                            context,
-                            "अब @${switched.username.ifBlank { switched.displayName }} सक्रिय है",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        onAccountSwitched(switched)
-                        dashboardViewModel.seedAndRefresh(switched)
+                    if (onSwitchAccountRequest != null) {
+                        onSwitchAccountRequest(target)
+                    } else {
+                        val switched = AccountVault.switchToAccount(context, target.accountKey)
+                        reloadVaultState()
+                        if (switched != null) {
+                            Toast.makeText(
+                                context,
+                                "अब @${switched.username.ifBlank { switched.displayName }} सक्रिय है",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onAccountSwitched(switched)
+                            dashboardViewModel.resetAndSwitchToAccount(switched, target.accountKey)
+                        }
                     }
                 }
             },
@@ -972,7 +985,10 @@ fun DashboardScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                         onAccountSwitched(nextProfile)
-                        dashboardViewModel.seedAndRefresh(nextProfile)
+                        dashboardViewModel.resetAndSwitchToAccount(
+                            nextProfile,
+                            AccountVault.getActiveAccountKey(context)
+                        )
                     } else {
                         Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
                         onLoggedOut()

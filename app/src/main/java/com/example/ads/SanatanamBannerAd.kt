@@ -43,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.util.NetworkBandwidthHelper
 import com.example.ui.theme.PoppinsFontFamily
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdSize
@@ -119,7 +120,7 @@ fun SanatanamBannerAd(
         }
 
         DisposableEffect(adView, adUnitId, refreshKey) {
-            if (adUnitId.isBlank()) {
+            if (adUnitId.isBlank() || !NetworkBandwidthHelper.isOnline(context)) {
                 loadState = AdLoadState.FAILED
                 onLoadStateChanged?.invoke(AdLoadState.FAILED)
                 return@DisposableEffect onDispose {}

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.example.util.NetworkBandwidthHelper
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
@@ -35,7 +36,8 @@ data class AppOpenAdStatus(
  */
 object SanatanamAppOpenManager {
     private const val TAG = "SanatanamAppOpen"
-    private const val MAX_RETRY_DELAY_MS = 30_000L
+    private const val MAX_RETRY_DELAY_MS = 90_000L
+    private const val BASE_RETRY_DELAY_MS = 30_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isLoadingFlag = AtomicBoolean(false)
@@ -73,6 +75,10 @@ object SanatanamAppOpenManager {
         val adUnitId = SanatanamAdConfig.APP_OPEN_AD_UNIT_ID
         if (adUnitId.isBlank()) return
         val appContext = context.applicationContext
+        if (forceReload) {
+            retryAttempt = 0
+        }
+        if (!forceReload && !NetworkBandwidthHelper.shouldPreloadBackgroundAds(appContext)) return
         if (forceReload && isLoadingFlag.get()) return
         if (!forceReload && (isAdAvailable() || isLoadingFlag.get())) return
 
@@ -239,10 +245,15 @@ object SanatanamAppOpenManager {
     }
 
     private fun scheduleRetryPreload(context: Context) {
-        val delayMs = (4_000L * (1 shl retryAttempt.coerceAtMost(3))).coerceAtMost(MAX_RETRY_DELAY_MS)
+        val maxRetries = NetworkBandwidthHelper.maxAdRetryAttempts(context)
+        if (retryAttempt >= maxRetries) {
+            Log.d(TAG, "App Open retry cap reached ($retryAttempt/$maxRetries); pausing background retries to save data")
+            return
+        }
+        val delayMs = (BASE_RETRY_DELAY_MS * (1 shl retryAttempt.coerceAtMost(2))).coerceAtMost(MAX_RETRY_DELAY_MS)
         retryAttempt++
         mainHandler.postDelayed({
-            if (!isAdAvailable() && !isLoadingFlag.get()) {
+            if (!isAdAvailable() && !isLoadingFlag.get() && NetworkBandwidthHelper.shouldPreloadBackgroundAds(context)) {
                 preload(context)
             }
         }, delayMs)

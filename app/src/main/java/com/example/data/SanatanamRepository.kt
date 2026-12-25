@@ -7,10 +7,13 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import com.example.util.NetworkBandwidthHelper
+import okhttp3.Cache
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -22,6 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 internal const val USER_AGENT_HEADER =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 ShriSanatanamApp/1.0"
@@ -187,6 +191,19 @@ object SanatanamNetworkClient {
     @Volatile
     var cachedWallet: InrWalletData? = null
 
+    /**
+     * Monotonically incremented on every account switch, logout, or fresh login.
+     * In-flight network calls check this epoch before writing profile/wallet state so
+     * a slow response for Account A can never overwrite Account B.
+     */
+    val activeSessionEpoch: AtomicLong = AtomicLong(0L)
+
+    fun bumpSessionEpoch(): Long = activeSessionEpoch.incrementAndGet()
+
+    fun cancelPendingNetworkCalls() {
+        runCatching { okHttpInstance?.dispatcher?.cancelAll() }
+    }
+
     fun prefs(context: Context): SharedPreferences {
         return prefsInstance ?: synchronized(this) {
             prefsInstance ?: context.applicationContext
@@ -255,52 +272,69 @@ object SanatanamNetworkClient {
         }
     }
 
-    fun syncCookiesToWebView(context: Context) {
+    fun syncCookiesToWebView(context: Context, clearFirst: Boolean = false) {
         runCatching {
             val cm = android.webkit.CookieManager.getInstance()
             cm.setAcceptCookie(true)
-            val cookies = cookieJar(context).snapshotCookies()
-            for (c in cookies) {
-                val scheme = if (c.secure) "https://" else "http://"
-                val domainClean = c.domain.trimStart('.')
-                val targetUrl = "$scheme$domainClean${c.path}"
-                val header = buildString {
-                    append(c.name).append('=').append(c.value)
-                    append("; Path=").append(c.path)
-                    if (!c.hostOnly) append("; Domain=").append(c.domain)
-                    if (c.secure) append("; Secure")
-                    if (c.httpOnly) append("; HttpOnly")
+            val applyCookies = {
+                val cookies = cookieJar(context).snapshotCookies()
+                for (c in cookies) {
+                    val scheme = if (c.secure) "https://" else "http://"
+                    val domainClean = c.domain.trimStart('.')
+                    val targetUrl = "$scheme$domainClean${c.path}"
+                    val header = buildString {
+                        append(c.name).append('=').append(c.value)
+                        append("; Path=").append(c.path)
+                        if (!c.hostOnly) append("; Domain=").append(c.domain)
+                        if (c.secure) append("; Secure")
+                        if (c.httpOnly) append("; HttpOnly")
+                    }
+                    cm.setCookie(targetUrl, header)
+                    cm.setCookie(PortalUrls.BASE_URL, header)
                 }
-                cm.setCookie(targetUrl, header)
-                cm.setCookie(PortalUrls.BASE_URL, header)
+                cm.flush()
             }
-            cm.flush()
+            if (clearFirst) {
+                cm.removeAllCookies {
+                    runCatching { applyCookies() }
+                }
+                cm.flush()
+            } else {
+                applyCookies()
+            }
         }
     }
 
     fun okHttpClient(context: Context): OkHttpClient {
+        val appCtx = context.applicationContext
         return okHttpInstance ?: synchronized(this) {
-            okHttpInstance ?: OkHttpClient.Builder()
-                .cookieJar(cookieJar(context))
-                .addInterceptor { chain ->
-                    val req = chain.request().newBuilder()
-                        .header("User-Agent", USER_AGENT_HEADER)
-                        .build()
-                    chain.proceed(req)
-                }
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .build()
-                .also { okHttpInstance = it }
+            okHttpInstance ?: run {
+                val cacheDir = File(appCtx.cacheDir, "sanatanam_http_cache")
+                OkHttpClient.Builder()
+                    .cache(Cache(cacheDir, 20L * 1024 * 1024))
+                    .cookieJar(cookieJar(appCtx))
+                    .addInterceptor { chain ->
+                        val req = chain.request().newBuilder()
+                            .header("User-Agent", USER_AGENT_HEADER)
+                            .build()
+                        chain.proceed(req)
+                    }
+                    .retryOnConnectionFailure(true)
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .writeTimeout(20, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .followSslRedirects(true)
+                    .build()
+                    .also { okHttpInstance = it }
+            }
         }
     }
 
     fun imageLoader(context: Context): ImageLoader {
         val appCtx = context.applicationContext
         return imageLoaderInstance ?: synchronized(this) {
+            val isConstrained = NetworkBandwidthHelper.isConstrainedNetwork(appCtx)
             imageLoaderInstance ?: ImageLoader.Builder(appCtx)
                 .okHttpClient { okHttpClient(appCtx) }
                 .components {
@@ -308,15 +342,16 @@ object SanatanamNetworkClient {
                 }
                 .memoryCache {
                     MemoryCache.Builder(appCtx)
-                        .maxSizePercent(0.30)
+                        .maxSizePercent(if (isConstrained) 0.14 else 0.18)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
                         .directory(File(appCtx.cacheDir, "sanatanam_img_cache"))
-                        .maxSizeBytes(64L * 1024 * 1024)
+                        .maxSizeBytes(80L * 1024 * 1024)
                         .build()
                 }
+                .allowRgb565(isConstrained)
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .respectCacheHeaders(false)
@@ -327,11 +362,15 @@ object SanatanamNetworkClient {
 
     fun preloadImages(context: Context, vararg urls: String) {
         val appCtx = context.applicationContext
+        val netProfile = NetworkBandwidthHelper.inspect(appCtx)
+        if (!netProfile.isOnline || netProfile.isDataSaverOn) return
+        val maxItems = if (netProfile.isUnmeteredWifi) urls.size else 3
         val loader = imageLoader(appCtx)
         urls.asSequence()
             .map { it.trim() }
             .filter { it.startsWith("http://") || it.startsWith("https://") }
             .distinct()
+            .take(maxItems)
             .forEach { url ->
                 loader.enqueue(
                     ImageRequest.Builder(appCtx)
@@ -438,9 +477,7 @@ object SanatanamNetworkClient {
         return decodeProfileJson(raw)?.also { cachedProfile = it }
     }
 
-    fun saveCachedWallet(context: Context, wallet: InrWalletData) {
-        cachedWallet = wallet
-        cachedProfile = cachedProfile?.copy(inrWallet = wallet.balanceFormatted)
+    fun encodeWalletJson(wallet: InrWalletData): String {
         val txArray = JSONArray()
         wallet.transactions.forEach { tx ->
             txArray.put(
@@ -456,18 +493,16 @@ object SanatanamNetworkClient {
                 }
             )
         }
-        val root = JSONObject().apply {
+        return JSONObject().apply {
             put("balanceAmount", wallet.balanceAmount)
             put("balanceFormatted", wallet.balanceFormatted)
             put("isLive", wallet.isLive)
             put("transactions", txArray)
-        }
-        prefs(context).edit().putString("cached_wallet_json", root.toString()).apply()
+        }.toString()
     }
 
-    fun loadCachedWallet(context: Context): InrWalletData? {
-        cachedWallet?.let { return it }
-        val raw = prefs(context).getString("cached_wallet_json", null) ?: return null
+    fun decodeWalletJson(raw: String?): InrWalletData? {
+        if (raw.isNullOrBlank()) return null
         return runCatching {
             val root = JSONObject(raw)
             val txArray = root.optJSONArray("transactions") ?: JSONArray()
@@ -495,11 +530,25 @@ object SanatanamNetworkClient {
                 balanceFormatted = root.optString("balanceFormatted", "0.00"),
                 isLive = root.optBoolean("isLive", true),
                 transactions = list
-            ).also { cachedWallet = it }
+            )
         }.getOrNull()
     }
 
+    fun saveCachedWallet(context: Context, wallet: InrWalletData) {
+        cachedWallet = wallet
+        cachedProfile = cachedProfile?.copy(inrWallet = wallet.balanceFormatted)
+        prefs(context).edit().putString("cached_wallet_json", encodeWalletJson(wallet)).apply()
+    }
+
+    fun loadCachedWallet(context: Context): InrWalletData? {
+        cachedWallet?.let { return it }
+        val raw = prefs(context).getString("cached_wallet_json", null) ?: return null
+        return decodeWalletJson(raw)?.also { cachedWallet = it }
+    }
+
     fun clearSessionCache(context: Context) {
+        bumpSessionEpoch()
+        cancelPendingNetworkCalls()
         cachedProfile = null
         cachedWallet = null
         prefs(context).edit()
@@ -509,6 +558,7 @@ object SanatanamNetworkClient {
             .remove("cached_profile_json")
             .remove("cached_wallet_json")
             .apply()
+        syncCookiesToWebView(context, clearFirst = true)
     }
 }
 
@@ -609,9 +659,7 @@ class SanatanamRepository(private val context: Context) {
                         SanatanamNetworkClient.preloadImages(
                             context,
                             newProfile.profilePhoto1x1,
-                            newProfile.coverPhoto16x9,
-                            newProfile.orgPhoto,
-                            PortalUrls.UPI_QR_IMAGE
+                            newProfile.coverPhoto16x9
                         )
                         ApiActionResult(
                             ok = true,
@@ -707,20 +755,37 @@ class SanatanamRepository(private val context: Context) {
 
     fun getCachedProfile(): DashboardProfile? = SanatanamNetworkClient.loadCachedProfile(context)
 
-    suspend fun fetchDashboard(fallbackIdentifier: String = getLastIdentifier()): Result<DashboardProfile> =
+    suspend fun fetchDashboard(
+        fallbackIdentifier: String = getLastIdentifier(),
+        expectedEpoch: Long = SanatanamNetworkClient.activeSessionEpoch.get(),
+        expectedAccountKey: String = AccountVault.getActiveAccountKey(context)
+    ): Result<DashboardProfile> =
         withContext(Dispatchers.IO) {
+            fun isSessionStillValid(): Boolean {
+                if (SanatanamNetworkClient.activeSessionEpoch.get() != expectedEpoch) return false
+                val currentKey = AccountVault.getActiveAccountKey(context)
+                return expectedAccountKey.isBlank() || currentKey.isBlank() ||
+                    currentKey.equals(expectedAccountKey, ignoreCase = true)
+            }
+
+            if (!isSessionStillValid()) {
+                return@withContext Result.failure(CancellationException("ACCOUNT_SWITCHED"))
+            }
+
             val baseSeed = SanatanamNetworkClient.loadCachedProfile(context) ?: defaultSeedProfile(fallbackIdentifier)
 
-            runCatching {
-                coroutineScope {
+            try {
+                val mergedResult = coroutineScope {
                     val dashboardDeferred = async {
                         fun executeDashboardRequest(): DashboardProfile? {
+                            if (!isSessionStillValid()) return null
                             val request = Request.Builder()
                                 .url(PortalUrls.DASHBOARD)
                                 .get()
                                 .header("Accept", "application/json, text/html;q=0.9,*/*;q=0.8")
                                 .build()
                             return client.newCall(request).execute().use { response ->
+                                if (!isSessionStillValid()) return@use null
                                 val finalPath = response.request.url.encodedPath
                                 if (finalPath.contains("login.php", ignoreCase = true)) {
                                     return@use null
@@ -746,22 +811,36 @@ class SanatanamRepository(private val context: Context) {
 
                         runCatching {
                             val firstTry = executeDashboardRequest()
+                            if (!isSessionStillValid()) throw CancellationException("ACCOUNT_SWITCHED")
                             if (firstTry != null) {
                                 firstTry
                             } else if (SanatanamNetworkClient.silentReauthenticateBlocking(context)) {
+                                if (!isSessionStillValid()) throw CancellationException("ACCOUNT_SWITCHED")
                                 executeDashboardRequest() ?: baseSeed
                             } else {
                                 baseSeed
                             }
-                        }.getOrDefault(baseSeed)
+                        }.getOrElse { ex ->
+                            if (ex is CancellationException) throw ex
+                            baseSeed
+                        }
                     }
 
                     val walletDeferred = async {
-                        InrWalletRepository(context).fetchWallet(baseSeed.inrWallet).getOrNull()
+                        if (!isSessionStillValid()) return@async null
+                        InrWalletRepository(context).fetchWallet(
+                            fallbackBalance = baseSeed.inrWallet,
+                            expectedEpoch = expectedEpoch,
+                            expectedAccountKey = expectedAccountKey
+                        ).getOrNull()
                     }
 
                     val dashProfile = dashboardDeferred.await()
                     val liveWallet = walletDeferred.await()
+
+                    if (!isSessionStillValid()) {
+                        throw CancellationException("ACCOUNT_SWITCHED")
+                    }
 
                     val merged = if (liveWallet != null) {
                         SanatanamNetworkClient.saveCachedWallet(context, liveWallet)
@@ -775,15 +854,19 @@ class SanatanamRepository(private val context: Context) {
                         context,
                         merged.profilePhoto1x1,
                         merged.coverPhoto16x9,
-                        merged.orgPhoto,
-                        merged.profileFrame,
-                        merged.badgeIcon,
-                        PortalUrls.UPI_QR_IMAGE
+                        merged.orgPhoto
                     )
                     merged
                 }
-            }.recoverCatching {
-                baseSeed
+                Result.success(mergedResult)
+            } catch (ce: CancellationException) {
+                Result.failure(ce)
+            } catch (t: Throwable) {
+                if (!isSessionStillValid()) {
+                    Result.failure(CancellationException("ACCOUNT_SWITCHED"))
+                } else {
+                    Result.success(baseSeed)
+                }
             }
         }
 

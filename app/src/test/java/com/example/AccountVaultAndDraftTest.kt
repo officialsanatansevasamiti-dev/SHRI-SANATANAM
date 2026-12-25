@@ -12,13 +12,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.AccountVault
 import com.example.data.DashboardProfile
 import com.example.data.GenderOption
+import com.example.data.InrWalletData
 import com.example.data.RegistrationDraftStore
 import com.example.data.SanatanamNetworkClient
+import com.example.data.WalletTransaction
+import com.example.data.WalletTxKind
+import com.example.data.WalletTxStatus
 import com.example.data.WebpUploadAsset
+import com.example.ui.components.AccountSwitchOverlay
+import com.example.ui.components.AccountSwitchUiPayload
 import com.example.ui.components.AccountSwitcherDialog
 import com.example.ui.onboarding.AppLanguage
 import com.example.ui.registration.SanatanamRegistrationUiState
 import com.example.ui.theme.ShriSanatanamTheme
+import com.example.util.NetworkBandwidthHelper
 import okhttp3.Cookie
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -277,5 +284,114 @@ class AccountVaultAndDraftTest {
         composeTestRule.onNodeWithTag("account_switcher_limit_notice").assertIsDisplayed()
         composeTestRule.onNodeWithTag("account_switcher_add_login_btn").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("account_switcher_add_register_btn").assertIsNotEnabled()
+    }
+
+    @Test
+    fun switchAccountIsolatesWalletBalanceTransactionsAndBumpsEpoch() {
+        val epochBefore = SanatanamNetworkClient.activeSessionEpoch.get()
+        AccountVault.upsertAndActivate(
+            context = context,
+            profile = makeProfile(1).copy(inrWallet = "9997.00"),
+            authIdentifier = "member_1",
+            authPassword = "pw_1",
+            cookies = listOf(makeCookie("sess_alpha"))
+        )
+        val walletOne = InrWalletData(
+            balanceAmount = 9997.0,
+            balanceFormatted = "9997.00",
+            isLive = true,
+            transactions = listOf(
+                WalletTransaction(
+                    txId = "TX-ALPHA-1",
+                    isCredit = true,
+                    amountFormatted = "9997.00",
+                    kind = WalletTxKind.ADD_MONEY,
+                    timestamp = "2026-12-25",
+                    status = WalletTxStatus.APPROVED
+                )
+            )
+        )
+        SanatanamNetworkClient.saveCachedWallet(context, walletOne)
+        AccountVault.snapshotActiveSession(context)
+
+        val epochAfterOne = SanatanamNetworkClient.activeSessionEpoch.get()
+        assertTrue("Epoch must bump on activation", epochAfterOne > epochBefore)
+
+        // Activate Account 2 with a completely different wallet balance
+        AccountVault.upsertAndActivate(
+            context = context,
+            profile = makeProfile(2).copy(inrWallet = "125.50"),
+            authIdentifier = "member_2",
+            authPassword = "pw_2",
+            cookies = listOf(makeCookie("sess_beta"))
+        )
+        // Must NOT leak Account 1's ₹ 9997.00 wallet!
+        assertNull("Account 2 must not inherit Account 1 cached wallet", SanatanamNetworkClient.loadCachedWallet(context))
+        assertEquals("125.50", SanatanamNetworkClient.loadCachedProfile(context)?.inrWallet)
+
+        val walletTwo = InrWalletData(
+            balanceAmount = 125.5,
+            balanceFormatted = "125.50",
+            isLive = true,
+            transactions = listOf(
+                WalletTransaction(
+                    txId = "TX-BETA-9",
+                    isCredit = false,
+                    amountFormatted = "50.00",
+                    kind = WalletTxKind.WITHDRAW_UPI,
+                    timestamp = "2026-12-25",
+                    status = WalletTxStatus.PENDING
+                )
+            )
+        )
+        SanatanamNetworkClient.saveCachedWallet(context, walletTwo)
+        AccountVault.snapshotActiveSession(context)
+
+        // Switch back to Account 1 -> restores strictly ₹ 9997.00 & TX-ALPHA-1
+        val epochBeforeSwitchBack = SanatanamNetworkClient.activeSessionEpoch.get()
+        val backToOne = AccountVault.switchToAccount(context, "member_1")
+        assertNotNull(backToOne)
+        assertTrue("Epoch must bump on switch", SanatanamNetworkClient.activeSessionEpoch.get() > epochBeforeSwitchBack)
+        assertEquals("9997.00", backToOne?.inrWallet)
+        assertEquals("9997.00", SanatanamNetworkClient.loadCachedWallet(context)?.balanceFormatted)
+        assertEquals("TX-ALPHA-1", SanatanamNetworkClient.loadCachedWallet(context)?.transactions?.firstOrNull()?.txId)
+
+        // Switch back to Account 2 -> restores strictly ₹ 125.50 & TX-BETA-9
+        val backToTwo = AccountVault.switchToAccount(context, "member_2")
+        assertEquals("125.50", backToTwo?.inrWallet)
+        assertEquals("125.50", SanatanamNetworkClient.loadCachedWallet(context)?.balanceFormatted)
+        assertEquals("TX-BETA-9", SanatanamNetworkClient.loadCachedWallet(context)?.transactions?.firstOrNull()?.txId)
+    }
+
+    @Test
+    fun accountSwitchOverlayDisplaysSourceAndTargetProfiles() {
+        composeTestRule.setContent {
+            ShriSanatanamTheme {
+                AccountSwitchOverlay(
+                    payload = AccountSwitchUiPayload(
+                        fromName = "Swami Ji",
+                        fromHandle = "swami_ji",
+                        fromPhotoUrl = "",
+                        toName = "Dharmveer Shastri",
+                        toHandle = "dharmveer",
+                        toPhotoUrl = ""
+                    ),
+                    isHindi = true
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("account_switch_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithText("खाता बदला जा रहा है...").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Swami Ji").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Dharmveer Shastri").assertIsDisplayed()
+        composeTestRule.onNodeWithText("@swami_ji").assertIsDisplayed()
+        composeTestRule.onNodeWithText("@dharmveer").assertIsDisplayed()
+    }
+
+    @Test
+    fun networkBandwidthHelperUsesConservative4GCaps() {
+        assertTrue(NetworkBandwidthHelper.UPDATE_CHECK_COOLDOWN_MS >= 15L * 60_000L)
+        assertTrue(NetworkBandwidthHelper.dashboardRefreshCooldownMs(context) >= 30_000L)
+        assertTrue(NetworkBandwidthHelper.maxAdRetryAttempts(context) <= 2)
     }
 }

@@ -94,6 +94,7 @@ import com.example.R
 import com.example.data.AccountVault
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
+import com.example.data.SavedAccountSession
 import com.example.ui.components.AccountSwitcherDialog
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.onboarding.AppLanguage
@@ -130,6 +131,7 @@ fun LoginScreen(
     onLoginSuccess: (AppLanguage, DashboardProfile?) -> Unit,
     onRegisterClick: () -> Unit = {},
     onSwitchExistingAccount: ((DashboardProfile) -> Unit)? = null,
+    onSwitchAccountRequest: ((SavedAccountSession) -> Unit)? = null,
     modifier: Modifier = Modifier,
     loginViewModel: LoginViewModel = viewModel()
 ) {
@@ -697,11 +699,15 @@ fun LoginScreen(
             onDismiss = { showAccountSwitcher = false },
             onSelectAccount = { target ->
                 showAccountSwitcher = false
-                val switched = AccountVault.switchToAccount(context, target.accountKey)
-                savedAccounts = AccountVault.getSavedAccounts(context)
-                activeAccountKey = AccountVault.getActiveAccountKey(context)
-                if (switched != null) {
-                    onSwitchExistingAccount(switched)
+                if (onSwitchAccountRequest != null) {
+                    onSwitchAccountRequest(target)
+                } else {
+                    val switched = AccountVault.switchToAccount(context, target.accountKey)
+                    savedAccounts = AccountVault.getSavedAccounts(context)
+                    activeAccountKey = AccountVault.getActiveAccountKey(context)
+                    if (switched != null) {
+                        onSwitchExistingAccount(switched)
+                    }
                 }
             },
             onLogoutAccount = { target ->

@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.util.NetworkBandwidthHelper
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.LoadAdError
@@ -43,8 +44,8 @@ private val nativeMainHandler = Handler(Looper.getMainLooper())
  * without leaking memory. Ad Center uses forceFresh=true on manual refresh for always-new ads.
  */
 object SanatanamNativePool {
-    private const val MAX_CACHED_SLOTS = 32
-    private val cache = object : LinkedHashMap<String, NativeAd>(16, 0.75f, true) {
+    private const val MAX_CACHED_SLOTS = 8
+    private val cache = object : LinkedHashMap<String, NativeAd>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, NativeAd>?): Boolean {
             if (size > MAX_CACHED_SLOTS) {
                 try {
@@ -121,15 +122,29 @@ fun SanatanamNativeAd(
 ) {
     val context = LocalContext.current
     val effectiveKey = if (refreshKey > 0) "${slotKey}_r$refreshKey" else slotKey
+    val allowVideoOnNetwork = remember(context) {
+        NetworkBandwidthHelper.shouldAllowHeavyVideoAds(context)
+    }
+    val maxWaterfall = remember(context, forceFresh) {
+        if (forceFresh) 2 else NetworkBandwidthHelper.maxNativeWaterfallAttempts(context)
+    }
+    val isConstrainedNet = remember(context) {
+        NetworkBandwidthHelper.isConstrainedNetwork(context)
+    }
 
-    val candidateUnits = remember(adUnitId, secondaryAdUnitId, tertiaryAdUnitId, style) {
-        if (com.example.BuildConfig.DEBUG) {
-            listOf(SanatanamAdConfig.effectiveNativeAdUnitId(preferVideoTestAd = style == NativeAdStyle.VIDEO_CARD))
+    val candidateUnits = remember(adUnitId, secondaryAdUnitId, tertiaryAdUnitId, style, allowVideoOnNetwork, maxWaterfall) {
+        val raw = if (com.example.BuildConfig.DEBUG) {
+            listOf(
+                SanatanamAdConfig.effectiveNativeAdUnitId(
+                    preferVideoTestAd = (style == NativeAdStyle.VIDEO_CARD) && allowVideoOnNetwork
+                )
+            )
         } else {
             listOf(adUnitId, secondaryAdUnitId, tertiaryAdUnitId)
                 .filter { it.isNotBlank() }
                 .distinct()
         }
+        if (maxWaterfall <= 0) emptyList() else raw.take(maxWaterfall)
     }
 
     var nativeAd by remember(effectiveKey, forceFresh) {
@@ -143,8 +158,9 @@ fun SanatanamNativeAd(
     }
 
     val eligible = hasContent && !isLoadingContent && !isErrorContent && candidateUnits.isNotEmpty()
+    val effectiveBannerFallback = allowSlimBannerFallback && !isConstrainedNet
 
-    DisposableEffect(context, effectiveKey, candidateUnits, eligible, forceFresh, allowSlimBannerFallback) {
+    DisposableEffect(context, effectiveKey, candidateUnits, eligible, forceFresh, effectiveBannerFallback) {
         var cancelled = false
         if (!eligible) {
             if (candidateUnits.isEmpty()) {
@@ -166,7 +182,7 @@ fun SanatanamNativeAd(
         val activeCandidates = candidateUnits.filterNot { SanatanamAdFormatCache.isMarkedNonNative(it) }
         if (activeCandidates.isEmpty()) {
             val bannerFallbackId = SanatanamAdConfig.effectiveBannerAdUnitId()
-            if (allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
+            if (effectiveBannerFallback && bannerFallbackId.isNotBlank()) {
                 useSlimBannerFallback = true
                 loadState = AdLoadState.LOADING
             } else {
@@ -202,7 +218,7 @@ fun SanatanamNativeAd(
                 onAllFailed = { shouldTryBannerFallback ->
                     if (cancelled) return@loadNativeWithFallback
                     val bannerFallbackId = SanatanamAdConfig.effectiveBannerAdUnitId()
-                    if (shouldTryBannerFallback && allowSlimBannerFallback && bannerFallbackId.isNotBlank()) {
+                    if (shouldTryBannerFallback && effectiveBannerFallback && bannerFallbackId.isNotBlank()) {
                         useSlimBannerFallback = true
                     } else {
                         loadState = AdLoadState.FAILED
