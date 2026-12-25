@@ -136,6 +136,7 @@ fun SangamOrgProfileScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var fullImageUrl by remember { mutableStateOf<String?>(null) }
     var fullImageTitle by remember { mutableStateOf("") }
+    var activeConnectionsMode by remember(org.username) { mutableStateOf<com.example.data.SangamConnectionsMode?>(null) }
     var localToast by remember { mutableStateOf<String?>(null) }
     val localFollowOverrides = remember(org.username) { mutableStateMapOf<String, Boolean>() }
 
@@ -614,13 +615,23 @@ fun SangamOrgProfileScreen(
                                 OrgStatColumn(
                                     value = formatSangamCount(org.followersCount),
                                     label = if (isHi) "फॉलोअर्स" else "Followers",
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeConnectionsMode = com.example.data.SangamConnectionsMode.FOLLOWERS }
+                                        .testTag("org_followers_stat_btn")
                                 )
                                 Box(Modifier.width(1.dp).height(34.dp).background(OrgLine))
                                 OrgStatColumn(
                                     value = formatSangamCount(org.followingCount),
                                     label = if (isHi) "फॉलोइंग" else "Following",
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeConnectionsMode = com.example.data.SangamConnectionsMode.FOLLOWINGS }
+                                        .testTag("org_following_stat_btn")
                                 )
                             }
 
@@ -675,7 +686,8 @@ fun SangamOrgProfileScreen(
                                                 fontSize = 13.sp,
                                                 color = if (org.isFollowing) OrgBhagwaDeep else Color.White
                                             ),
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -700,7 +712,8 @@ fun SangamOrgProfileScreen(
                                         Text(
                                             text = if (isHi) "शेयर" else "Share",
                                             style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = OrgBhagwaDeep),
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -1037,6 +1050,21 @@ fun SangamOrgProfileScreen(
                     }
                 }
             }
+        }
+
+        // Native Followers / Followings Dialog (/sangam/followers|followings/{username})
+        val connMode = activeConnectionsMode
+        if (connMode != null && org.username.isNotBlank()) {
+            SangamFollowersDialog(
+                username = org.username,
+                displayName = org.displayNameForLang(isHi),
+                followersCount = if (connMode == com.example.data.SangamConnectionsMode.FOLLOWINGS) org.followingCount else org.followersCount,
+                isHi = isHi,
+                mode = connMode,
+                onDismiss = { activeConnectionsMode = null },
+                onOpenUser = onOpenUser,
+                onRequireLogin = onRequireLogin
+            )
         }
 
         // Toast Pill

@@ -337,7 +337,7 @@ fun GranthalayShell(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .height(68.dp)
+                                .height(74.dp)
                         )
                     }
 
@@ -581,8 +581,8 @@ private fun GranthalayMobileBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(70.dp)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {

@@ -219,12 +219,14 @@ fun SangamUserProfileScreen(
     feedSuggestions: List<SangamSuggestion> = emptyList(),
     onLoadMoreSuggestions: () -> Unit = {},
     onFollowSuggestion: ((String) -> Unit)? = null,
+    onRequireLogin: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var activeTab by remember(username) { mutableStateOf(SangamUserProfileTab.POSTS) }
     var fullImageUrl by remember { mutableStateOf<String?>(null) }
     var fullImageTitle by remember { mutableStateOf("") }
+    var activeConnectionsMode by remember(username) { mutableStateOf<com.example.data.SangamConnectionsMode?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var localToast by remember { mutableStateOf<String?>(null) }
     val suggestionFollowState = remember(username) { mutableStateMapOf<String, Boolean>() }
@@ -751,7 +753,8 @@ fun SangamUserProfileScreen(
                                                     color = UserHandleTint
                                                 ),
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (profile.badgeIconUrl.isNotBlank()) {
                                                 Box(
@@ -984,6 +987,8 @@ fun SangamUserProfileScreen(
                                         iconBgBrush = Brush.linearGradient(listOf(Color(0xFFFFECE6), Color(0xFFFFD6C8))),
                                         iconBorder = Color(0xFFFFC2B0),
                                         iconTint = Color(0xFFC92814),
+                                        onClick = { activeConnectionsMode = com.example.data.SangamConnectionsMode.FOLLOWERS },
+                                        testTag = "profile_followers_stat_btn",
                                         modifier = Modifier.weight(1f)
                                     )
                                     UserRefreshStatBox(
@@ -994,6 +999,8 @@ fun SangamUserProfileScreen(
                                         iconBgBrush = Brush.linearGradient(listOf(Color(0xFFFFF6DC), Color(0xFFFFE7A3))),
                                         iconBorder = Color(0xFFF6D479),
                                         iconTint = Color(0xFFB56B00),
+                                        onClick = { activeConnectionsMode = com.example.data.SangamConnectionsMode.FOLLOWINGS },
+                                        testTag = "profile_following_stat_btn",
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1584,6 +1591,21 @@ fun SangamUserProfileScreen(
         }
     }
 
+    // Native Followers / Followings Dialog (/sangam/followers|followings/{username})
+    val connMode = activeConnectionsMode
+    if (connMode != null && profile != null && profile.username.isNotBlank()) {
+        SangamFollowersDialog(
+            username = profile.username,
+            displayName = profile.displayNameForLang(isHi),
+            followersCount = if (connMode == com.example.data.SangamConnectionsMode.FOLLOWINGS) profile.followingCount else profile.followersCount,
+            isHi = isHi,
+            mode = connMode,
+            onDismiss = { activeConnectionsMode = null },
+            onOpenUser = onOpenUser,
+            onRequireLogin = onRequireLogin
+        )
+    }
+
     // Fullscreen Image Viewer Dialog matching .viewer
     val viewingUrl = fullImageUrl
     if (viewingUrl != null) {
@@ -1644,6 +1666,8 @@ private fun UserRefreshStatBox(
     iconBgBrush: Brush,
     iconBorder: Color,
     iconTint: Color,
+    onClick: (() -> Unit)? = null,
+    testTag: String? = null,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -1652,6 +1676,16 @@ private fun UserRefreshStatBox(
             .clip(RoundedCornerShape(16.dp))
             .background(UserStatCardBrush)
             .border(1.dp, Color(0xFFF0DBB8), RoundedCornerShape(16.dp))
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Exact 3.dp top colored accent bar (.stat-box::before)

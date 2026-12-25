@@ -138,6 +138,7 @@ fun SangamPortalScreen(
                 onFollowSuggestion = { uname ->
                     sangamViewModel.toggleFollow(uname, 0L, onRequireLogin = onOpenLogin)
                 },
+                onRequireLogin = onOpenLogin,
                 modifier = modifier
             )
         }
