@@ -961,11 +961,15 @@ fun SangamOrgProfileScreen(
                         )
                         SangamOrgProfileTab.EVENTS -> SangamOrgEventsTabContent(
                             org = org,
-                            isHi = isHi
+                            isHi = isHi,
+                            onOpenUser = onOpenUser,
+                            onRequireLogin = onRequireLogin,
+                            onToast = { localToast = it }
                         )
                         SangamOrgProfileTab.DONATE -> SangamOrgDonateTabContent(
                             org = org,
                             isHi = isHi,
+                            onOpenUser = onOpenUser,
                             onRequireLogin = onRequireLogin,
                             onToast = { localToast = it }
                         )

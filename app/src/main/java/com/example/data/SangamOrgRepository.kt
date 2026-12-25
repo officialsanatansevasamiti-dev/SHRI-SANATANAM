@@ -663,46 +663,87 @@ object SangamOrgRepository {
 
     fun parseMembersFromJson(json: JSONObject): List<SangamPadadhikariMember> {
         val arr = json.optJSONArray("members")
-            ?: json.optJSONArray("results")
             ?: json.optJSONArray("items")
+            ?: json.optJSONArray("results")
             ?: json.optJSONArray("data")
             ?: return emptyList()
 
         return buildList {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val name = obj.optString("name_hi")
-                    .ifBlank { obj.optString("naam_hindi") }
+                val username = sanitizeUsername(obj.optString("username"))
+                val name = obj.optString("naam_hindi")
+                    .ifBlank { obj.optString("name_hi") }
+                    .ifBlank { obj.optString("name_english") }
                     .ifBlank { obj.optString("name") }
                     .ifBlank { obj.optString("full_name") }
-                    .ifBlank { obj.optString("username") }
+                    .ifBlank { username }
+                    .trim()
                 if (name.isBlank()) continue
-                val username = sanitizeUsername(obj.optString("username"))
-                val designation = obj.optString("pad_title")
+
+                val designation = obj.optString("full_designation_hi")
+                    .ifBlank { obj.optString("post_hi") }
+                    .ifBlank { obj.optString("pad_title") }
                     .ifBlank { obj.optString("pad") }
                     .ifBlank { obj.optString("designation") }
                     .ifBlank { obj.optString("role") }
-                val photo = resolveMedia(
-                    obj.optString("photo")
-                        .ifBlank { obj.optString("profile_photo") }
-                        .ifBlank { obj.optString("avatar") }
-                )
+                    .trim()
+
+                val rawPhoto = obj.optString("avatar_url")
+                    .ifBlank { obj.optString("profile_photo") }
+                    .ifBlank { obj.optString("acc_photo") }
+                    .ifBlank { obj.optString("photo") }
+                    .ifBlank { obj.optString("avatar") }
+                    .trim()
+                val resolvedPhoto = if (rawPhoto.isBlank()) "" else resolveMedia(rawPhoto, "")
+                val cleanPhoto = if (isRealProfilePhotoUrl(resolvedPhoto)) resolvedPhoto else ""
+
+                val rawBadge = obj.optString("badge_url").ifBlank { obj.optString("badge_icon") }.trim()
+                val badgeUrl = if (rawBadge.isBlank() || rawBadge.equals("null", ignoreCase = true)) {
+                    ""
+                } else {
+                    resolveMedia(rawBadge, "")
+                }
+
+                val rawFrame = obj.optString("frame_url").ifBlank { obj.optString("profile_frame") }.trim()
+                val frameUrl = if (rawFrame.isBlank() || rawFrame.equals("null", ignoreCase = true)) {
+                    ""
+                } else {
+                    resolveMedia(rawFrame, "")
+                }
+
                 val locParts = listOf(
-                    obj.optString("village"),
-                    obj.optString("tehsil").ifBlank { obj.optString("tahsil") },
-                    obj.optString("district"),
-                    obj.optString("state")
-                ).filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                val loc = obj.optString("location").ifBlank { locParts.joinToString(", ") }
+                    obj.optString("village_name").ifBlank { obj.optString("village") },
+                    obj.optString("tehsil_name")
+                        .ifBlank { obj.optString("tehsil") }
+                        .ifBlank { obj.optString("tahsil") },
+                    obj.optString("district_name").ifBlank { obj.optString("district") },
+                    obj.optString("state_name").ifBlank { obj.optString("state") }
+                ).map { it.trim() }
+                    .filter { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+
+                val loc = obj.optString("location")
+                    .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    ?: locParts.joinToString(", ")
+
+                val levelHi = obj.optString("level_hi")
+                    .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    .orEmpty()
+                    .trim()
+
                 val url = obj.optString("profile_url").ifBlank {
                     if (username.isNotBlank()) "https://shrisanatanam.com/sangam/$username" else ""
-                }
+                }.trim()
+
                 add(
                     SangamPadadhikariMember(
                         name = name,
                         designation = designation,
                         username = username,
-                        photoUrl = photo,
+                        photoUrl = cleanPhoto,
+                        badgeUrl = badgeUrl,
+                        frameUrl = frameUrl,
+                        levelHi = levelHi,
                         location = loc,
                         profileUrl = url
                     )
@@ -712,29 +753,41 @@ object SangamOrgRepository {
     }
 
     fun parseLocationsFromJson(json: JSONObject): List<SangamPadadhikariLocation> {
-        val arr = json.optJSONArray("items")
-            ?: json.optJSONArray("states")
+        val arr = json.optJSONArray("states")
             ?: json.optJSONArray("districts")
             ?: json.optJSONArray("tehsils")
             ?: json.optJSONArray("villages")
+            ?: json.optJSONArray("items")
             ?: json.optJSONArray("data")
             ?: return emptyList()
 
         return buildList {
             for (i in 0 until arr.length()) {
                 when (val item = arr.opt(i)) {
-                    is String -> if (item.isNotBlank()) add(SangamPadadhikariLocation(name = item))
+                    is String -> if (item.isNotBlank()) add(SangamPadadhikariLocation(name = item.trim()))
                     is JSONObject -> {
-                        val name = item.optString("name")
+                        val name = item.optString("state_name")
+                            .ifBlank { item.optString("district_name") }
+                            .ifBlank { item.optString("tehsil_name") }
+                            .ifBlank { item.optString("village_name") }
+                            .ifBlank { item.optString("name") }
                             .ifBlank { item.optString("state") }
                             .ifBlank { item.optString("district") }
                             .ifBlank { item.optString("tehsil") }
                             .ifBlank { item.optString("tahsil") }
                             .ifBlank { item.optString("village") }
                             .ifBlank { item.optString("label") }
-                        if (name.isNotBlank()) {
-                            val cnt = item.optInt("count", item.optInt("total", 0))
-                            add(SangamPadadhikariLocation(name = name, count = cnt))
+                            .trim()
+                        if (name.isNotBlank() && !name.equals("null", ignoreCase = true)) {
+                            val id = item.optInt("state_id", 0).takeIf { it > 0 }
+                                ?: item.optInt("district_id", 0).takeIf { it > 0 }
+                                ?: item.optInt("tehsil_id", 0).takeIf { it > 0 }
+                                ?: item.optInt("id", 0)
+                            val cnt = item.optInt(
+                                "member_count",
+                                item.optInt("count", item.optInt("total", 0))
+                            )
+                            add(SangamPadadhikariLocation(id = id, name = name, count = cnt))
                         }
                     }
                     else -> Unit

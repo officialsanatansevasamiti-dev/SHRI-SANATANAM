@@ -28,12 +28,16 @@ data class SangamPadadhikariMember(
     val name: String,
     val designation: String = "",
     val username: String = "",
-    val photoUrl: String = PortalUrls.OFFICIAL_LOGO,
+    val photoUrl: String = "",
+    val badgeUrl: String = "",
+    val frameUrl: String = "",
+    val levelHi: String = "",
     val location: String = "",
     val profileUrl: String = ""
 )
 
 data class SangamPadadhikariLocation(
+    val id: Int = 0,
     val name: String,
     val count: Int = 0
 )
