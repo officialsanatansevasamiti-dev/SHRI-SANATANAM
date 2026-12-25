@@ -1,12 +1,5 @@
 package com.example.ui.sangam
 
-import android.annotation.SuppressLint
-import android.content.Intent
-import android.net.Uri
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,34 +9,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.ListAlt
-import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -61,18 +44,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
@@ -88,28 +70,41 @@ import com.example.util.QrAndCardHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * Pure native Events tab — zero WebView.
+ * Ready to bind directly to the live native Events backend once provided.
+ */
 @Composable
 internal fun SangamOrgEventsTabContent(
     org: SangamOrgProfileData,
     isHi: Boolean,
-    onOpenUser: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OrgSyncedWebEmbed(
-        title = if (isHi) "इवेंट एवं कार्यक्रम" else "Events",
-        url = org.eventsUrl,
-        heightDp = 640,
+    OrgNativePendingSectionCard(
+        icon = Icons.Rounded.Event,
+        title = if (isHi) "इवेंट एवं कार्यक्रम" else "Events & Programmes",
+        subtitle = if (isHi) {
+            "${org.displayNameForLang(true)} के कार्यक्रम, उत्सव और आयोजनों की लाइव जानकारी यहाँ शीघ्र ही सीधे ऐप में उपलब्ध होगी।"
+        } else {
+            "Live events, gatherings and announcements from ${org.displayNameForLang(false)} will appear natively here."
+        },
+        badgeText = if (isHi) "नेटिव मॉड्यूल तैयार" else "Native Section",
         testTag = "org_events_tab_content",
-        onOpenUser = onOpenUser,
         modifier = modifier
     )
 }
 
+/**
+ * Pure native Donate tab — zero WebView.
+ * Preserves exact sangthan.php दान पेज / दान सूची sub-toggle UI ready for real APIs.
+ */
 @Composable
 internal fun SangamOrgDonateTabContent(
     org: SangamOrgProfileData,
     isHi: Boolean,
-    onOpenUser: (String) -> Unit,
+    eventId: Long = 0L,
+    onRequireLogin: () -> Unit = {},
+    onToast: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var subTab by remember(org.username) { mutableStateOf(SangamOrgDonateSubTab.PAGE) }
@@ -139,7 +134,7 @@ internal fun SangamOrgDonateTabContent(
             )
             OrgSubTogglePill(
                 label = if (isHi) "दान सूची" else "Donors List",
-                icon = Icons.Rounded.ListAlt,
+                icon = Icons.AutoMirrored.Rounded.ListAlt,
                 selected = subTab == SangamOrgDonateSubTab.LIST,
                 onClick = { subTab = SangamOrgDonateSubTab.LIST },
                 testTag = "org_subtab_daan_list",
@@ -147,21 +142,125 @@ internal fun SangamOrgDonateTabContent(
             )
         }
 
-        val targetUrl = if (subTab == SangamOrgDonateSubTab.PAGE) org.daanUrl else org.daanListUrl
-        OrgSyncedWebEmbed(
-            title = if (subTab == SangamOrgDonateSubTab.PAGE) {
-                if (isHi) "दान सेवा" else "Donation"
-            } else {
-                if (isHi) "दान सूची एवं रसीद" else "Donation List"
-            },
-            url = targetUrl,
-            heightDp = 640,
-            testTag = if (subTab == SangamOrgDonateSubTab.PAGE) "org_daan_page_web" else "org_daan_list_web",
-            onOpenUser = onOpenUser
-        )
+        if (subTab == SangamOrgDonateSubTab.PAGE) {
+            SangamOrgDaanCard(
+                org = org,
+                isHi = isHi,
+                eventId = eventId,
+                onRequireLogin = onRequireLogin,
+                onToast = onToast
+            )
+        } else {
+            OrgNativePendingSectionCard(
+                icon = Icons.AutoMirrored.Rounded.ListAlt,
+                title = if (isHi) "दान सूची एवं पारदर्शिता" else "Donors List",
+                subtitle = if (isHi) {
+                    "पंजीकृत दानदाताओं की लाइव सूची एवं रसीद विवरण यहाँ नेटिव कार्ड के रूप में दिखेंगे।"
+                } else {
+                    "Live donor records and receipts will appear natively here."
+                },
+                badgeText = if (isHi) "दान सूची" else "Donors List",
+                testTag = "org_daan_list_native"
+            )
+        }
     }
 }
 
+@Composable
+private fun OrgNativePendingSectionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, OrgLine),
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFFFFFBF4), Color.White)
+                    )
+                )
+                .padding(horizontal = 20.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(listOf(OrgSaffron, OrgBhagwa))
+                    )
+                    .border(2.dp, Color(0xFFFFE0B2), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFFFF3E0))
+                    .border(1.dp, OrgGold.copy(alpha = 0.7f), RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = TextStyle(
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = OrgBhagwaDeep
+                    )
+                )
+            }
+
+            Text(
+                text = title,
+                style = TextStyle(
+                    fontFamily = TiroDevanagariFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    color = OrgBhagwaDeep
+                ),
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = subtitle,
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = OrgMuted
+                ),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * Pure native Padadhikari tab — zero WebView.
+ * Uses real AJAX endpoint padadhikari.php?org={slug}&ajax=1&action=...
+ */
 @Composable
 internal fun SangamOrgTeamTabContent(
     org: SangamOrgProfileData,
@@ -171,7 +270,6 @@ internal fun SangamOrgTeamTabContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var useWebFallback by remember(org.username) { mutableStateOf(false) }
     var searchQuery by remember(org.username) { mutableStateOf("") }
     var searchResults by remember(org.username) { mutableStateOf<List<SangamPadadhikariMember>>(emptyList()) }
     var isSearching by remember(org.username) { mutableStateOf(false) }
@@ -189,6 +287,7 @@ internal fun SangamOrgTeamTabContent(
     }
 
     var expandedKey by remember(org.username) { mutableStateOf<String?>("rashtriya") }
+    var retryToken by remember(org.username) { mutableIntStateOf(0) }
     var rashtriyaMembers by remember(org.username) { mutableStateOf<List<SangamPadadhikariMember>>(emptyList()) }
     var levelLocations by remember(org.username) { mutableStateOf<Map<String, List<SangamPadadhikariLocation>>>(emptyMap()) }
     var selectedLocationMembers by remember(org.username) { mutableStateOf<Map<String, List<SangamPadadhikariMember>>>(emptyMap()) }
@@ -221,11 +320,13 @@ internal fun SangamOrgTeamTabContent(
         }
     }
 
-    // Load National Committee when opened first
-    LaunchedEffect(expandedKey, org.username) {
+    // Load active committee level
+    LaunchedEffect(expandedKey, org.username, retryToken) {
         val key = expandedKey ?: return@LaunchedEffect
-        if (key == "rashtriya" && rashtriyaMembers.isNotEmpty()) return@LaunchedEffect
-        if (key != "rashtriya" && levelLocations[key]?.isNotEmpty() == true) return@LaunchedEffect
+        if (retryToken == 0) {
+            if (key == "rashtriya" && rashtriyaMembers.isNotEmpty()) return@LaunchedEffect
+            if (key != "rashtriya" && levelLocations[key]?.isNotEmpty() == true) return@LaunchedEffect
+        }
         loadingKey = key
         errorKey = null
         SangamOrgRepository.fetchPadadhikariList(
@@ -241,7 +342,6 @@ internal fun SangamOrgTeamTabContent(
                 val locs = SangamOrgRepository.parseLocationsFromJson(json)
                 levelLocations = levelLocations + (key to locs)
                 if (locs.isEmpty()) {
-                    // Try parsing direct members if server returns members array directly
                     val direct = SangamOrgRepository.parseMembersFromJson(json)
                     if (direct.isNotEmpty()) {
                         selectedLocationMembers = selectedLocationMembers + ("$key::all" to direct)
@@ -263,63 +363,15 @@ internal fun SangamOrgTeamTabContent(
             .testTag("org_team_tab_content"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = if (isHi) "पदाधिकारी कार्यकारिणी" else "Organisation Team",
-                style = TextStyle(
-                    fontFamily = TiroDevanagariFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = OrgBhagwaDeep
-                )
+        Text(
+            text = if (isHi) "पदाधिकारी कार्यकारिणी" else "Organisation Team",
+            style = TextStyle(
+                fontFamily = TiroDevanagariFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = OrgBhagwaDeep
             )
-            Surface(
-                onClick = { useWebFallback = !useWebFallback },
-                shape = RoundedCornerShape(50),
-                color = if (useWebFallback) OrgBhagwa else Color.White,
-                border = BorderStroke(1.dp, OrgGold),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("org_team_mode_toggle")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Language,
-                        contentDescription = null,
-                        tint = if (useWebFallback) Color.White else OrgBhagwaDeep,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = if (useWebFallback) (if (isHi) "कार्ड व्यू" else "Cards") else (if (isHi) "वेब व्यू" else "Full View"),
-                        style = TextStyle(
-                            fontFamily = PoppinsFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            color = if (useWebFallback) Color.White else OrgBhagwaDeep
-                        )
-                    )
-                }
-            }
-        }
-
-        if (useWebFallback) {
-            OrgSyncedWebEmbed(
-                title = if (isHi) "पदाधिकारी सूची" else "Office Bearers",
-                url = org.padadhikariUrl,
-                heightDp = 640,
-                testTag = "org_team_web_embed",
-                onOpenUser = onOpenUser
-            )
-            return@Column
-        }
+        )
 
         // Live search input
         OutlinedTextField(
@@ -356,7 +408,7 @@ internal fun SangamOrgTeamTabContent(
                 searchFailed || searchResults.isEmpty() -> OrgEmptyStateCard(
                     emoji = "🔎",
                     title = if (isHi) "कोई पदाधिकारी नहीं मिला" else "No results found",
-                    subtitle = if (isHi) "पूरी सूची देखने के लिए ऊपर 'वेब व्यू' पर टैप करें।" else "Tap 'Full View' above to browse complete directory.",
+                    subtitle = if (isHi) "कृपया दूसरा नाम, पद या जिला खोजें।" else "Try searching another name, role or district.",
                     testTag = "org_team_search_empty"
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -388,7 +440,10 @@ internal fun SangamOrgTeamTabContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 52.dp)
-                                .clickable { expandedKey = if (isOpen) null else key }
+                                .clickable {
+                                    expandedKey = if (isOpen) null else key
+                                    retryToken = 0
+                                }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -537,25 +592,44 @@ internal fun SangamOrgTeamTabContent(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 8.dp),
+                                            .padding(vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = if (isHi) "पूरा विवरण वेब व्यू में देखें" else "Open full view to browse",
+                                            text = if (isHi) "इस स्तर के पदाधिकारी अभी उपलब्ध नहीं हैं।" else "No committee records available yet.",
                                             style = TextStyle(fontFamily = PoppinsFontFamily, fontSize = 12.5.sp, color = OrgMuted),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 10.dp)
                                         )
                                         Surface(
-                                            onClick = { useWebFallback = true },
+                                            onClick = { retryToken++ },
                                             shape = RoundedCornerShape(50),
                                             color = OrgBhagwa,
-                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("org_team_retry_$key")
                                         ) {
-                                            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
                                                 Text(
-                                                    text = if (isHi) "खोलें" else "Open",
-                                                    style = TextStyle(fontFamily = PoppinsFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                                    text = if (isHi) "पुनः प्रयास" else "Retry",
+                                                    style = TextStyle(
+                                                        fontFamily = PoppinsFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = Color.White
+                                                    )
                                                 )
                                             }
                                         }
@@ -593,16 +667,14 @@ private fun PadadhikariMemberCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(context).data(member.photoUrl).crossfade(true).build(),
-                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                contentDescription = member.name,
-                contentScale = ContentScale.Crop,
+            SangamRealAvatar(
+                photoUrl = member.photoUrl,
+                displayName = member.name.ifBlank { member.username },
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .border(1.5.dp, OrgGold, CircleShape)
+                    .border(1.5.dp, OrgGold, CircleShape),
+                fontSizeSp = 15f
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -638,197 +710,6 @@ private fun PadadhikariMemberCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-internal fun OrgSyncedWebEmbed(
-    title: String,
-    url: String,
-    heightDp: Int,
-    testTag: String,
-    onOpenUser: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var progress by remember { mutableIntStateOf(0) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var fullScreen by remember { mutableStateOf(false) }
-
-    LaunchedEffect(url) {
-        SanatanamNetworkClient.syncCookiesToWebView(context)
-    }
-
-    if (fullScreen) {
-        Dialog(
-            onDismissRequest = { fullScreen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(listOf(OrgBhagwaDeep, OrgBhagwa)))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { fullScreen = false }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                    Text(
-                        text = title,
-                        style = TextStyle(fontFamily = TiroDevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color.White),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    IconButton(onClick = { webViewRef?.reload() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White)
-                    }
-                    IconButton(onClick = { fullScreen = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
-                    }
-                }
-                AndroidView(
-                    factory = { ctx ->
-                        SanatanamNetworkClient.syncCookiesToWebView(ctx)
-                        WebView(ctx).apply {
-                            configureOrgWebView(this, onProgress = {}, onOpenUser = onOpenUser)
-                            loadUrl(url)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, OrgLine),
-        shadowElevation = 2.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFFFF7EC))
-                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = title,
-                    style = TextStyle(
-                        fontFamily = TiroDevanagariFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = OrgBhagwaDeep
-                    ),
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { webViewRef?.reload() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = OrgBhagwa, modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = { fullScreen = true }) {
-                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Full Screen", tint = OrgBhagwa, modifier = Modifier.size(19.dp))
-                    }
-                }
-            }
-            if (progress in 1..99) {
-                LinearProgressIndicator(
-                    progress = { progress / 100f },
-                    color = OrgSaffron,
-                    trackColor = Color(0xFFF3E8DA),
-                    modifier = Modifier.fillMaxWidth().height(2.dp)
-                )
-            }
-            AndroidView(
-                factory = { ctx ->
-                    SanatanamNetworkClient.syncCookiesToWebView(ctx)
-                    WebView(ctx).apply {
-                        webViewRef = this
-                        configureOrgWebView(this, onProgress = { progress = it }, onOpenUser = onOpenUser)
-                        loadUrl(url)
-                    }
-                },
-                update = { wv ->
-                    webViewRef = wv
-                    if (wv.url != url && progress == 0) {
-                        wv.loadUrl(url)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heightDp.dp)
-            )
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-private fun configureOrgWebView(
-    webView: WebView,
-    onProgress: (Int) -> Unit,
-    onOpenUser: (String) -> Unit
-) {
-    webView.settings.apply {
-        javaScriptEnabled = true
-        domStorageEnabled = true
-        useWideViewPort = true
-        loadWithOverviewMode = true
-        builtInZoomControls = false
-        displayZoomControls = false
-    }
-    webView.webChromeClient = object : WebChromeClient() {
-        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-            onProgress(newProgress)
-        }
-    }
-    webView.webViewClient = object : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-            val uri = request?.url ?: return false
-            val s = uri.toString()
-            val scheme = uri.scheme.orEmpty().lowercase()
-            if (scheme in listOf("tel", "mailto", "whatsapp", "intent", "upi")) {
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    view?.context?.startActivity(intent)
-                }
-                return true
-            }
-            // Intercept direct Sangam profile links to keep user in native app experience
-            if (s.contains("shrisanatanam.com/sangam/") &&
-                !s.contains("/events") &&
-                !s.contains("/daan") &&
-                !s.contains("/padadhikari") &&
-                !s.contains("/profile/share") &&
-                !s.contains("?ajax=")
-            ) {
-                val slug = uri.lastPathSegment.orEmpty().trim()
-                if (slug.isNotBlank() && slug !in listOf("sangam", "profile", "events", "daan", "daan-list", "padadhikari")) {
-                    onOpenUser(slug)
-                    return true
-                }
-            }
-            return false
         }
     }
 }

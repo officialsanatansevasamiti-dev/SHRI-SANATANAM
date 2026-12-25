@@ -41,7 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -447,7 +449,8 @@ fun SangamFeedScreen(
                                 onStoryClick = onStoryClick,
                                 onFollowSuggestion = onFollowClick,
                                 onProfileRestrictedClick = onProfileRestrictedClick,
-                                onProfileClick = onProfileClick
+                                onProfileClick = onProfileClick,
+                                onLoadMoreSuggestions = onLoadMore
                             )
                         }
                     }
@@ -667,8 +670,22 @@ private fun SangamStoriesAndSuggestionsSection(
     onStoryClick: (Int) -> Unit,
     onFollowSuggestion: (username: String, accountId: Long) -> Unit,
     onProfileRestrictedClick: () -> Unit,
-    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null
+    onProfileClick: ((username: String, seedOwner: SangamPostOwner?) -> Unit)? = null,
+    onLoadMoreSuggestions: () -> Unit = {}
 ) {
+    val railState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val shouldLoadMore by remember(stories.size, suggestions.size) {
+        derivedStateOf {
+            val total = stories.size + suggestions.size
+            val lastVisible = railState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 3
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            onLoadMoreSuggestions()
+        }
+    }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = SangamCreamCard,
@@ -720,6 +737,7 @@ private fun SangamStoriesAndSuggestionsSection(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyRow(
+                state = railState,
                 contentPadding = PaddingValues(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -774,11 +792,8 @@ private fun SangamStoryCard(
 ) {
     val context = LocalContext.current
     val firstSlide = storyUser.slides.firstOrNull()
-    val previewImg = if (firstSlide != null && !firstSlide.isVideo) {
-        firstSlide.resolvedSrc
-    } else {
-        storyUser.photo
-    }
+    val previewImg = firstSlide?.resolvedCoverOrThumb.orEmpty()
+        .ifBlank { storyUser.photo }
 
     Box(
         modifier = Modifier
@@ -788,21 +803,26 @@ private fun SangamStoryCard(
             .background(SangamStoryVipBorderBrush)
             .padding(2.5.dp)
             .clip(RoundedCornerShape(15.dp))
-            .background(SangamMaroonPrimary)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF6B1B0E), Color(0xFF2D0A04))
+                )
+            )
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(previewImg)
-                .crossfade(true)
-                .build(),
-            imageLoader = SanatanamNetworkClient.imageLoader(context),
-            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-            contentDescription = storyUser.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (previewImg.isNotBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(previewImg)
+                    .crossfade(true)
+                    .build(),
+                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                contentDescription = storyUser.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -822,23 +842,17 @@ private fun SangamStoryCard(
             Icon(
                 imageVector = Icons.Rounded.PlayCircleFilled,
                 contentDescription = "वीडियो स्टोरी",
-                tint = SangamGoldChampagne.copy(alpha = 0.9f),
+                tint = SangamGoldChampagne.copy(alpha = 0.92f),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(34.dp)
             )
         }
 
-        // User Avatar Top-Left
-        AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(storyUser.photo)
-                .crossfade(false)
-                .build(),
-            imageLoader = SanatanamNetworkClient.imageLoader(context),
-            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        // User Avatar Top-Left (real photo or initial avatar — never repeating logo!)
+        SangamRealAvatar(
+            photoUrl = storyUser.photo,
+            displayName = storyUser.name.ifBlank { storyUser.username },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(8.dp)
@@ -944,17 +958,12 @@ private fun SangamSuggestionCard(
                 )
             }
 
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(suggestion.photo)
-                    .crossfade(false)
-                    .build(),
-                imageLoader = SanatanamNetworkClient.imageLoader(context),
-                error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                contentDescription = suggestion.name,
-                contentScale = ContentScale.Crop,
+            SangamRealAvatar(
+                photoUrl = suggestion.photo,
+                displayName = suggestion.name.ifBlank { suggestion.username },
+                fontSizeSp = 22f,
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(60.dp)
                     .clip(CircleShape)
                     .border(2.dp, SangamBhagwaOrange, CircleShape)
                     .clickable(onClick = onAvatarClick)
@@ -1073,17 +1082,18 @@ private fun SangamReelsRailSection(
                             .background(SangamMaroonDarkInk)
                             .clickable { onReelClick(reel) }
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(reel.primaryCoverOrThumb)
-                                .crossfade(true)
-                                .build(),
-                            imageLoader = SanatanamNetworkClient.imageLoader(context),
-                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                            contentDescription = reel.title.ifBlank { reel.owner.name },
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (reel.primaryCoverOrThumb.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(reel.primaryCoverOrThumb)
+                                    .crossfade(true)
+                                    .build(),
+                                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                                contentDescription = reel.title.ifBlank { reel.owner.name },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1218,6 +1228,59 @@ private fun SangamFeedRefreshStrip(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Displays a user's REAL profile photo when present.
+ * Only when no real photo exists or loading fails does it render a clean saffron-gold
+ * initial letter avatar — never repeating a placeholder logo across suggestion cards.
+ */
+@Composable
+internal fun SangamRealAvatar(
+    photoUrl: String,
+    displayName: String,
+    modifier: Modifier = Modifier,
+    fontSizeSp: Float = 15f
+) {
+    val context = LocalContext.current
+    val hasRealUrl = com.example.data.isRealProfilePhotoUrl(photoUrl)
+    val initial = remember(displayName) {
+        displayName.trim().trimStart('@').firstOrNull()?.uppercase() ?: "ॐ"
+    }
+    var loadFailed by remember(photoUrl) { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                listOf(Color(0xFFE65100), Color(0xFFB71C1C))
+            )
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!hasRealUrl || loadFailed) {
+            Text(
+                text = initial,
+                style = TextStyle(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = fontSizeSp.sp,
+                    color = Color(0xFFFFF3E0)
+                )
+            )
+        } else {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(photoUrl)
+                    .crossfade(true)
+                    .build(),
+                imageLoader = SanatanamNetworkClient.imageLoader(context),
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

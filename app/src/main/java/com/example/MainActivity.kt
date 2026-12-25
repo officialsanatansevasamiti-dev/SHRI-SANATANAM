@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ads.AdPlacement
 import com.example.ads.BannerContainerStyle
@@ -53,6 +58,8 @@ import com.example.ads.SanatanamBannerAd
 import com.example.ads.SanatanamInterstitialManager
 import com.example.ads.SanatanamNativePool
 import com.example.ads.findHostActivity
+import com.example.data.AppUpdateRepository
+import com.example.data.AppUpdateStatus
 import com.example.data.DashboardProfile
 import com.example.data.PortalUrls
 import com.example.data.RegisterDeepLinkForm
@@ -61,8 +68,10 @@ import com.example.data.SanatanamDeepLinkRouter
 import com.example.data.SanatanamDeepLinkTarget
 import com.example.data.SanatanamNetworkClient
 import com.example.data.SangamDestination
+import com.example.ui.components.ForceUpdateBlockingScreen
 import com.example.ui.components.ImperialDharmaShell
 import com.example.ui.components.ImperialNavTab
+import com.example.ui.components.OptionalUpdateDialog
 import com.example.ui.components.RemoteCircleImage
 import com.example.ui.components.SanatanamComingSoonDialog
 import com.example.ui.dashboard.DashBgCream
@@ -92,6 +101,7 @@ import com.example.ui.welcome.WelcomeScreen
 import com.example.util.FirebaseAnalyticsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -200,9 +210,57 @@ fun ShriSanatanamAppFlow(
     var activeReceipt by remember { mutableStateOf<RegistrationReceiptData?>(null) }
     var showEditProfileComingSoon by remember { mutableStateOf(false) }
 
-    LaunchedEffect(stage) {
+    val coroutineScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var dismissedOptionalInSession by remember { mutableStateOf(false) }
+    var updateStatus by remember {
+        mutableStateOf<AppUpdateStatus>(
+            AppUpdateRepository.loadCachedConfig(context)?.let { cached ->
+                val evaluated = AppUpdateRepository.evaluateUpdateStatus(
+                    config = cached,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentVersionName = BuildConfig.VERSION_NAME
+                )
+                if (evaluated is AppUpdateStatus.ForceUpdateRequired) evaluated else AppUpdateStatus.UpToDate
+            } ?: AppUpdateStatus.UpToDate
+        )
+    }
+
+    fun performLiveUpdateCheck() {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        coroutineScope.launch {
+            val latest = AppUpdateRepository.checkForUpdate(
+                context = context,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            updateStatus = latest
+            isCheckingUpdate = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        performLiveUpdateCheck()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                performLiveUpdateCheck()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(stage, updateStatus) {
         FirebaseAnalyticsHelper.logScreenView(context, stage.name.lowercase())
-        val allowAppOpen = stage in setOf(
+        val isForceBlocked = updateStatus is AppUpdateStatus.ForceUpdateRequired
+        val allowAppOpen = !isForceBlocked && stage in setOf(
             AppStage.WELCOME,
             AppStage.HOME,
             AppStage.DASHBOARD,
@@ -212,6 +270,42 @@ fun ShriSanatanamAppFlow(
             AppStage.AD_CENTER
         )
         SanatanamAppOpenManager.setCurrentScreenAllowed(allowAppOpen)
+    }
+
+    val currentForceStatus = updateStatus as? AppUpdateStatus.ForceUpdateRequired
+    if (currentForceStatus != null) {
+        ForceUpdateBlockingScreen(
+            status = currentForceStatus,
+            isHi = activeLanguage == AppLanguage.HI,
+            isChecking = isCheckingUpdate,
+            onUpdateClick = {
+                AppUpdateRepository.openUpdatePage(context, currentForceStatus.config.updateUrl)
+            },
+            onRecheckClick = { performLiveUpdateCheck() },
+            modifier = modifier
+        )
+        return
+    }
+
+    val currentOptionalStatus = updateStatus as? AppUpdateStatus.OptionalUpdate
+    if (currentOptionalStatus != null &&
+        !dismissedOptionalInSession &&
+        !AppUpdateRepository.isOptionalUpdateDismissed(context, currentOptionalStatus.config.latestVersionCode)
+    ) {
+        OptionalUpdateDialog(
+            status = currentOptionalStatus,
+            isHi = activeLanguage == AppLanguage.HI,
+            onUpdateClick = {
+                AppUpdateRepository.openUpdatePage(context, currentOptionalStatus.config.updateUrl)
+            },
+            onDismissClick = {
+                dismissedOptionalInSession = true
+                AppUpdateRepository.dismissOptionalUpdateForVersion(
+                    context,
+                    currentOptionalStatus.config.latestVersionCode
+                )
+            }
+        )
     }
 
     fun applyDeepLinkTarget(target: SanatanamDeepLinkTarget, isLoggedIn: Boolean) {

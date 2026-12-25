@@ -8,8 +8,9 @@ object SangamParsers {
     private val SUGGESTION_CARD_REGEX = Regex(
         "(?is)<div\\b[^>]*>\\s*<span\\b[^>]*>\\s*सुझाव\\s*</span>(.*?)</div>\\s*(?=<div\\b[^>]*class=[\"'][^\"']*shrink-0|</div>\\s*</section>)"
     )
-    private val IMG_SRC_REGEX = Regex("(?is)<img\\b[^>]*\\bsrc=[\"']([^\"']*)[\"']")
-    private val HREF_SANGAM_REGEX = Regex("(?is)\\bhref=[\"']/?sangam/([^\"'/?#]+)[\"']")
+    private val IMG_SRC_REGEX = Regex("(?is)<img\\b[^>]*\\b(?:src|data-src|data-original|data-lazy-src)=[\"']([^\"']*)[\"']")
+    private val BG_IMG_REGEX = Regex("(?is)background-image\\s*:\\s*url\\([\"']?([^\"')]+)[\"']?\\)")
+    private val HREF_SANGAM_REGEX = Regex("(?is)\\bhref=[\"'](?:https?://[^/\"']+)?/?sangam/(?:profile/)?([^\"'/?#]+)[\"']")
     private val FOLLOW_HANDLE_REGEX = Regex("@([A-Za-z0-9_.-]+)")
     private val ATTR_DATA_OFFSET = Regex("(?is)\\bdata-offset=[\"'](\\d+)[\"']")
     private val ATTR_DATA_HAS_MORE = Regex("(?is)\\bdata-has-more=[\"']([01])[\"']")
@@ -58,7 +59,13 @@ object SangamParsers {
         val postsJson = extractBalancedJsonArrayAfter(html, "FEED_POSTS") ?: "[]"
         val stories = parseStoriesArray(storiesJson)
         val posts = parsePostsArray(postsJson)
-        val suggestions = parseSuggestionsFromHtml(html, posts, stories)
+        val htmlSuggestions = parseSuggestionsFromHtml(html, posts, stories)
+        val suggestions = mergeUnlimitedSuggestions(
+            existing = emptyList(),
+            incoming = htmlSuggestions,
+            posts = posts,
+            stories = stories
+        )
         val attrs = parseLoadMoreMetadata(html, "feedLoadMore", defaultOffset = posts.size)
         return SangamFeedPageResult(
             stories = stories,
@@ -183,17 +190,25 @@ object SangamParsers {
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val slidesArr = obj.optJSONArray("slides") ?: JSONArray()
+                    val slidesArr = obj.optJSONArray("slides")
+                        ?: obj.optJSONArray("stories")
+                        ?: JSONArray()
                     val slides = buildList {
                         for (j in 0 until slidesArr.length()) {
                             val sObj = slidesArr.optJSONObject(j) ?: continue
                             val rawSrc = sObj.optString("src", sObj.optString("url", ""))
                             if (rawSrc.isBlank()) continue
+                            val rawThumb = sObj.optString("thumb", "")
+                                .ifBlank { sObj.optString("thumbnail", "") }
+                                .ifBlank { sObj.optString("poster", "") }
+                                .ifBlank { sObj.optString("cover", "") }
+                                .ifBlank { sObj.optString("cover_url", "") }
                             add(
                                 SangamStorySlide(
                                     id = sObj.optLong("id", 0L),
                                     type = sObj.optString("type", "image"),
-                                    src = PortalUrls.resolveAssetUrl(rawSrc, PortalUrls.OFFICIAL_LOGO),
+                                    src = PortalUrls.resolveAssetUrl(rawSrc, ""),
+                                    thumb = if (rawThumb.isBlank()) "" else PortalUrls.resolveAssetUrl(rawThumb, ""),
                                     caption = sObj.optString("caption", "").trim(),
                                     link = sObj.optString("link", "").trim(),
                                     time = sObj.optString("time", "").trim()
@@ -202,15 +217,16 @@ object SangamParsers {
                         }
                     }
                     if (slides.isEmpty()) continue
+                    val rawUserPhoto = obj.optString("photo", "")
+                        .ifBlank { obj.optString("profile_photo", "") }
+                        .ifBlank { obj.optString("avatar", "") }
+                    val resolvedUserPhoto = if (rawUserPhoto.isBlank()) "" else PortalUrls.resolveAssetUrl(rawUserPhoto, "")
                     add(
                         SangamStoryUser(
                             accountId = obj.optLong("account_id", obj.optLong("id", 0L)),
                             username = obj.optString("username", "").trim(),
                             name = obj.optString("name", "भक्त").trim().ifBlank { "भक्त" },
-                            photo = PortalUrls.resolveAssetUrl(
-                                obj.optString("photo", ""),
-                                PortalUrls.OFFICIAL_LOGO
-                            ),
+                            photo = if (isRealProfilePhotoUrl(resolvedUserPhoto)) resolvedUserPhoto else "",
                             type = obj.optString("type", "user"),
                             slides = slides
                         )
@@ -242,7 +258,7 @@ object SangamParsers {
             id = ownerObj.optLong("id", 0L),
             username = rawUsername,
             name = ownerObj.optString("name", rawUsername).trim().ifBlank { "सनातन सदस्य" },
-            photo = PortalUrls.resolveAssetUrl(ownerObj.optString("photo", ""), PortalUrls.OFFICIAL_LOGO),
+            photo = PortalUrls.resolveAssetUrl(ownerObj.optString("photo", ""), ""),
             type = ownerObj.optString("type", "user"),
             code = ownerObj.optString("code", ""),
             badge = ownerObj.optString("badge", ""),
@@ -260,14 +276,17 @@ object SangamParsers {
                 val rawUrl = mObj.optString("url", mObj.optString("src", ""))
                 val rawSrc = mObj.optString("src", rawUrl)
                 if (rawUrl.isBlank() && rawSrc.isBlank()) continue
+                val rawThumb = mObj.optString("thumb", "")
+                    .ifBlank { mObj.optString("thumbnail", "") }
+                    .ifBlank { mObj.optString("poster", "") }
+                    .ifBlank { mObj.optString("cover", "") }
+                    .ifBlank { mObj.optString("video_thumb", "") }
                 add(
                     SangamMediaItem(
                         type = mObj.optString("type", "image"),
                         src = PortalUrls.resolveAssetUrl(rawSrc, ""),
                         url = PortalUrls.resolveAssetUrl(rawUrl, ""),
-                        thumb = mObj.optString("thumb", "").let {
-                            if (it.isBlank()) "" else PortalUrls.resolveAssetUrl(it, "")
-                        }
+                        thumb = if (rawThumb.isBlank()) "" else PortalUrls.resolveAssetUrl(rawThumb, "")
                     )
                 )
             }
@@ -343,6 +362,18 @@ object SangamParsers {
             posts.forEach { if (it.owner.username.isNotBlank() && it.owner.id > 0L) put(it.owner.username.lowercase(), it.owner.id) }
             stories.forEach { if (it.username.isNotBlank() && it.accountId > 0L) put(it.username.lowercase(), it.accountId) }
         }
+        val knownPhotoByUsername = buildMap {
+            posts.forEach {
+                if (it.owner.username.isNotBlank() && isRealProfilePhotoUrl(it.owner.photo)) {
+                    put(it.owner.username.lowercase(), PortalUrls.resolveAssetUrl(it.owner.photo, ""))
+                }
+            }
+            stories.forEach {
+                if (it.username.isNotBlank() && isRealProfilePhotoUrl(it.photo)) {
+                    putIfAbsent(it.username.lowercase(), PortalUrls.resolveAssetUrl(it.photo, ""))
+                }
+            }
+        }
         val knownFollowedByUsername = buildMap {
             posts.forEach { if (it.owner.username.isNotBlank()) put(it.owner.username.lowercase(), it.isFollowed) }
         }
@@ -350,35 +381,160 @@ object SangamParsers {
         val results = mutableListOf<SangamSuggestion>()
         val seen = mutableSetOf<String>()
 
-        // Locate suggestion cards by scanning "<span ...>सुझाव</span>" blocks
-        val spanRegex = Regex("(?is)<span\\b[^>]*>\\s*सुझाव\\s*</span>")
-        for (match in spanRegex.findAll(html)) {
-            val start = html.lastIndexOf("<div", match.range.first).takeIf { it >= 0 } ?: match.range.first
-            val end = html.indexOf("</a>", match.range.last).let { if (it > 0) it + 4 else (match.range.last + 600).coerceAtMost(html.length) }
-            val block = html.substring(start, end)
-            val imgUrl = IMG_SRC_REGEX.find(block)?.groupValues?.getOrNull(1).orEmpty()
-            val hrefUser = HREF_SANGAM_REGEX.find(block)?.groupValues?.getOrNull(1).orEmpty()
+        fun extractSuggestionFromBlock(block: String) {
+            val hrefUser = HREF_SANGAM_REGEX.find(block)?.groupValues?.getOrNull(1)
+                ?.takeIf { it.lowercase() !in setOf("feed", "feed.php", "profile", "liked", "saved", "namaskar", "search", "events", "padadhikari", "daan", "daan-list", "followers", "followings", "posts", "share") }
+                .orEmpty()
             val handleUser = FOLLOW_HANDLE_REGEX.find(block)?.groupValues?.getOrNull(1).orEmpty()
-            val username = hrefUser.ifBlank { handleUser }.trim()
-            if (username.isBlank() || !seen.add(username.lowercase())) continue
+            val username = hrefUser.ifBlank { handleUser }.trim().trimStart('@')
+            if (username.isBlank() || !seen.add(username.lowercase())) return
 
-            val pMatches = Regex("(?is)<p\\b[^>]*>(.*?)</p>").findAll(block)
+            val key = username.lowercase()
+            val rawImg = IMG_SRC_REGEX.findAll(block)
+                .map { it.groupValues[1].trim() }
+                .firstOrNull { isRealProfilePhotoUrl(it) }
+                ?: BG_IMG_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val resolvedPhoto = rawImg
+                .takeIf { isRealProfilePhotoUrl(it) }
+                ?.let { PortalUrls.resolveAssetUrl(it, "") }
+                ?: knownPhotoByUsername[key].orEmpty()
+
+            val pMatches = Regex("(?is)<(?:p|h[3-5]|div)\\b[^>]*class=[\"'][^\"']*(?:name|title)[^\"']*[\"'][^>]*>(.*?)</(?:p|h[3-5]|div)>")
+                .findAll(block)
                 .map { cleanHtmlText(it.groupValues[1]) }
-                .filter { it.isNotBlank() }
+                .filter { it.isNotBlank() && !it.startsWith("@") && it != "सुझाव" }
                 .toList()
-            val name = pMatches.firstOrNull { !it.startsWith("@") }?.ifBlank { username } ?: username
+                .ifEmpty {
+                    Regex("(?is)<p\\b[^>]*>(.*?)</p>").findAll(block)
+                        .map { cleanHtmlText(it.groupValues[1]) }
+                        .filter { it.isNotBlank() && !it.startsWith("@") && it != "सुझाव" }
+                        .toList()
+                }
+            val name = pMatches.firstOrNull()?.ifBlank { username } ?: username
 
             results.add(
                 SangamSuggestion(
                     name = name,
                     username = username,
-                    photo = PortalUrls.resolveAssetUrl(imgUrl, PortalUrls.OFFICIAL_LOGO),
-                    accountId = knownIdByUsername[username.lowercase()] ?: 0L,
-                    isFollowed = knownFollowedByUsername[username.lowercase()] ?: false
+                    photo = resolvedPhoto,
+                    accountId = knownIdByUsername[key] ?: 0L,
+                    isFollowed = knownFollowedByUsername[key] ?: false
                 )
             )
         }
+
+        // Strategy 1: Explicit suggest-card / suggestion-card blocks
+        val cardClassRegex = Regex("(?is)<(?:a|div|article|li)\\b[^>]*class=[\"'][^\"']*(?:suggest-card|suggestion-card|sangam-suggest)[^\"']*[\"'][^>]*>(.*?)</(?:a|div|article|li)>")
+        for (match in cardClassRegex.findAll(html)) {
+            extractSuggestionFromBlock(match.value)
+        }
+
+        // Strategy 2: "<span ...>सुझाव</span>" blocks — search outward safely so nested <div> never cuts off <img>!
+        val spanRegex = Regex("(?is)<span\\b[^>]*>\\s*सुझाव\\s*</span>")
+        for (match in spanRegex.findAll(html)) {
+            val anchorAfter = html.indexOf("</a>", match.range.last)
+            val end = if (anchorAfter > 0 && anchorAfter - match.range.last < 900) {
+                anchorAfter + 4
+            } else {
+                (match.range.last + 700).coerceAtMost(html.length)
+            }
+            // Look backwards up to 900 chars or previous suggestion badge so we always capture the card's <img> & <a href>
+            val prevBadge = html.lastIndexOf("सुझाव", (match.range.first - 1).coerceAtLeast(0))
+            val minStart = if (prevBadge >= 0 && match.range.first - prevBadge < 1000) prevBadge + 5 else (match.range.first - 900).coerceAtLeast(0)
+            val openDiv = html.indexOf("<div", minStart)
+            val openA = html.indexOf("<a ", minStart)
+            val start = when {
+                openDiv in minStart..match.range.first -> openDiv
+                openA in minStart..match.range.first -> openA
+                else -> minStart
+            }
+            extractSuggestionFromBlock(html.substring(start, end))
+        }
         return results
+    }
+
+    /**
+     * Builds a rich, NEVER-capped suggestions list by combining:
+     * 1) Existing discovered suggestions (across previous pages)
+     * 2) Newly parsed HTML suggestions
+     * 3) Unique real creators from feed posts (including paginated loadMore batches)
+     * 4) Unique real creators from stories
+     * Automatically upgrades any missing/placeholder photo to a real photo when discovered!
+     */
+    fun mergeUnlimitedSuggestions(
+        existing: List<SangamSuggestion>,
+        incoming: List<SangamSuggestion>,
+        posts: List<SangamPost>,
+        stories: List<SangamStoryUser>,
+        excludeUsername: String = ""
+    ): List<SangamSuggestion> {
+        val excludeKey = excludeUsername.trim().trimStart('@').lowercase()
+        val ordered = LinkedHashMap<String, SangamSuggestion>()
+
+        fun upsert(candidate: SangamSuggestion) {
+            val uname = candidate.username.trim().trimStart('@')
+            val key = uname.lowercase()
+            if (uname.isBlank() || (excludeKey.isNotBlank() && key == excludeKey)) return
+            val existingItem = ordered[key]
+            val candidatePhoto = if (isRealProfilePhotoUrl(candidate.photo)) {
+                PortalUrls.resolveAssetUrl(candidate.photo, "")
+            } else ""
+            if (existingItem == null) {
+                ordered[key] = candidate.copy(
+                    username = uname,
+                    name = candidate.name.ifBlank { uname },
+                    photo = candidatePhoto
+                )
+            } else {
+                val upgradedPhoto = when {
+                    isRealProfilePhotoUrl(existingItem.photo) -> existingItem.photo
+                    candidatePhoto.isNotBlank() -> candidatePhoto
+                    else -> ""
+                }
+                ordered[key] = existingItem.copy(
+                    name = if (existingItem.name == existingItem.username && candidate.name.isNotBlank()) candidate.name else existingItem.name,
+                    photo = upgradedPhoto,
+                    accountId = if (existingItem.accountId > 0L) existingItem.accountId else candidate.accountId,
+                    isFollowed = existingItem.isFollowed || candidate.isFollowed
+                )
+            }
+        }
+
+        existing.forEach(::upsert)
+        incoming.forEach(::upsert)
+
+        // Mine real unique creators from stories (prioritize unfollowed / real photos)
+        stories.forEach { st ->
+            if (st.username.isNotBlank()) {
+                upsert(
+                    SangamSuggestion(
+                        name = st.name.ifBlank { st.username },
+                        username = st.username,
+                        photo = st.photo,
+                        accountId = st.accountId,
+                        isFollowed = false
+                    )
+                )
+            }
+        }
+
+        // Mine real unique creators from posts (unfollowed first, then all others so list never runs dry!)
+        val sortedPosts = posts.sortedBy { if (it.isFollowed) 1 else 0 }
+        sortedPosts.forEach { p ->
+            if (p.owner.username.isNotBlank()) {
+                upsert(
+                    SangamSuggestion(
+                        name = p.owner.name.ifBlank { p.owner.username },
+                        username = p.owner.username,
+                        photo = p.owner.photo,
+                        accountId = p.owner.id,
+                        isFollowed = p.isFollowed
+                    )
+                )
+            }
+        }
+
+        return ordered.values.toList()
     }
 
     fun parseSangamAccountIdFromProfileHtml(html: String): Long {

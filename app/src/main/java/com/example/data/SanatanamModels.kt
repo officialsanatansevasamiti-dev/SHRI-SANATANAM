@@ -18,6 +18,7 @@ object PortalUrls {
     const val RECEIPT_PAGE = "$BASE_URL/portal/user-registration-receipt.php"
     const val PORTAL_HOME = "$BASE_URL/portal"
     const val APP_DOWNLOAD = "$BASE_URL/app"
+    const val APP_VERSION_JSON = "$BASE_URL/app/version.json"
     const val APP_SHARE_IMAGE = "$BASE_URL/app/add.png"
 
     const val DASHBOARD = "$BASE_URL/portal/dashboard.php"

@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.SangamOrgInfoBlock
 import com.example.data.SangamOrgProfileData
 import com.example.data.SangamOrgRepository
+import com.example.data.SangamSuggestion
 import com.example.data.SangamUserPostTile
 import com.example.ui.sangam.SangamOrgProfileScreen
 import com.example.ui.sangam.SangamProfileCardUtils
@@ -81,7 +82,6 @@ class SangamOrgProfileAndQrTest {
         val orgQr = SangamProfileCardUtils.generateStyledShareQrBitmap(orgUrl, 600, logo)
         assertEquals(orgUrl, decodeQrBitmap(orgQr))
 
-        // Escaped backslash URL also decodes cleanly
         val escaped = "https:\\/\\/shrisanatanam.com\\/sangam\\/gau_seva_samiti"
         val canonical = SangamProfileCardUtils.canonicalSangamProfileUrl(escaped, "gau_seva_samiti")
         assertEquals("https://shrisanatanam.com/sangam/gau_seva_samiti", canonical)
@@ -106,85 +106,140 @@ class SangamOrgProfileAndQrTest {
     }
 
     @Test
-    fun orgRepositoryDetectsAndParsesSangthanHtmlAndJson() {
-        val orgHtml = """
-            <html>
+    fun profilePhpHelpersNormalizeTypesAndSanitizeUsernames() {
+        assertEquals("sanatan_seva.samiti-1", SangamOrgRepository.sanitizeUsername(" @sanatan_seva.samiti-1!! "))
+        assertEquals("organisation", SangamOrgRepository.normalizeAccountType("organization"))
+        assertEquals("organisation", SangamOrgRepository.normalizeAccountType("ORG"))
+        assertEquals("user", SangamOrgRepository.normalizeAccountType("personal"))
+        assertEquals("deity", SangamOrgRepository.normalizeAccountType("devalay"))
+        assertEquals("deity", SangamOrgRepository.normalizeAccountType("god"))
+        assertEquals("professional", SangamOrgRepository.normalizeAccountType("professional_user"))
+    }
+
+    @Test
+    fun orgRepositoryDetectsAndParsesRealSangthanPhpHtml() {
+        val realSangthanHtml = """
+            <!DOCTYPE html>
+            <html lang="hi">
+            <head>
+              <title>सनातन सेवा समिति — समिति | श्री सनातनम्</title>
+              <meta property="og:title" content="सनातन सेवा समिति" />
+              <meta property="og:image" content="/uploads/org_cover.jpg" />
+            </head>
             <body>
-              <div class="sa-shell">
-                <section class="sa-hero">
-                  <img class="sa-cover" src="/uploads/org_cover.jpg" />
-                  <img class="sa-logo" src="/sanatansevasamiti/sanatansevasamiti.png" />
-                  <h1>सनातन सेवा समिति</h1>
-                  <p class="sa-bio">धर्म, संस्कृति और सेवा का पावन संगठन।</p>
-                  <div class="sa-loc">वाराणसी, उत्तर प्रदेश</div>
-                  <div class="sa-stats">
-                    <div><b>48</b><span>पोस्ट</span></div>
-                    <div><b>1.5K</b><span>फॉलोअर्स</span></div>
-                    <div><b>12</b><span>फॉलोइंग</span></div>
-                  </div>
-                  <a href="https://sanatansevasamiti.shrisanatanam.com/sanatan_seva_samiti">Website</a>
-                  <a href="tel:+919425739360">Call</a>
-                  <a href="mailto:sanatansevasamiti@shrisanatanam.com">Email</a>
-                </section>
-                <div class="sa-tabs" data-tab="donate" data-tab="team"></div>
-                <div id="sa-posts">
-                  <a class="sa-post" href="/sangam/sanatan_seva_samiti/feed/post=101">
-                    <div class="sa-text-tile">जय श्री राम</div>
-                  </a>
-                </div>
-                <div id="sa-drishyam">
-                  <a class="sa-reel" href="/drishyam/202">
-                    <img src="/uploads/reel202.jpg" />
-                    <span class="sa-views">3.2K</span>
-                  </a>
-                </div>
-                <section id="detailed-info"></section>
+              <div class="cover-wrap">
+                <img src="/uploads/org_cover.jpg" alt="cover" />
               </div>
+              <div class="avatar-wrap">
+                <div class="avatar-inner">
+                  <img src="/sanatansevasamiti/sanatansevasamiti.png" alt="avatar" />
+                </div>
+              </div>
+              <h1 class="name">सनातन सेवा समिति</h1>
+              <div class="handle">@sanatan_seva_samiti</div>
+              <p class="bio">धर्म, संस्कृति और सेवा का पावन संगठन।<br />वाराणसी से विश्व तक।</p>
+              <div class="loc"><i class="fa-solid fa-location-dot"></i> वाराणसी, उत्तर प्रदेश</div>
+              <div class="stats">
+                <a href="/sangam/profile/posts/sanatan_seva_samiti"><strong id="postsCount">48</strong><span>पोस्ट</span></a>
+                <a href="/sangam/followers/sanatan_seva_samiti"><strong id="followerCount">1.5K</strong><span>फॉलोअर्स</span></a>
+                <a href="/sangam/followings/sanatan_seva_samiti"><strong id="followingCount">12</strong><span>फॉलोइंग</span></a>
+              </div>
+              <div class="actions">
+                <button id="followBtn" class="btn following"><span id="followText">Following</span></button>
+                <a class="btn sec sa-link" href="https://sanatansevasamiti.shrisanatanam.com/sanatan_seva_samiti">वेबसाइट</a>
+              </div>
+              <div class="contact-row">
+                <a class="chip" href="https://sanatansevasamiti.shrisanatanam.com/sanatan_seva_samiti">वेबसाइट</a>
+                <a class="chip" href="tel:+919425739360">+919425739360</a>
+                <a class="chip" href="mailto:sanatansevasamiti@shrisanatanam.com">ईमेल</a>
+              </div>
+              <div class="info-jump-wrap">समिति के बारे में विस्तृत जानकारी</div>
+              <button data-tab="padadhikari">पदाधिकारी</button>
+              <div id="sub-post">
+                <div class="post-grid">
+                  <a class="post-item" href="/sangam/sanatan_seva_samiti/feed/post=101">
+                    <div class="text-tile">जय श्री राम</div>
+                  </a>
+                </div>
+              </div>
+              <div id="sub-drishyam">
+                <div class="reel-grid">
+                  <a class="reel-item" href="/drishyam/202">
+                    <video src="/uploads/reel202.mp4#t=0.1"></video>
+                    <span class="reel-views">3.2K</span>
+                  </a>
+                </div>
+              </div>
+              <div class="donation-bar"></div>
+              <iframe id="donationIframe"
+                data-daan="https://shrisanatanam.com/sangam/profile/daan/sanatan_seva_samiti"
+                data-list="https://shrisanatanam.com/sangam/profile/daan-list/sanatan_seva_samiti"></iframe>
+              <section class="info-card" id="detailed-info">
+                <div class="info-block">
+                  <div style="font-weight:800;color:#8a2b06;">हमारा उद्देश्य</div>
+                  <div style="font-size:13.5px;">सनातन धर्म और गौ सेवा का प्रचार।</div>
+                  <div class="info-imgs">
+                    <img src="/uploads/info1.jpg" />
+                  </div>
+                </div>
+              </section>
               <script>
-                const ORG = {
-                  username: "sanatan_seva_samiti",
-                  sangamId: 55,
-                  nameHi: "सनातन सेवा समिति",
-                  nameEn: "Sanatan Seva Samiti",
-                  posts: 48,
-                  followers: 1500,
-                  following: 12,
-                  isFollowing: true
-                };
-                const info_hindi = [{"title":"हमारा उद्देश्य","content":"सनातन धर्म और गौ सेवा का प्रचार।"}];
-                const info_english = [{"title":"Our Mission","content":"Promoting Sanatan Dharma and social service."}];
+                const SANGAM_ID = 55;
+                const IS_LOGGED_IN = true;
+                const LOGIN_URL = "https://shrisanatanam.com/login";
+                let isFollowing = true;
+                let followersCount = 1524;
               </script>
             </body>
             </html>
         """.trimIndent()
 
-        assertTrue(SangamOrgRepository.isOrganisationProfileHtml(orgHtml))
+        assertTrue(SangamOrgRepository.isOrganisationProfileHtml(realSangthanHtml))
         assertFalse(
             SangamOrgRepository.isOrganisationProfileHtml(
                 "<div class=\"profile-shell\"><div id=\"section-achievements\"></div></div>"
             )
         )
 
-        val parsed = SangamOrgRepository.parseOrgProfileHtml(orgHtml, "sanatan_seva_samiti")
+        val parsed = SangamOrgRepository.parseOrgProfileHtml(realSangthanHtml, "sanatan_seva_samiti")
         assertFalse(parsed.isUnavailable)
         assertEquals("sanatan_seva_samiti", parsed.username)
         assertEquals(55L, parsed.sangamId)
+        assertTrue(parsed.isLoggedInServer)
+        assertEquals("https://shrisanatanam.com/login", parsed.loginUrl)
         assertEquals("सनातन सेवा समिति", parsed.nameHi)
-        assertEquals("Sanatan Seva Samiti", parsed.nameEn)
+        assertTrue(parsed.bio.contains("\nवाराणसी से विश्व तक।"))
+        assertEquals("वाराणसी, उत्तर प्रदेश", parsed.locationText)
         assertEquals(48, parsed.postsCount)
-        assertEquals(1500, parsed.followersCount)
+        assertEquals(1524, parsed.followersCount)
         assertEquals(12, parsed.followingCount)
         assertTrue(parsed.isFollowing)
         assertEquals("+919425739360", parsed.phone)
         assertEquals("sanatansevasamiti@shrisanatanam.com", parsed.email)
+        assertEquals("https://sanatansevasamiti.shrisanatanam.com/sanatan_seva_samiti", parsed.websiteUrl)
+        assertEquals("https://shrisanatanam.com/sangam/profile/daan/sanatan_seva_samiti", parsed.daanUrl)
+        assertEquals("https://shrisanatanam.com/sangam/profile/daan-list/sanatan_seva_samiti", parsed.daanListUrl)
         assertEquals(1, parsed.recentPosts.size)
         assertEquals(101L, parsed.recentPosts.first().id)
+        assertEquals("जय श्री राम", parsed.recentPosts.first().caption)
         assertEquals(1, parsed.drishyaPosts.size)
+        assertEquals(202L, parsed.drishyaPosts.first().id)
+        assertTrue(parsed.drishyaPosts.first().isVideo)
         assertEquals(3200, parsed.drishyaPosts.first().viewsCount)
         assertEquals(1, parsed.infoBlocksHi.size)
         assertEquals("हमारा उद्देश्य", parsed.infoBlocksHi.first().title)
-        assertEquals(1, parsed.infoBlocksEn.size)
-        assertEquals("Our Mission", parsed.infoBlocksEn.first().title)
+        assertEquals("सनातन धर्म और गौ सेवा का प्रचार।", parsed.infoBlocksHi.first().body)
+        assertEquals(1, parsed.infoBlocksHi.first().imageUrls.size)
+    }
+
+    @Test
+    fun orgRepositoryDetectsUnavailableHtml() {
+        val unavail = SangamOrgRepository.parseOrgProfileHtml(
+            "<div>आप जिस प्रोफ़ाइल को देखना चाहते हैं वह हमारे संगम में उपलब्ध नहीं है।</div>",
+            "missing_org"
+        )
+        assertTrue(unavail.isUnavailable)
+        assertEquals("missing_org", unavail.username)
     }
 
     @Test
@@ -207,7 +262,8 @@ class SangamOrgProfileAndQrTest {
     }
 
     @Test
-    fun orgProfileScreenRendersTabsPostsSubToggleDetailedInfoAndShareQr() {
+    fun orgProfileScreenRendersNativeTabsSuggestionsDetailedInfoAndShareQr() {
+        val openedUsers = mutableListOf<String>()
         val sampleOrg = SangamOrgProfileData(
             username = "sanatan_seva_samiti",
             sangamId = 55L,
@@ -229,11 +285,72 @@ class SangamOrgProfileAndQrTest {
                 SangamOrgInfoBlock(title = "Seva Resolve", body = "Expanding Sanatan service to every village.")
             )
         )
+        val suggestions = listOf(
+            SangamSuggestion(name = "गौ सेवा दल", username = "gau_seva_dal", accountId = 71L),
+            SangamSuggestion(name = "संस्कृति मंच", username = "sanskriti_manch", accountId = 72L)
+        )
 
         composeRule.setContent {
             ShriSanatanamTheme {
                 SangamOrgProfileScreen(
                     org = sampleOrg,
+                    isLoading = false,
+                    isFollowBusy = false,
+                    isHi = true,
+                    feedSuggestions = suggestions,
+                    onBackClick = {},
+                    onToggleFollow = {},
+                    onOpenUser = { openedUsers.add(it) },
+                    onOpenPost = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("org_display_name").assertIsDisplayed()
+        composeRule.onNodeWithTag("org_suggestions_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("org_suggestion_gau_seva_dal").performScrollTo().performClick()
+        assertEquals(listOf("gau_seva_dal"), openedUsers)
+
+        composeRule.onNodeWithTag("org_tab_posts").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("org_tab_events").assertIsDisplayed()
+        composeRule.onNodeWithTag("org_tab_donate").assertIsDisplayed()
+        composeRule.onNodeWithTag("org_tab_team").assertIsDisplayed()
+        composeRule.onNodeWithTag("org_tab_share").assertIsDisplayed()
+
+        // Switch Posts sub-toggle to Drishyam
+        composeRule.onNodeWithTag("org_subtab_drishyam").performScrollTo().performClick()
+        composeRule.onNodeWithTag("org_reels_empty").performScrollTo().assertIsDisplayed()
+
+        // Events tab is pure native (no WebView)
+        composeRule.onNodeWithTag("org_tab_events").performScrollTo().performClick()
+        composeRule.onNodeWithTag("org_events_tab_content").performScrollTo().assertIsDisplayed()
+
+        // Detailed info visible below native tab content
+        composeRule.onNodeWithTag("org_detailed_info_section").performScrollTo().assertIsDisplayed()
+
+        // Donate tab has native sub-toggles (no WebView)
+        composeRule.onNodeWithTag("org_tab_donate").performScrollTo().performClick()
+        composeRule.onNodeWithTag("org_daan_page_native").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("org_subtab_daan_list").performScrollTo().performClick()
+        composeRule.onNodeWithTag("org_daan_list_native").performScrollTo().assertIsDisplayed()
+
+        // Team tab is pure native (no WebView toggle)
+        composeRule.onNodeWithTag("org_tab_team").performScrollTo().performClick()
+        composeRule.onNodeWithTag("org_team_search_input").performScrollTo().assertIsDisplayed()
+
+        // Share tab -> real QR frame + visible profile link
+        composeRule.onNodeWithTag("org_tab_share").performScrollTo().performClick()
+        composeRule.onNodeWithTag("share_card_qr_frame").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("share_card_link_chip").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("संगठन प्रोफ़ाइल").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun orgProfileScreenShowsUnavailableSoftCard() {
+        composeRule.setContent {
+            ShriSanatanamTheme {
+                SangamOrgProfileScreen(
+                    org = SangamOrgProfileData(username = "unknown_samiti", isUnavailable = true, isFromServer = true),
                     isLoading = false,
                     isFollowBusy = false,
                     isHi = true,
@@ -244,25 +361,7 @@ class SangamOrgProfileAndQrTest {
                 )
             }
         }
-
-        composeRule.onNodeWithTag("org_display_name").assertIsDisplayed()
-        composeRule.onNodeWithTag("org_tab_posts").assertIsDisplayed()
-        composeRule.onNodeWithTag("org_tab_events").assertIsDisplayed()
-        composeRule.onNodeWithTag("org_tab_donate").assertIsDisplayed()
-        composeRule.onNodeWithTag("org_tab_team").assertIsDisplayed()
-        composeRule.onNodeWithTag("org_tab_share").assertIsDisplayed()
-
-        // Switch Posts sub-toggle to Drishyam
-        composeRule.onNodeWithTag("org_subtab_drishyam").performScrollTo().performClick()
-        composeRule.onNodeWithTag("org_reels_empty").performScrollTo().assertIsDisplayed()
-
-        // Detailed info visible
-        composeRule.onNodeWithTag("org_detailed_info_section").performScrollTo().assertIsDisplayed()
-
-        // Switch to Share tab -> real QR frame + visible profile link
-        composeRule.onNodeWithTag("org_tab_share").performScrollTo().performClick()
-        composeRule.onNodeWithTag("share_card_qr_frame").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("share_card_link_chip").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("संगठन प्रोफ़ाइल").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("org_profile_unavailable").assertIsDisplayed()
+        composeRule.onNodeWithTag("org_unavailable_search_btn").assertIsDisplayed()
     }
 }

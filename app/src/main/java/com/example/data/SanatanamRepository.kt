@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-private const val USER_AGENT_HEADER =
+internal const val USER_AGENT_HEADER =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 ShriSanatanamApp/1.0"
 
 class PersistentCookieJar(private val preferences: SharedPreferences) : CookieJar {
@@ -273,6 +273,9 @@ object SanatanamNetworkClient {
         return imageLoaderInstance ?: synchronized(this) {
             imageLoaderInstance ?: ImageLoader.Builder(appCtx)
                 .okHttpClient { okHttpClient(appCtx) }
+                .components {
+                    add(VideoFrameFetcher.Factory(appCtx))
+                }
                 .memoryCache {
                     MemoryCache.Builder(appCtx)
                         .maxSizePercent(0.30)

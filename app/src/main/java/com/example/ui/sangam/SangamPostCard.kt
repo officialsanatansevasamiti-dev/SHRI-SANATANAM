@@ -123,19 +123,14 @@ fun SangamPostCard(
                         modifier = Modifier.size(48.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(post.owner.photo)
-                                .crossfade(false)
-                                .build(),
-                            imageLoader = SanatanamNetworkClient.imageLoader(context),
-                            error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                            contentDescription = post.owner.name,
-                            contentScale = ContentScale.Crop,
+                        SangamRealAvatar(
+                            photoUrl = post.owner.photo,
+                            displayName = post.owner.name.ifBlank { post.owner.username },
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .border(1.8.dp, SangamGold, CircleShape)
+                                .border(1.8.dp, SangamGold, CircleShape),
+                            fontSizeSp = 15f
                         )
                         if (post.owner.frame.isNotBlank()) {
                             AsyncImage(
@@ -621,7 +616,7 @@ private fun PostMediaTile(
 ) {
     val context = LocalContext.current
     val previewUrl = if (media.isVideo) {
-        media.resolvedThumbUrl.ifBlank { coverFallback }
+        media.resolvedThumbUrl.ifBlank { coverFallback }.ifBlank { media.resolvedMediaUrl }
     } else {
         media.resolvedMediaUrl.ifBlank { coverFallback }
     }
@@ -634,7 +629,11 @@ private fun PostMediaTile(
                 else Modifier.heightIn(min = 210.dp, max = 380.dp)
             )
             .clip(RoundedCornerShape(18.dp))
-            .background(SangamMaroonPrimary.copy(alpha = 0.14f))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF4A180D), Color(0xFF280904))
+                )
+            )
             .border(1.dp, SangamGold.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -646,7 +645,6 @@ private fun PostMediaTile(
                     .crossfade(true)
                     .build(),
                 imageLoader = SanatanamNetworkClient.imageLoader(context),
-                error = painterResource(id = R.drawable.shri_sanatanam_logo),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

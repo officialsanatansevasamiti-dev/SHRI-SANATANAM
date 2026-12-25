@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,10 +107,12 @@ import com.example.ads.NativeAdStyle
 import com.example.ads.SanatanamAdRules
 import com.example.ads.SanatanamNativeAd
 import com.example.data.SanatanamNetworkClient
+import com.example.data.SangamSuggestion
 import com.example.data.SangamUserPostTile
 import com.example.data.SangamUserProfileData
 import com.example.data.SangamUserProfileTab
 import com.example.data.SangamUserSuggestionItem
+import com.example.data.isRealProfilePhotoUrl
 import com.example.data.formatSangamCount
 import com.example.data.formatSssId
 import com.example.ui.theme.PoppinsFontFamily
@@ -212,6 +216,8 @@ fun SangamUserProfileScreen(
     onOpenUser: (String) -> Unit,
     onOpenPost: (String) -> Unit,
     followBusyUsernames: Set<String> = emptySet(),
+    feedSuggestions: List<SangamSuggestion> = emptyList(),
+    onLoadMoreSuggestions: () -> Unit = {},
     onFollowSuggestion: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -359,6 +365,35 @@ fun SangamUserProfileScreen(
                 val coverUrl = profile.coverPhotoUrl.ifBlank { profile.profilePhotoUrl }
                 val cleanSss = formatSssId(profile.sssId)
                 val hasSss = profile.sssId.isNotBlank() && cleanSss != "SSS — — —"
+                val mergedUserSuggestions = remember(profile.username, profile.suggestions, feedSuggestions) {
+                    val selfKey = profile.username.trim().lowercase()
+                    val seen = linkedMapOf<String, SangamUserSuggestionItem>()
+                    profile.suggestions.forEach { item ->
+                        val k = item.username.trim().lowercase()
+                        if (k.isNotBlank() && k != selfKey) {
+                            seen[k] = item
+                        }
+                    }
+                    feedSuggestions.forEach { item ->
+                        val k = item.username.trim().lowercase()
+                        if (k.isNotBlank() && k != selfKey) {
+                            val existing = seen[k]
+                            if (existing == null) {
+                                seen[k] = SangamUserSuggestionItem(
+                                    name = item.name,
+                                    username = item.username,
+                                    photoUrl = item.photo
+                                )
+                            } else if (!isRealProfilePhotoUrl(existing.photoUrl) && isRealProfilePhotoUrl(item.photo)) {
+                                seen[k] = existing.copy(
+                                    name = existing.name.ifBlank { item.name },
+                                    photoUrl = item.photo
+                                )
+                            }
+                        }
+                    }
+                    seen.values.toList()
+                }
 
                 Box(
                     modifier = Modifier
@@ -1230,9 +1265,22 @@ fun SangamUserProfileScreen(
                             }
                         }
 
-                        // 3) SUGGESTIONS ("आपके लिए सुझाव" + fading line + + Follow pill buttons)
-                        if (profile.suggestions.isNotEmpty()) {
+                        // 3) SUGGESTIONS ("आपके लिए सुझाव" + fading line + unlimited real-photo cards)
+                        if (mergedUserSuggestions.isNotEmpty()) {
                             item(key = "profile_suggestions_section") {
+                                val sugRailState = rememberLazyListState()
+                                val shouldLoadMore by remember(mergedUserSuggestions.size) {
+                                    derivedStateOf {
+                                        val total = sugRailState.layoutInfo.totalItemsCount
+                                        val lastVisible = sugRailState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                        total > 0 && lastVisible >= total - 3
+                                    }
+                                }
+                                LaunchedEffect(shouldLoadMore, mergedUserSuggestions.size) {
+                                    if (shouldLoadMore) {
+                                        onLoadMoreSuggestions()
+                                    }
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1273,11 +1321,12 @@ fun SangamUserProfileScreen(
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
                                     LazyRow(
+                                        state = sugRailState,
                                         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         items(
-                                            items = profile.suggestions,
+                                            items = mergedUserSuggestions,
                                             key = { it.username }
                                         ) { item ->
                                             val isSugFollowing = suggestionFollowState[item.username.lowercase()] == true
@@ -1697,18 +1746,13 @@ private fun UserRefreshSuggestionCard(
                     .clip(CircleShape)
                     .border(2.5.dp, UserGold, CircleShape)
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(item.photoUrl)
-                        .crossfade(false)
-                        .build(),
-                    imageLoader = SanatanamNetworkClient.imageLoader(context),
-                    error = painterResource(id = R.drawable.shri_sanatanam_logo),
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
+                SangamRealAvatar(
+                    photoUrl = item.photoUrl,
+                    displayName = item.name.ifBlank { item.username },
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(CircleShape)
+                        .clip(CircleShape),
+                    fontSizeSp = 20f
                 )
             }
             Spacer(modifier = Modifier.height(7.dp))
@@ -1860,7 +1904,6 @@ private fun UserRefreshMediaGrid(
                                     .crossfade(true)
                                     .build(),
                                 imageLoader = SanatanamNetworkClient.imageLoader(context),
-                                error = painterResource(id = R.drawable.shri_sanatanam_logo),
                                 contentDescription = tile.caption,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

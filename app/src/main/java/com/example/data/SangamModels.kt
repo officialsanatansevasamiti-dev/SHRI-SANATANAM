@@ -151,7 +151,7 @@ data class SangamPost(
             cover.ifBlank { ogImage }
                 .ifBlank { media.firstOrNull()?.resolvedThumbUrl.orEmpty() }
                 .ifBlank { media.firstOrNull()?.resolvedMediaUrl.orEmpty() },
-            PortalUrls.OFFICIAL_LOGO
+            ""
         )
 }
 
@@ -159,17 +159,25 @@ data class SangamStorySlide(
     val id: Long = 0L,
     val type: String = "image",
     val src: String = "",
+    val thumb: String = "",
     val caption: String = "",
     val link: String = "",
     val time: String = ""
 ) {
     val resolvedSrc: String
-        get() = PortalUrls.resolveAssetUrl(src, PortalUrls.OFFICIAL_LOGO)
+        get() = PortalUrls.resolveAssetUrl(src, "")
+
+    val resolvedThumb: String
+        get() = PortalUrls.resolveAssetUrl(thumb, "")
+
+    /** Always prefers real cover/thumb image, or real image/video URL (decoded via VideoFrameFetcher). */
+    val resolvedCoverOrThumb: String
+        get() = resolvedThumb.ifBlank { resolvedSrc }
 
     val isVideo: Boolean
         get() = type.equals("video", ignoreCase = true) ||
-            resolvedSrc.lowercase().substringBefore('?').let {
-                it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mov") || it.endsWith(".m3u8")
+            resolvedSrc.lowercase().substringBefore('?').substringBefore('#').let {
+                it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mov") || it.endsWith(".m3u8") || it.endsWith(".m4v")
             }
 }
 
@@ -177,7 +185,7 @@ data class SangamStoryUser(
     val accountId: Long = 0L,
     val username: String = "",
     val name: String = "",
-    val photo: String = PortalUrls.OFFICIAL_LOGO,
+    val photo: String = "",
     val type: String = "user",
     val slides: List<SangamStorySlide> = emptyList()
 )
@@ -185,10 +193,20 @@ data class SangamStoryUser(
 data class SangamSuggestion(
     val name: String,
     val username: String,
-    val photo: String = PortalUrls.OFFICIAL_LOGO,
+    val photo: String = "",
     val accountId: Long = 0L,
     val isFollowed: Boolean = false
 )
+
+fun isRealProfilePhotoUrl(raw: String?): Boolean {
+    val clean = raw.orEmpty().trim()
+    if (clean.isBlank() || clean.equals("null", ignoreCase = true)) return false
+    val lower = clean.lowercase()
+    return !lower.endsWith("/shri-sanatanam-logo.png") &&
+        !lower.endsWith("shri_sanatanam_logo.png") &&
+        !lower.contains("default-avatar") &&
+        !lower.contains("placeholder")
+}
 
 data class SangamFeedPageResult(
     val stories: List<SangamStoryUser> = emptyList(),

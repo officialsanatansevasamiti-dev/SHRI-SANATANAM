@@ -80,7 +80,7 @@ object SangamUserProfileRepository {
         seed: SangamUserProfileData? = null
     ): Result<SangamUserProfileData> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanUser = username.trim().trimStart('@')
+            val cleanUser = SangamOrgRepository.sanitizeUsername(username)
             require(cleanUser.isNotBlank()) { "Username is blank" }
             val enc = URLEncoder.encode(cleanUser, "UTF-8").replace("+", "%20")
             val client = SanatanamNetworkClient.okHttpClient(context)
@@ -147,11 +147,12 @@ object SangamUserProfileRepository {
     }
 
     fun parseUserProfileHtml(html: String, requestedUsername: String): SangamUserProfileData {
-        val cleanFallbackUser = requestedUsername.trim().trimStart('@')
+        val cleanFallbackUser = SangamOrgRepository.sanitizeUsername(requestedUsername).ifBlank {
+            requestedUsername.trim().trimStart('@')
+        }
 
         // Unavailable soft-page detection from profile.php
-        val isUnavailable = html.contains("Profile Unavailable", ignoreCase = true) ||
-            html.contains("प्रोफ़ाइल को देखना चाहते हैं वह हमारे संगम में उपलब्ध नहीं", ignoreCase = true) ||
+        val isUnavailable = SangamOrgRepository.isUnavailableHtml(html) ||
             (!html.contains("class=\"profile-shell\"") && !html.contains("const PROFILE ="))
 
         if (isUnavailable) {
@@ -178,7 +179,7 @@ object SangamUserProfileRepository {
             rawProfileUrl.startsWith("/") -> "https://shrisanatanam.com$rawProfileUrl"
             else -> "https://shrisanatanam.com/sangam/$uname"
         }
-        val detectedType = extractJsString(profileJsBlock, "accountType")
+        val rawDetectedType = extractJsString(profileJsBlock, "accountType")
             .ifBlank { extractJsString(profileJsBlock, "profileType") }
             .ifBlank { extractJsString(profileJsBlock, "type") }
             .ifBlank {
@@ -188,6 +189,7 @@ object SangamUserProfileRepository {
                     else -> "user"
                 }
             }
+        val detectedType = SangamOrgRepository.normalizeAccountType(rawDetectedType)
         val coverUrl = resolveMedia(extractJsString(profileJsBlock, "cover"))
         val avatarUrl = resolveMedia(extractJsString(profileJsBlock, "avatar"))
         val postsCount = extractJsInt(profileJsBlock, "posts")
@@ -237,7 +239,7 @@ object SangamUserProfileRepository {
         val orgName = stripHtmlAndDecode(extractInnerHtmlByClass(orgInner, "org-name", "div")).ifBlank { "Shri Sanatanam" }
         val orgTagline = stripHtmlAndDecode(extractInnerHtmlByClass(orgInner, "org-tag", "div")).ifBlank { "सनातन का शाश्वत मार्ग" }
 
-        // 6) Suggestions
+        // 6) Suggestions (unlimited — never cap, real photo via src/data-src/data-original)
         val suggestionsHtml = Regex("(?is)<div\\b[^>]*class=[\"'][^\"']*\\bsuggestions\\b[^\"']*[\"'][^>]*>(.*?)</div>\\s*(?:<!--|<nav)").find(html)?.groupValues?.get(1).orEmpty()
         val suggestions = Regex("(?is)<a\\b([^>]*class=[\"'][^\"']*\\bsuggest-card\\b[^\"']*[\"'][^>]*)>(.*?)</a>")
             .findAll(suggestionsHtml.ifBlank { html })
@@ -252,11 +254,13 @@ object SangamUserProfileRepository {
                 if (sHandle.isBlank()) return@mapNotNull null
                 val sName = stripHtmlAndDecode(extractInnerHtmlByClass(body, "suggest-name", "div")).ifBlank { sHandle }
                 val sImgTag = Regex("(?is)<img\\b[^>]*>").find(body)?.value.orEmpty()
-                val sPhoto = resolveMedia(extractAttr(sImgTag, "src"))
+                val rawPhoto = extractAttr(sImgTag, "src")
+                    .ifBlank { extractAttr(sImgTag, "data-src") }
+                    .ifBlank { extractAttr(sImgTag, "data-original") }
+                val sPhoto = if (isRealProfilePhotoUrl(rawPhoto)) resolveMedia(rawPhoto, "") else ""
                 SangamUserSuggestionItem(name = sName, username = sHandle, photoUrl = sPhoto)
             }
             .distinctBy { it.username.lowercase() }
-            .take(15)
             .toList()
 
         // 7) Recent Posts (4:5 grid inside #section-posts)

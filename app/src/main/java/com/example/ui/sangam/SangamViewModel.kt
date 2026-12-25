@@ -227,21 +227,28 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                 forceRefresh = isRefresh
             )
             result.onSuccess { page ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val mergedSuggestions = com.example.data.SangamParsers.mergeUnlimitedSuggestions(
+                        existing = if (isRefresh) emptyList() else state.suggestions,
+                        incoming = page.suggestions,
+                        posts = page.posts,
+                        stories = page.stories,
+                        excludeUsername = com.example.data.SanatanamNetworkClient.loadCachedProfile(getApplication())?.username.orEmpty()
+                    )
+                    state.copy(
                         isFeedLoading = false,
                         isFeedRefreshing = false,
                         feedLoadMoreError = null,
                         feedLoadedOnce = true,
                         feedError = null,
                         stories = page.stories,
-                        suggestions = page.suggestions,
+                        suggestions = mergedSuggestions,
                         feedPosts = page.posts,
                         feedNextOffset = page.nextOffset,
                         feedHasMore = page.hasMore,
                         feedUserFilter = page.userFilter,
-                        feedScrollToTopNonce = if (isRefresh) it.feedScrollToTopNonce + 1 else it.feedScrollToTopNonce,
-                        toastMessage = if (isRefresh) "फ़ीड रिफ़्रेश हो गया ✨" else it.toastMessage
+                        feedScrollToTopNonce = if (isRefresh) state.feedScrollToTopNonce + 1 else state.feedScrollToTopNonce,
+                        toastMessage = if (isRefresh) "फ़ीड रिफ़्रेश हो गया ✨" else state.toastMessage
                     )
                 }
             }.onFailure { err ->
@@ -288,10 +295,18 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 _uiState.update { state ->
                     val merged = (state.feedPosts + res.posts).distinctBy { it.id }
+                    val mergedSuggestions = com.example.data.SangamParsers.mergeUnlimitedSuggestions(
+                        existing = state.suggestions,
+                        incoming = emptyList(),
+                        posts = res.posts,
+                        stories = state.stories,
+                        excludeUsername = com.example.data.SanatanamNetworkClient.loadCachedProfile(getApplication())?.username.orEmpty()
+                    )
                     state.copy(
                         isFeedLoadingMore = false,
                         feedLoadMoreError = null,
                         feedPosts = merged,
+                        suggestions = mergedSuggestions,
                         feedNextOffset = res.nextOffset,
                         feedHasMore = res.hasMore
                     )
@@ -306,6 +321,16 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+        }
+    }
+
+    /** Seamlessly loads more real Sangam creators whenever a user scrolls toward the end of any Suggestions tray. */
+    fun ensureMoreSuggestions() {
+        val current = _uiState.value
+        if (!current.feedLoadedOnce && !current.isFeedLoading) {
+            loadInitialFeed(isRefresh = false)
+        } else if (current.feedHasMore && !current.isFeedLoadingMore) {
+            loadMoreFeed(manualRetry = false)
         }
     }
 
@@ -629,7 +654,7 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
                 profileType = owner.type.ifBlank { "user" },
                 isOrganisation = owner.type.equals("organisation", ignoreCase = true)
             )
-        } ?: if (isLikelyOwn && cachedOwn != null) {
+        } ?: if (isLikelyOwn) {
             val locParts = listOf(cachedOwn.tahsil, cachedOwn.district, cachedOwn.state, cachedOwn.country)
                 .filter { it.isNotBlank() }
                 .distinct()
@@ -680,11 +705,24 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
             )
             result.onSuccess { fetched ->
                 _uiState.update { state ->
+                    val upgradedSuggestions = if (com.example.data.isRealProfilePhotoUrl(fetched.profilePhotoUrl)) {
+                        state.suggestions.map { s ->
+                            if (s.username.equals(fetched.username, ignoreCase = true)) {
+                                s.copy(
+                                    name = fetched.displayName.ifBlank { s.name },
+                                    photo = fetched.profilePhotoUrl,
+                                    accountId = if (s.accountId > 0L) s.accountId else fetched.sangamId
+                                )
+                            } else s
+                        }
+                    } else state.suggestions
+
                     if (!state.activeProfileUsername.equals(cleanUser, ignoreCase = true)) {
-                        state
+                        state.copy(suggestions = upgradedSuggestions)
                     } else {
                         state.copy(
                             userProfileData = fetched,
+                            suggestions = upgradedSuggestions,
                             isProfileLoading = false,
                             profileError = null
                         )
@@ -734,7 +772,64 @@ class SangamViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleActiveProfileFollow(onRequireLogin: () -> Unit = {}) {
         val prof = _uiState.value.userProfileData ?: return
-        toggleFollow(prof.username, prof.sangamId, onRequireLogin = onRequireLogin)
+        if (prof.isOrganisation && prof.sangamId > 0L) {
+            val key = prof.username.trim().lowercase()
+            if (key.isBlank() || _uiState.value.followBusyUsernames.contains(key)) return
+            _uiState.update { it.copy(followBusyUsernames = it.followBusyUsernames + key) }
+            viewModelScope.launch {
+                val result = com.example.data.SangamOrgRepository.toggleOrgFollowDirect(
+                    context = getApplication(),
+                    username = prof.username,
+                    sangamId = prof.sangamId
+                )
+                result.onSuccess { res ->
+                    _uiState.update { state ->
+                        val busy = state.followBusyUsernames - key
+                        if (!res.ok) {
+                            state.copy(
+                                followBusyUsernames = busy,
+                                toastMessage = res.msg.ifBlank { "फ़ॉलो अपडेट नहीं हो पाया" }
+                            )
+                        } else {
+                            val updatedProfile = state.userProfileData?.let { cur ->
+                                if (cur.username.equals(prof.username, ignoreCase = true)) {
+                                    val nextFollowers = if (res.followersCount >= 0) res.followersCount else {
+                                        val delta = if (res.isFollowing && !cur.isFollowing) 1
+                                        else if (!res.isFollowing && cur.isFollowing) -1 else 0
+                                        (cur.followersCount + delta).coerceAtLeast(0)
+                                    }
+                                    cur.copy(
+                                        isFollowing = res.isFollowing,
+                                        followersCount = nextFollowers,
+                                        orgProfile = cur.orgProfile?.copy(
+                                            isFollowing = res.isFollowing,
+                                            followersCount = nextFollowers
+                                        )
+                                    )
+                                } else cur
+                            }
+                            state.copy(
+                                followBusyUsernames = busy,
+                                userProfileData = updatedProfile,
+                                toastMessage = if (res.isFollowing) "अब आप फ़ॉलो कर रहे हैं ✓" else "अनफ़ॉलो किया गया"
+                            )
+                        }
+                    }
+                    if (res.requiresLogin) {
+                        onRequireLogin()
+                    }
+                }.onFailure {
+                    _uiState.update {
+                        it.copy(
+                            followBusyUsernames = it.followBusyUsernames - key,
+                            toastMessage = "नेटवर्क त्रुटि ⚠️"
+                        )
+                    }
+                }
+            }
+        } else {
+            toggleFollow(prof.username, prof.sangamId, onRequireLogin = onRequireLogin)
+        }
     }
 
     fun showProfileComingSoon() {

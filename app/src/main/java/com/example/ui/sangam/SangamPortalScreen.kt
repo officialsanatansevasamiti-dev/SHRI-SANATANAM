@@ -95,6 +95,8 @@ fun SangamPortalScreen(
                 isLoading = uiState.isProfileLoading,
                 isFollowBusy = uiState.followBusyUsernames.contains(activeUserKey),
                 isHi = isHi,
+                feedSuggestions = uiState.suggestions,
+                followBusyUsernames = uiState.followBusyUsernames,
                 onBackClick = {
                     if (!sangamViewModel.navigateBack()) {
                         onOpenSanatanamHome()
@@ -103,6 +105,12 @@ fun SangamPortalScreen(
                 onToggleFollow = { sangamViewModel.toggleActiveProfileFollow(onRequireLogin = onOpenLogin) },
                 onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
                 onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
+                onOpenSearch = { sangamViewModel.navigateTo(SangamDestination.SEARCH) },
+                onFollowSuggestion = { uname, accountId ->
+                    sangamViewModel.toggleFollow(uname, accountId, onRequireLogin = onOpenLogin)
+                },
+                onLoadMoreSuggestions = { sangamViewModel.ensureMoreSuggestions() },
+                onRequireLogin = onOpenLogin,
                 modifier = modifier
             )
         } else {
@@ -125,6 +133,8 @@ fun SangamPortalScreen(
                 onOpenUser = { uname -> sangamViewModel.openUserProfile(uname) },
                 onOpenPost = { postUrl -> QrAndCardHelper.openExternalUrl(context, postUrl) },
                 followBusyUsernames = uiState.followBusyUsernames,
+                feedSuggestions = uiState.suggestions,
+                onLoadMoreSuggestions = { sangamViewModel.ensureMoreSuggestions() },
                 onFollowSuggestion = { uname ->
                     sangamViewModel.toggleFollow(uname, 0L, onRequireLogin = onOpenLogin)
                 },
@@ -223,7 +233,6 @@ fun SangamPortalScreen(
                         SangamDestination.LIKED -> SangamCollectionKind.LIKED
                         SangamDestination.NAMASKAR -> SangamCollectionKind.NAMASKAR
                         SangamDestination.SAVED -> SangamCollectionKind.SAVED
-                        else -> SangamCollectionKind.SAVED
                     }
                     val colState = uiState.collections[kind] ?: SangamCollectionState()
                     SangamCollectionScreen(
